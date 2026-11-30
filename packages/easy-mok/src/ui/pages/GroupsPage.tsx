@@ -2,7 +2,7 @@ import { Camera, Cookie, Globe, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useLocation, useParams } from "wouter";
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage } from "@/api/client";
 import { NAME_RE } from "@/api/contract";
 import {
 	useDeleteGroup,
@@ -19,7 +19,7 @@ import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { FieldError, Hint, Input, Label, Select } from "@/components/ui/input";
 import { EditActions, listItemClass, Panel, Toolbar } from "@/components/ui/panel";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/state";
-import { useUnsaved } from "@/lib/unsaved";
+import { confirmLeave, useUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 
 const COOKIE = "__mock_group";
@@ -55,17 +55,27 @@ export const GroupsPage = () => {
 	const [nameInput, setNameInput] = useState("");
 	const [deleting, setDeleting] = useState<string | null>(null);
 	const current = selected ? decodeURIComponent(selected) : null;
-	const saved = current ? groups.data?.groups[current] : undefined;
+	const remote = current ? groups.data?.groups[current] : undefined;
+	const etag = current ? groups.data?.etags?.[current] : undefined;
 	const [draft, setDraft] = useState<Record<string, string>>({});
-	// 成员与覆盖默认只读, 点「编辑」才切到下拉框; 切换场景组时退出编辑
-	const [editing, setEditing] = useState(false);
+	const [baseline, setBaseline] = useState<{ map: Record<string, string>; etag?: string } | null>(
+		null
+	);
+	const [saveConflict, setSaveConflict] = useState(false);
+	const editing = !!baseline;
+	const saved = remote ?? baseline?.map;
 	useEffect(() => {
-		setDraft(saved || {});
-	}, [saved]);
-	useEffect(() => {
-		setEditing(false);
+		setBaseline(null);
+		setSaveConflict(false);
 	}, [current]);
-	const dirty = !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
+	const comparable = (map: Record<string, string>) => JSON.stringify(Object.entries(map).sort());
+	const dirty = !!baseline && comparable(draft) !== comparable(baseline.map);
+	const conflict =
+		!!baseline &&
+		(saveConflict ||
+			!remote ||
+			baseline.etag !== etag ||
+			comparable(baseline.map) !== comparable(remote));
 	useUnsaved(dirty);
 
 	const names = Object.keys(groups.data?.groups || {});
@@ -139,7 +149,7 @@ export const GroupsPage = () => {
 	if (groups.isPending || routes.isPending) {
 		return <Skeleton />;
 	}
-	if (groups.isError) {
+	if (groups.isError && !groups.data) {
 		return <ErrorState error={groups.error} onRetry={() => groups.refetch()} />;
 	}
 
@@ -180,10 +190,7 @@ export const GroupsPage = () => {
 								type="button"
 								aria-current={current === n ? "true" : undefined}
 								onClick={() => {
-									if (
-										n !== current &&
-										(!dirty || window.confirm("放弃未保存的修改?"))
-									) {
+									if (n !== current && confirmLeave()) {
 										navigate(`/groups/${encodeURIComponent(n)}`);
 									}
 								}}
@@ -229,6 +236,7 @@ export const GroupsPage = () => {
 									aria-label="重命名"
 									title="重命名"
 									onClick={() => {
+										if (!confirmLeave()) return;
 										setNameInput(current);
 										setDialog({ type: "rename", from: current });
 									}}
@@ -281,7 +289,7 @@ export const GroupsPage = () => {
 								<Button
 									variant="ghost"
 									className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950"
-									onClick={() => setDeleting(current)}
+									onClick={() => confirmLeave() && setDeleting(current)}
 								>
 									<Trash2 size={14} />
 									删除
@@ -303,29 +311,44 @@ export const GroupsPage = () => {
 									editing={editing}
 									onEdit={() => {
 										setDraft(saved);
-										setEditing(true);
+										setBaseline({ map: saved, etag });
+										setSaveConflict(false);
 									}}
 									onCancel={() => {
-										setDraft(saved);
-										setEditing(false);
+										setBaseline(null);
+										setSaveConflict(false);
 									}}
-									canSave={dirty}
+									canSave={dirty && !conflict}
 									saving={put.isPending}
 									onSave={() =>
 										put.mutate(
-											{ name: current, map: draft },
+											{ name: current, map: draft, etag: baseline?.etag },
 											{
 												onSuccess: () => {
 													toast.success("场景组已保存");
-													setEditing(false);
+													setBaseline(null);
 												},
-												onError: fail,
+												onError: err => {
+													if (
+														err instanceof ApiError &&
+														err.status === 409
+													) {
+														setSaveConflict(true);
+														void groups.refetch();
+													}
+													fail(err);
+												},
 											}
 										)
 									}
 								/>
 							}
 						>
+							{conflict && (
+								<p role="alert" className="p-3 text-xs text-amber-700">
+									服务端的场景组已有变动, 当前草稿仍显示在下方.
+								</p>
+							)}
 							{(editing ? multiScene : assigned).length > 0 && (
 								<table className="w-full">
 									<thead>
@@ -357,6 +380,7 @@ export const GroupsPage = () => {
 														<Select
 															aria-label={`${r.key} 的场景`}
 															className="w-full"
+															disabled={put.isPending}
 															value={draft[r.id] || ""}
 															onChange={e =>
 																setDraft(prev => {

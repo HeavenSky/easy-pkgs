@@ -66,7 +66,7 @@ A history entry you want to keep becomes a named snapshot of its request: click 
 
 **Refresh** (`刷新`) on a snapshot sends its request again with the snapshot's variables and shows what changed before anything is saved: the status, the headers that differ, and a line diff of the body. JSON bodies are compared after sorting object keys, so a different key order does not count as a change; array order does. Click **Overwrite with the new result** (`用新结果覆盖快照`) to keep it, or **Discard** (`放弃`).
 
-To compare two sends, tick two entries in a request's history. Binary bodies, and bodies over 2 MB, are compared by size and checksum only.
+To compare two sends, tick two entries in a request's history. The comparison shows size and checksum for binary bodies or when the text exceeds the size, line count, or diff work budget.
 
 ## Use snapshots as mock scenes
 
@@ -80,7 +80,7 @@ Snapshots become mock data from a route's **Scenes** tab: **Create from debug sn
 
 The buttons at the top of the request list and next to each node import and export:
 
-- **cURL**: paste a command, such as Chrome's **Copy as cURL (bash)**, to create a request. Single and double quotes, `$'...'`, line continuations, `-X`, `-H`, `-d` and its `--data-*` variants, `-F`, `-u`, `-b`, `--compressed`, `-k`, `-L`, and `--url` are understood; anything else is listed as a warning. Exporting a request gives a command either with its `{{variables}}` or with the current environment filled in, secrets included.
+- **cURL**: paste a command, such as Chrome's **Copy as cURL (bash)**, to create a request. Single and double quotes, `$'...'`, line continuations, `-X`, `-H`, `-d` and its `--data-*` variants, `-F`, `-u`, `-b`, `--compressed`, `-k`, `-L`, and `--url` are understood; anything else is listed as a warning. Export preserves `{{variables}}` by default. Open the admin page on the machine running easy-mok to export with the current environment and secrets filled in.
 - **OpenAPI 3.0 and 3.1** (YAML or JSON): every operation becomes a request, grouped by its first tag, with the path, query, and header parameters and the JSON request body example. Response examples can become snapshots, and `servers[0]` can be written into an environment's `baseUrl`. Exporting a group writes one operation per request and its snapshots as response `examples`; binary snapshots are skipped. Swagger 2.0 is not supported.
 
 ## Stay logged in with the cookie jar

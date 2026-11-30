@@ -136,6 +136,18 @@ describe("局域网开关", () => {
 		await expect(fetch(lanUrl)).rejects.toThrow();
 	});
 
+	withPrivateIp("等待尚未绑定的局域网监听退出", async () => {
+		const started = await standalone({ lan: false });
+		started.mock.mock.lan.set({ access: true });
+		await started.close();
+		expect(started.mock.mock.lan.listening.addresses).toEqual([]);
+		await expect(
+			fetch(`http://${PRIVATE_IP}:${started.port}/api/ping`, {
+				signal: AbortSignal.timeout(2000),
+			})
+		).rejects.toThrow();
+	});
+
 	it("主监听不是回环地址时不额外监听", async () => {
 		const started = await standalone({ host: "0.0.0.0", lan: true });
 		try {

@@ -78,7 +78,7 @@ A referenced snapshot that was deleted, cannot be read, or recorded a failed sen
 The **Behavior** tab (`行为`) of a route sets three things at runtime:
 
 - A delay of 0-60000 ms; leave it empty for no delay. It overrides any delay stored in the scene itself.
-- A status code override of 100-599; leave it empty to keep the scene's status. It applies to data, function, and proxy scenes alike.
+- Set a final response status from 200 to 599, or leave the override empty to keep the scene's status. It applies to data, function, and proxy scenes.
 - **Pass through to the real backend** (`放行到真实后端`): the route skips mocking and goes to your dev server's proxy or the next middleware, while all other routes stay mocked.
 
 ## Turn all mocks off

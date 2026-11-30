@@ -5,7 +5,6 @@ const fs = require("fs");
 const http = require("http");
 const https = require("https");
 const net = require("net");
-const os = require("os");
 const path = require("path");
 const { createJiti } = require("jiti");
 
@@ -39,7 +38,7 @@ const listen = (server, host) =>
 	const { performSend } = createJiti(__filename)(
 		path.join(__dirname, "../../src/server/debug/send.ts")
 	);
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mok-tls-"));
+	const dir = fs.mkdtempSync(path.join(path.dirname(process.env._TLS_CERT_), "mok-tls-"));
 	const result = await performSend({
 		resolved: {
 			method: "GET",

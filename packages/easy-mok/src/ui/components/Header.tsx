@@ -5,6 +5,7 @@ import { errorMessage } from "@/api/client";
 import type { Meta } from "@/api/contract";
 import type { LiveStatus } from "@/api/live";
 import { useGroups, usePatchState } from "@/api/queries";
+import { guardLink } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 import { LanControl } from "./LanControl";
 import { Select } from "./ui/input";
@@ -72,6 +73,7 @@ export const Header = ({ meta, live }: { meta: Meta; live: LiveStatus }) => {
 					<Link
 						key={item.href}
 						href={item.href}
+						onClick={location === item.href ? undefined : guardLink}
 						title={item.title}
 						aria-current={item.match(location) ? "page" : undefined}
 						className={cn(

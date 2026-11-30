@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useExportCurl, useExportOpenApi } from "@/api/debug-queries";
+import { useMeta } from "@/api/queries";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Hint, Select, Textarea } from "../ui/input";
@@ -18,6 +19,7 @@ export const ExportDialog = ({
 }) => {
 	const curl = useExportCurl();
 	const openapi = useExportOpenApi();
+	const canResolve = useMeta().data?.lan.canToggle === true;
 	const [resolve, setResolve] = useState(false);
 	const [format, setFormat] = useState<"yaml" | "json">("yaml");
 	const fail = (err: unknown) => toast.error(errorMessage(err));
@@ -29,7 +31,8 @@ export const ExportDialog = ({
 						<label className="mr-auto flex items-center gap-1.5 text-sm">
 							<input
 								type="checkbox"
-								checked={resolve}
+								checked={resolve && canResolve}
+								disabled={!canResolve}
 								onChange={e => setResolve(e.target.checked)}
 							/>
 							按当前环境替换变量(含敏感值)
@@ -38,7 +41,10 @@ export const ExportDialog = ({
 							variant="default"
 							disabled={curl.isPending}
 							onClick={() =>
-								curl.mutate({ source: target.source, resolve }, { onError: fail })
+								curl.mutate(
+									{ source: target.source, resolve: resolve && canResolve },
+									{ onError: fail }
+								)
 							}
 						>
 							生成
@@ -58,6 +64,7 @@ export const ExportDialog = ({
 					{curl.data && (
 						<Textarea aria-label="cURL 命令" readOnly rows={8} value={curl.data.text} />
 					)}
+					{!canResolve && <Hint>请在本机管理页展开变量导出.</Hint>}
 				</div>
 			</Dialog>
 		);

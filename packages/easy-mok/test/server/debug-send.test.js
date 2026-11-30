@@ -7,13 +7,15 @@ const net = require("net");
 const path = require("path");
 const zlib = require("zlib");
 const { execFileSync } = require("node:child_process");
-const { listen, startHost, waitFor } = require("../helpers/server");
+const { listen, makeFixture, startHost, waitFor } = require("../helpers/server");
 const { loadSrc } = require("../helpers/src");
 
 const { privateAddresses } = loadSrc("lan.ts");
 const { createMock } = loadSrc();
 const PRIVATE_IP = privateAddresses()[0];
+let tlsDir;
 const enc = s => Buffer.from(s).toString("base64url");
+const close = server => new Promise(resolve => server.close(resolve));
 const SETTINGS = { timeoutMs: 5000, followRedirects: true, insecureTLS: false, proxy: null };
 const def = (url, over = {}) => ({
 	method: "GET",
@@ -147,8 +149,7 @@ describe("调试请求发送与历史", () => {
 		// 自签证书的 HTTPS 目标 + CONNECT 代理, 复现 https 经代理的隧道链路; 生成失败时跳过对应用例
 		let cert = null;
 		try {
-			const dir = path.join(fs.realpathSync(__dirname), "..", ".tls");
-			fs.mkdirSync(dir, { recursive: true });
+			const dir = (tlsDir = makeFixture({}));
 			execFileSync(
 				"openssl",
 				[
@@ -168,7 +169,7 @@ describe("调试请求发送与历史", () => {
 					"-addext",
 					"subjectAltName=IP:127.0.0.1",
 				],
-				{ stdio: "ignore" }
+				{ stdio: "ignore", timeout: 10_000 }
 			);
 			cert = {
 				key: fs.readFileSync(path.join(dir, "key.pem")),
@@ -220,12 +221,12 @@ describe("调试请求发送与历史", () => {
 		proxy.close();
 		if (tlsUp) {
 			tlsUp.closeAllConnections();
-			await new Promise(resolve => tlsUp.close(resolve));
+			await close(tlsUp);
 		}
 		if (tunnel) {
 			// CONNECT 升级的 socket 不在 server 追踪里, close 等不到它们退出
 			tunnelSockets.forEach(s => s.destroy());
-			await new Promise(resolve => tunnel.close(resolve));
+			await close(tunnel);
 		}
 	});
 
@@ -258,6 +259,57 @@ describe("调试请求发送与历史", () => {
 		});
 	});
 
+	it("URL 的路径和查询值在编码前脱敏, 无关来源不参与发送", async () => {
+		const local = http.createServer((_req, res) => res.writeHead(204).end());
+		const port = await listen(local);
+		try {
+			await api("/envs/recording", {
+				method: "PUT",
+				json: { vars: { token: "<secret:sample>", unused: "<secret:unused>" } },
+			});
+			await api("/envs/recording/secrets/sample", {
+				method: "PUT",
+				json: { from: "value", value: "样例 +" },
+			});
+			await api("/envs/recording/secrets/unused", {
+				method: "PUT",
+				json: { from: "command", argv: [path.join(ctx.dir, "not-a-test-program")] },
+			});
+			const out = await send(
+				def(`http://127.0.0.1:${port}/:token`, {
+					params: { path: { token: "{{token}}" }, query: [["q", "{{token}}", true]] },
+				}),
+				{ env: "recording" }
+			);
+			expect(out.status).toBe(200);
+			expect(out.body.meta.response.status).toBe(204);
+			const saved = new URL(out.body.meta.request.url);
+			expect(decodeURIComponent(saved.pathname)).toEqual("/<secret:sample>");
+			expect(saved.searchParams.get("q")).toEqual("<secret:sample>");
+			expect(out.body.meta.template.values.token.from).toBe("secret:sample");
+			const page = (await api("/history?stats=0")).body;
+			expect(page.items.find(item => item.id === out.body.id).url).toBe(saved.href);
+		} finally {
+			await close(local);
+		}
+	});
+
+	it("响应写盘失败后仍可重试", async () => {
+		const { performSend } = loadSrc("debug/send.ts");
+		const dir = makeFixture({ "not-a-directory": "" });
+		const url = `${upUrl}/gzip`;
+		const result = await performSend({
+			resolved: { method: "GET", url, headers: [], body: { type: "none" } },
+			folder: dir,
+			dir: path.join(dir, "not-a-directory"),
+			settings: SETTINGS,
+			signal: new AbortController().signal,
+		});
+		expect(result.error.code).toBe("RESPONSE_WRITE_FAILED");
+		expect(result.response).toBeNull();
+		expect((await send(def(url))).body.meta.response.status).toBe(200);
+	});
+
 	it("解压 gzip 与 br, 解压失败时保存原始字节, 重复响应头保留", async () => {
 		const gz = (await send(def("{{base}}/gzip"))).body;
 		expect(gz.meta.response.body).toMatchObject({
@@ -269,6 +321,8 @@ describe("调试请求发送与历史", () => {
 		});
 		expect((await raw(gz.id)).buf.toString()).toBe("a,b\n1,2\n");
 		expect((await raw(gz.id)).res.headers.get("content-security-policy")).toBe("sandbox");
+		const head = (await send(def("{{base}}/gzip", { method: "HEAD" }))).body;
+		expect(head.meta.response.body).toMatchObject({ decoded: true, size: 0, file: null });
 		const br = (await send(def("{{base}}/br"))).body;
 		expect(br.meta.response.body).toMatchObject({ file: "raw.json", decoded: true });
 		const bad = (await send(def("{{base}}/badgz"))).body;
@@ -296,6 +350,30 @@ describe("调试请求发送与历史", () => {
 		const noFollow = { settings: { ...SETTINGS, followRedirects: false } };
 		const off = (await send(def("{{base}}/r302", noFollow))).body;
 		expect(off.meta.response.status).toBe(302);
+	});
+
+	it("换源重定向按新目标发送 Host, 不复制保留头", async () => {
+		const local = http.createServer((_req, res) =>
+			res.writeHead(302, { location: `${upUrl}/echo` }).end()
+		);
+		const port = await listen(local);
+		try {
+			const response = await send(
+				def(`http://127.0.0.1:${port}/`, {
+					headers: [
+						["host", "fixture.local", true],
+						["proxy-authorization", "fixture", true],
+						["x-auth-token", "fixture", true],
+					],
+				})
+			);
+			const { headers } = await echoOf(response.body.id);
+			expect(headers.host).toBe(new URL(upUrl).host);
+			expect(headers["proxy-authorization"]).toBeUndefined();
+			expect(headers["x-auth-token"]).toBeUndefined();
+		} finally {
+			await close(local);
+		}
 	});
 
 	// 连接拒绝(ECONNREFUSED)见 debug-snapshot 的草稿用例
@@ -339,6 +417,23 @@ describe("调试请求发送与历史", () => {
 		expect(echoed.body).toContain("file-body");
 		const out = await post("{{base}}/echo", { type: "binary", file: "../../etc/passwd" });
 		expect(out.status).toBe(400);
+	});
+
+	it("文件上传在读取前检查整个请求体预算", async () => {
+		const rel = "_data/oversize-fixture";
+		const file = path.join(ctx.dir, "mocks", rel);
+		fs.writeFileSync(file, "");
+		fs.truncateSync(file, 50 * 1024 * 1024 + 1);
+		try {
+			const binary = await post("{{base}}/echo", { type: "binary", file: rel });
+			const multipart = await post("{{base}}/echo", {
+				type: "multipart",
+				parts: [{ name: "sample", file: rel }],
+			});
+			expect([binary.status, multipart.status]).toEqual([413, 413]);
+		} finally {
+			fs.unlinkSync(file);
+		}
 	});
 
 	it("HTTP 代理与 Basic 认证", async () => {
@@ -397,8 +492,8 @@ describe("调试请求发送与历史", () => {
 	});
 
 	it("HTTPS 经代理的隧道开启证书校验: IP 目标按目标主机校验证书", async test => {
-		const certPath = path.join(fs.realpathSync(__dirname), "..", ".tls", "cert.pem");
-		if (!tunnel || !fs.existsSync(certPath)) return test.skip();
+		if (!tunnel || !tlsDir) return test.skip();
+		const certPath = path.join(tlsDir, "cert.pem");
 		// 自签证书在链校验即失败, 观察不到主机名校验; 让子进程信任该证书后必须请求成功,
 		// 主机名按 localhost 校验(缺 host 时)会报 ERR_TLS_CERT_ALTNAME_INVALID
 		const out = execFileSync(
@@ -409,10 +504,11 @@ describe("调试请求发送与历史", () => {
 				env: {
 					...process.env,
 					NODE_EXTRA_CA_CERTS: certPath,
-					_TLS_KEY_: path.join(fs.realpathSync(__dirname), "..", ".tls", "key.pem"),
+					_TLS_KEY_: path.join(tlsDir, "key.pem"),
 					_TLS_CERT_: certPath,
 				},
 				encoding: "utf8",
+				timeout: 10_000,
 			}
 		);
 		const { code, status } = JSON.parse(out.trim().split("\n").pop());
@@ -484,12 +580,19 @@ describe("调试请求发送与历史", () => {
 			});
 		try {
 			expect((await post()).status).toBe(403);
+			const curl = await fetch(`${base}/debug/export/curl`, {
+				method: "POST",
+				headers: { "x-mock-ui": "1", "content-type": "application/json" },
+				body: JSON.stringify({ source: "request:fixture-missing", resolve: true }),
+			});
+			expect(curl.status).toBe(403);
+			expect((await curl.json()).error.code).toBe("FORBIDDEN");
 			mock.mock.lan.set({ send: true });
 			expect((await post()).status).toBe(200);
 		} finally {
 			await mock.close();
 			server.closeAllConnections();
-			await new Promise(resolve => server.close(resolve));
+			await close(server);
 		}
 	});
 

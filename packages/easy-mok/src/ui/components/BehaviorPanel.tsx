@@ -28,7 +28,7 @@ export const BehaviorPanel = ({ route }: { route: RouteSummary }) => {
 		setStatus(route.status?.toString() || "");
 	}, [route.mode, route.delay, route.status]);
 	const d = parseOptional(delay, 0, 60000);
-	const s = parseOptional(status, 100, 599);
+	const s = parseOptional(status, 200, 599);
 	const dirty =
 		mode !== route.mode ||
 		delay !== (route.delay?.toString() || "") ||
@@ -86,7 +86,7 @@ export const BehaviorPanel = ({ route }: { route: RouteSummary }) => {
 					<FieldError>{!d.ok && "请输入 0-60000 的整数"}</FieldError>
 				</Label>
 				<Label>
-					状态码覆盖(100-599, 留空不覆盖)
+					状态码覆盖(200-599, 留空不覆盖)
 					<Input
 						inputMode="numeric"
 						value={status}
@@ -94,7 +94,7 @@ export const BehaviorPanel = ({ route }: { route: RouteSummary }) => {
 						onChange={e => setStatus(e.target.value)}
 						placeholder="例如 503"
 					/>
-					<FieldError>{!s.ok && "请输入 100-599 的整数"}</FieldError>
+					<FieldError>{!s.ok && "请输入 200-599 的整数"}</FieldError>
 				</Label>
 			</div>
 			<Hint>状态码覆盖对数据, 函数与代理场景都生效; 场景自带的延迟会被这里的设置覆盖.</Hint>

@@ -22,8 +22,8 @@ const schema = z.object({
 	weight: z.string().regex(/^-?\d*$/, "权重必须是整数"),
 	status: z.string().refine(v => {
 		const n = Number(v);
-		return Number.isInteger(n) && n >= 100 && n <= 599;
-	}, "请输入 100-599 的整数"),
+		return Number.isInteger(n) && n >= 200 && n <= 599;
+	}, "请输入 200-599 的整数"),
 	body: z.string().refine(v => parseJson(v).ok, "JSON 语法错误"),
 });
 type FormValues = z.infer<typeof schema>;

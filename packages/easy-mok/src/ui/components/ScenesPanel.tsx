@@ -47,7 +47,7 @@ const snapshotHref = (sid: string) => {
 type Panel =
 	| { type: "view"; name: string }
 	| { type: "edit"; name: string }
-	| { type: "file"; name: string }
+	| { type: "file"; name: string; scene: SceneDetail }
 	| { type: "new"; initial?: Envelope; name?: string }
 	| { type: "snapshot"; name?: string; snapshot?: string }
 	| null;
@@ -194,10 +194,9 @@ export const ScenesPanel = ({ route, scenes }: { route: RouteSummary; scenes: Sc
 														name: s.name,
 														snapshot: s.ref.snapshot,
 													}
-												: {
-														type: s.bodyFile ? "file" : "edit",
-														name: s.name,
-													}
+												: s.bodyFile
+													? { type: "file", name: s.name, scene: s }
+													: { type: "edit", name: s.name }
 										)
 									}
 								>
@@ -281,11 +280,12 @@ export const ScenesPanel = ({ route, scenes }: { route: RouteSummary; scenes: Sc
 					onClose={() => setPanel(null)}
 				/>
 			)}
-			{panel?.type === "file" && current?.bodyFile && (
+			{panel?.type === "file" && (
 				<BodyFilePanel
-					key={`file-${current.name}`}
+					key={`file-${panel.name}`}
 					route={route}
-					scene={current}
+					scene={current?.bodyFile ? current : panel.scene}
+					unavailable={!current?.bodyFile}
 					onClose={() => setPanel(null)}
 				/>
 			)}

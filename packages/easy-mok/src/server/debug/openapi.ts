@@ -3,12 +3,13 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import YAML from "yaml";
-import { MockError, isPlainObject, localIso, writeJsonAtomic } from "../util";
+import { MockError, isFinalStatus, isPlainObject, localIso, writeJsonAtomic } from "../util";
 import { extOfType } from "../mime";
 import type { EnvStore } from "./env";
 import { DEBUG_NAME_RE, META_FILE, SNAPSHOTS_DIR, nameKey } from "./names";
 import type { DebugStore, TreeNode } from "./store";
-import { defaultDefinition, readJson } from "./store";
+import { defaultDefinition } from "./store";
+import { loadSnapshot } from "./refs";
 
 const METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
 
@@ -191,18 +192,42 @@ export const importOpenApi = (
 	});
 	if (typeof input.env === "string" && input.env) {
 		const server =
-			Array.isArray(doc.servers) && isPlainObject(doc.servers[0])
-				? String(doc.servers[0].url || "")
-				: "";
-		if (server) {
+			Array.isArray(doc.servers) && isPlainObject(doc.servers[0]) ? doc.servers[0] : null;
+		let baseUrl: string | null = null;
+		if (typeof server?.url === "string" && server.url) {
+			const variables = isPlainObject(server.variables) ? server.variables : {};
+			const expanded = server.url.replace(/\{([^{}]+)\}/g, (placeholder, name: string) => {
+				const variable = variables[name];
+				return isPlainObject(variable) && typeof variable.default === "string"
+					? variable.default
+					: placeholder;
+			});
+			try {
+				const url = new URL(expanded);
+				if (
+					!/[{}]/.test(expanded) &&
+					["http:", "https:"].includes(url.protocol) &&
+					!url.username &&
+					!url.password &&
+					!url.search &&
+					!url.hash
+				) {
+					baseUrl = url.href.replace(/\/$/, "");
+				}
+			} catch {
+				/* 文档里的相对地址需要来源 URL, 粘贴导入时没有。 */
+			}
+			if (!baseUrl) warnings.push("服务地址需要可展开的绝对 HTTP(S) URL, 未设置 baseUrl");
+		} else warnings.push("文档没有 servers, 未设置 baseUrl");
+		if (baseUrl) {
 			let current: Record<string, string> = {};
 			try {
 				current = envs.get(input.env).vars;
 			} catch {
 				current = {};
 			}
-			envs.put(input.env, { vars: { ...current, baseUrl: server.replace(/\/$/, "") } });
-		} else warnings.push("文档没有 servers, 未设置 baseUrl");
+			envs.put(input.env, { vars: { ...current, baseUrl } });
+		}
 	}
 	return { created, warnings };
 };
@@ -220,11 +245,7 @@ const importExamples = (
 	Object.entries(isPlainObject(op.responses) ? op.responses : {}).forEach(([code, raw]) => {
 		const status = Number(code);
 		const response = resolve(raw);
-		if (
-			!Number.isInteger(status) ||
-			!isPlainObject(response) ||
-			!isPlainObject(response.content)
-		)
+		if (!isFinalStatus(status) || !isPlainObject(response) || !isPlainObject(response.content))
 			return;
 		Object.entries(response.content).forEach(([ct, media]) => {
 			const m = resolve(media);
@@ -377,15 +398,16 @@ export const exportOpenApi = (store: DebugStore, input: { node?: unknown; format
 			op.requestBody = { content: { "application/json": { example: def.body.content } } };
 		const responses: Record<string, any> = {};
 		(node.snapshots || []).forEach(s => {
-			const dir = path.join(store.nodeDir(node.id, "request").dir, SNAPSHOTS_DIR, s.name);
-			const { value } = readJson(path.join(dir, META_FILE));
-			const snapMeta = isPlainObject(value) ? value : null;
-			const res = snapMeta && isPlainObject(snapMeta.response) ? snapMeta.response : null;
-			if (!res || snapMeta?.error) return;
+			const snap = loadSnapshot(store.root, `${node.id}#${s.name}`);
+			if (!snap?.file) return;
+			const res = snap.meta.response;
 			const body = (res.body || {}) as Record<string, any>;
 			const ct = String(body.contentType || "application/octet-stream");
-			if (!body.file) return;
-			const text = fs.readFileSync(path.join(dir, body.file));
+			if (body.decoded === false) {
+				warnings.push(`${node.id}#${s.name} 未解码, 未导出`);
+				return;
+			}
+			const text = fs.readFileSync(snap.file);
 			let example: unknown;
 			if (/json/.test(ct)) {
 				try {

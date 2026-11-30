@@ -33,16 +33,7 @@ export const SaveSnapshotDialog = ({
 	const valid = DEBUG_NAME_RE.test(name.normalize("NFC")) && !!request;
 	const submit = (overwrite: boolean) =>
 		save.mutate(
-			{
-				hid,
-				body: {
-					request,
-					name,
-					title: title || undefined,
-					overwrite,
-					keepSetCookie: keepSetCookie || undefined,
-				},
-			},
+			{ hid, body: { request, name, title: title || undefined, overwrite, keepSetCookie } },
 			{
 				onSuccess: out => {
 					const r = out.redaction;

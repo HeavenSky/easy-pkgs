@@ -1,6 +1,6 @@
 // 运行状态(手选场景, 模式, 延迟, 场景组, 全局开关)的持久化
 import fs from "fs";
-import { isPlainObject, writeJsonAtomic } from "./util";
+import { isFinalStatus, isPlainObject, writeJsonAtomic } from "./util";
 
 export const STATE_VERSION = 1;
 export const LOG_LEVELS = ["silent", "hit", "all"];
@@ -65,7 +65,7 @@ export const sanitize = (raw: unknown): MockState => {
 			if (typeof r.delay === "number" && r.delay >= 0) {
 				out.delay = Math.min(r.delay, 60000);
 			}
-			if (typeof r.status === "number" && r.status >= 100 && r.status <= 599) {
+			if (isFinalStatus(r.status)) {
 				out.status = r.status;
 			}
 			if (Object.keys(out).length) {

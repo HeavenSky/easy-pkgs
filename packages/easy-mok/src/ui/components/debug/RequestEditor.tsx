@@ -6,6 +6,7 @@ import type { Definition, Row } from "@/api/debug-contract";
 import { useDebugRequest, useResolve, useRouteMatch, useSaveRequest } from "@/api/debug-queries";
 import { NewRouteDialog } from "../NewRouteDialog";
 import { pretty } from "@/lib/utils";
+import { useUnsaved } from "@/lib/unsaved";
 import { JsonEditor, parseJson } from "../JsonEditor";
 import { Button } from "../ui/button";
 import { ErrorState, Spinner } from "../ui/state";
@@ -510,24 +511,27 @@ export const RequestEditor = ({
 	const save = useSaveRequest();
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [etag, setEtag] = useState<string | null>(null);
-	useEffect(() => {
-		if (query.data && (etag === null || query.data.etag !== etag) && !draft) {
-			setDraft(draftOf(query.data.definition));
-			setEtag(query.data.etag);
-		}
-	}, [query.data, etag, draft]);
+	const [baseline, setBaseline] = useState<Draft | null>(null);
 	// 换请求时在渲染中重置; 用挂载后的 effect 重置会在请求已缓存时清掉刚载入的草稿, 页面停在加载中
 	const [loadedId, setLoadedId] = useState(id);
 	if (loadedId !== id) {
 		setLoadedId(id);
 		setDraft(null);
 		setEtag(null);
+		setBaseline(null);
 	}
 	const dirty = useMemo(() => {
-		if (!draft || !query.data) return false;
-		const d = definitionOf(draft);
-		return !d.ok || JSON.stringify(d.def) !== JSON.stringify(query.data.definition);
-	}, [draft, query.data]);
+		return !!draft && !!baseline && JSON.stringify(draft) !== JSON.stringify(baseline);
+	}, [draft, baseline]);
+	useUnsaved(dirty);
+	useEffect(() => {
+		if (query.data && !draft) {
+			const initial = draftOf(query.data.definition);
+			setDraft(initial);
+			setBaseline(initial);
+			setEtag(query.data.etag);
+		}
+	}, [query.data, draft]);
 
 	if (query.isPending || (!draft && !query.isError))
 		return (
@@ -535,7 +539,7 @@ export const RequestEditor = ({
 				<Spinner label="加载请求" />
 			</Panel>
 		);
-	if (query.isError)
+	if (query.isError && !draft)
 		return (
 			<Panel flush>
 				<ErrorState error={query.error} onRetry={() => query.refetch()} />
@@ -552,8 +556,10 @@ export const RequestEditor = ({
 			{ id, definition: d.def, etag },
 			{
 				onSuccess: out => {
+					const saved = draftOf(out.definition);
 					setEtag(out.etag);
-					setDraft(draftOf(out.definition));
+					setBaseline(saved);
+					setDraft(draft => (draft === current ? saved : draft));
 					toast.success("请求已保存");
 				},
 				onError: err => {
@@ -564,6 +570,7 @@ export const RequestEditor = ({
 								onClick: () => {
 									setDraft(null);
 									setEtag(null);
+									setBaseline(null);
 									query.refetch();
 								},
 							},
@@ -581,6 +588,11 @@ export const RequestEditor = ({
 				doSave();
 			}}
 		>
+			{dirty && ((query.data && query.data.etag !== etag) || query.isError) && (
+				<p role="alert" className="p-2 text-xs text-amber-700">
+					服务端请求已有变动, 当前草稿仍可编辑.
+				</p>
+			)}
 			<Select
 				aria-label="方法"
 				className="w-24 font-medium"

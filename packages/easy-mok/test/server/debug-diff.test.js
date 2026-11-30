@@ -80,6 +80,23 @@ describe("diff 计算", () => {
 		big.meta.response.body.size = DIFF_LIMIT + 1;
 		expect(diffResults(big, side([], "x")).body.mode).toBe("too-large");
 	});
+
+	it("行数或编辑距离超预算时仅返回摘要", () => {
+		const lines = Array.from({ length: 600 }, (_, i) => String(i)).join("\n");
+		const left = side([], lines, "csv");
+		const right = side([], lines.toUpperCase().replace(/[0-9]/g, "x"), "csv");
+		expect(diffResults(left, right).body).toMatchObject({
+			mode: "too-large",
+			same: false,
+			hunks: [],
+		});
+		const dense = side([], JSON.stringify(Array(9000).fill(1)));
+		expect(diffResults(dense, dense).body).toMatchObject({
+			mode: "too-large",
+			same: true,
+			hunks: [],
+		});
+	});
 });
 
 describe("刷新快照", () => {
@@ -92,15 +109,27 @@ describe("刷新快照", () => {
 		up = http.createServer((req, res) => {
 			n++;
 			res.setHeader("content-type", "application/json");
-			res.end(JSON.stringify({ n, path: req.url }));
+			res.end(
+				JSON.stringify({ n, path: req.url, header: req.headers["x-fixture-inherited"] })
+			);
 		});
 		const port = await listen(up);
 		ctx = await startHost({ files: { "mocks/a.js": "module.exports = {};" } });
+		await api("/collection", {
+			method: "PUT",
+			json: { headers: [["x-fixture-inherited", "fixture", true]] },
+		});
 		await api("/nodes", { method: "POST", json: { parent: null, kind: "request", name: "r" } });
 		const got = (await api(`/requests/${enc("r")}`)).body;
 		await api(`/requests/${enc("r")}`, {
 			method: "PUT",
-			json: { definition: { ...got.definition, url: `http://127.0.0.1:${port}/x` } },
+			json: {
+				definition: {
+					...got.definition,
+					url: `http://127.0.0.1:${port}/x`,
+					headers: [["x-fixture-inherited", "", false]],
+				},
+			},
 		});
 		const sent = (await api("/send", { method: "POST", json: { request: "r" } })).body;
 		await api(`/history/${enc(sent.id)}/snapshot`, {
@@ -123,6 +152,8 @@ describe("刷新快照", () => {
 		expect(changed).toEqual(['"n": 1,', '"n": 2,']);
 		const raw = await ctx.fetch(`/__mock/api/debug/snapshots/${enc("r#ok")}/raw`);
 		expect((await raw.json()).n).toBe(1);
+		const fresh = await ctx.fetch(`/__mock/api/debug/history/${enc(res.body.history.id)}/raw`);
+		expect(Object.hasOwn(await fresh.json(), "header")).toBe(false);
 		const d = await api(
 			`/diff?a=${encodeURIComponent("snapshot:r#ok")}&b=${encodeURIComponent(`history:${res.body.history.id}`)}`
 		);

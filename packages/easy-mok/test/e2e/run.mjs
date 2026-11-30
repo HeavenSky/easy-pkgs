@@ -1,6 +1,7 @@
 // 端到端验证: 启动演示服务, 连接 127.0.0.1:9222 的调试 Chrome, 在新标签页里走一遍主流程, 结束时关闭标签页并断开
 // 前置: npm run build; 调试 Chrome 已启动(chrome-debug)
 import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
@@ -12,9 +13,12 @@ const server = spawn(process.execPath, ["test/dev-server.js"], {
 	env: { ...process.env, PORT: String(PORT) },
 	stdio: ["ignore", "pipe", "inherit"],
 });
-await new Promise((resolve, reject) => {
-	server.stdout.on("data", d => String(d).includes("[dev]") && resolve(undefined));
-	server.on("exit", code => reject(new Error(`演示服务退出: ${code}`)));
+let startupError;
+server.on("error", err => {
+	startupError = err;
+});
+const exited = new Promise(resolve => {
+	server.once("close", resolve);
 });
 
 const results = [];
@@ -23,10 +27,34 @@ const check = (name, ok, detail = "") => {
 	console.log(`${ok ? "✓" : "✗"} ${name}${detail ? ` - ${detail}` : ""}`);
 };
 
-const browser = await chromium.connectOverCDP("http://127.0.0.1:9222");
-const context = browser.contexts()[0];
-const page = await context.newPage();
+let browser;
+const pages = [];
 try {
+	const signal = AbortSignal.timeout(10_000);
+	await new Promise((resolve, reject) => {
+		let output = "";
+		const finish = error => {
+			server.stdout.removeListener("data", onData);
+			server.stdout.resume();
+			server.removeListener("error", finish);
+			signal.removeEventListener("abort", onTimeout);
+			if (error) reject(error);
+			else resolve();
+		};
+		const onData = chunk => {
+			output = (output + chunk).slice(-1024);
+			if (output.includes("[dev]")) finish();
+		};
+		const onTimeout = () => finish(new Error("等待演示服务就绪超时"));
+		server.stdout.on("data", onData);
+		server.once("error", finish);
+		signal.addEventListener("abort", onTimeout, { once: true });
+		void exited.then(code => finish(startupError || new Error(`演示服务退出: ${code}`)));
+	});
+	browser = await chromium.connectOverCDP("http://127.0.0.1:9222", { timeout: 10_000 });
+	const context = browser.contexts()[0];
+	const page = await context.newPage();
+	pages.push(page);
 	const errors = [];
 	page.on("pageerror", e => errors.push(e.message));
 	await page.goto(`${BASE}/__mock/`);
@@ -68,6 +96,7 @@ try {
 	}, routeId);
 
 	const biz = await context.newPage();
+	pages.push(biz);
 	await biz.goto(`${BASE}/`);
 	await biz.locator("[data-easy-mok=float]").waitFor({ state: "attached" });
 	check("业务页注入悬浮条", true);
@@ -81,8 +110,21 @@ try {
 } catch (err) {
 	check("流程执行", false, err.message);
 } finally {
-	await page.close();
-	await browser.close(); // 只断开 CDP 连接, 不关闭调试 Chrome
 	server.kill();
+	const wait = new AbortController();
+	try {
+		await Promise.allSettled(pages.map(page => page.close()));
+		await browser?.close();
+	} finally {
+		const graceful = await Promise.race([
+			exited.then(() => true),
+			delay(3_000, false, { signal: wait.signal }),
+		]);
+		wait.abort();
+		if (!graceful) {
+			server.kill("SIGKILL");
+			await exited;
+		}
+	}
 }
 process.exit(results.every(r => r.ok) ? 0 : 1);

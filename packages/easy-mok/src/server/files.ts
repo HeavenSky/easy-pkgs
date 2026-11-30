@@ -1,7 +1,15 @@
 // mock 目录内由管理页写入的文件: __scenes__ 下的 JSON 场景与 __gui__.json 路由
 import fs from "fs";
 import path from "path";
-import { MockError, isPlainObject, sha1, writeJsonAtomic } from "./util";
+import {
+	MockError,
+	etagOf,
+	isFinalStatus,
+	isPlainObject,
+	sha1,
+	storageFilePath,
+	writeJsonAtomic,
+} from "./util";
 import { SCRIPT_LIMIT } from "./script";
 import type { Envelope } from "./scene";
 import { refProblem } from "./debug/refs";
@@ -77,12 +85,8 @@ export const normalizeEnvelope = (raw: unknown): Envelope => {
 		out.ref = raw.ref as string;
 	}
 	if (raw.status !== undefined && raw.status !== null) {
-		if (
-			!Number.isInteger(raw.status) ||
-			(raw.status as number) < 100 ||
-			(raw.status as number) > 599
-		) {
-			throw new MockError("BAD_REQUEST", 400, "状态码必须是 100-599 的整数", {
+		if (!isFinalStatus(raw.status)) {
+			throw new MockError("BAD_REQUEST", 400, "状态码必须是 200-599 的整数", {
 				field: "status",
 			});
 		}
@@ -133,13 +137,11 @@ export const createFileStore = (folder: string) => {
 	};
 
 	/** bodyFile → 绝对路径; 越出 __scenes__ 时抛错 */
-	const bodyFilePath = (rel: string) => {
-		const file = path.resolve(scenesDir, rel);
-		if (!file.startsWith(scenesDir + path.sep)) {
-			throw new MockError("FORBIDDEN", 403, "bodyFile 路径越界");
-		}
-		return file;
-	};
+	const bodyFilePath = (rel: string, allowMissing = false) =>
+		storageFilePath(scenesDir, rel, allowMissing);
+
+	const sceneEtag = (env: Envelope, stat?: fs.Stats) =>
+		etagOf(stat ? [env, stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino] : env);
 
 	/** 归属该路由的文件目录: 场景文件名去掉 .json; 其中被场景引用过的文件随场景删除 */
 	const ownedDirOf = (key: string) => sceneFileOf(key).replace(/\.json$/, "");
@@ -165,7 +167,7 @@ export const createFileStore = (folder: string) => {
 				return;
 			}
 			try {
-				fs.unlinkSync(file);
+				fs.unlinkSync(bodyFilePath(env.bodyFile));
 			} catch {
 				/* 文件可能已被手动删除 */
 			}
@@ -177,17 +179,35 @@ export const createFileStore = (folder: string) => {
 		}
 	};
 
-	const readSceneFile = (file: string): SceneFile | null => {
+	const readSceneFileStrict = (file: string, key?: string): SceneFile | null => {
+		let text: string;
 		try {
-			const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-			if (!isPlainObject(raw) || typeof raw.key !== "string" || !isPlainObject(raw.scenes)) {
-				return null;
-			}
-			return raw as SceneFile;
-		} catch {
-			return null;
+			text = fs.readFileSync(storageFilePath(scenesDir, path.basename(file)), "utf8");
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+			if (err instanceof MockError) throw err;
+			throw new MockError("IO_ERROR", 500, "读取场景文件失败", undefined, { cause: err });
 		}
+		let raw: unknown;
+		try {
+			raw = JSON.parse(text);
+		} catch (err) {
+			throw new MockError("CONFLICT", 409, "场景文件 JSON 无效, 请修复后重试", undefined, {
+				cause: err,
+			});
+		}
+		if (
+			!isPlainObject(raw) ||
+			typeof raw.key !== "string" ||
+			!isPlainObject(raw.scenes) ||
+			(key !== undefined && key !== raw.key)
+		) {
+			throw new MockError("CONFLICT", 409, "场景文件结构或路由标识无效, 请修复后重试");
+		}
+		return raw as SceneFile;
 	};
+
+	const readScenes = (key: string) => readSceneFileStrict(sceneFileOf(key), key)?.scenes;
 
 	const listSceneFiles = (): Array<{ file: string; data: SceneFile | null }> => {
 		let names: string[] = [];
@@ -200,14 +220,18 @@ export const createFileStore = (folder: string) => {
 			.filter(n => n.endsWith(".json"))
 			.sort()
 			.map(n => path.join(scenesDir, n))
-			.map(file => ({ file, data: readSceneFile(file) }));
+			.map(file => {
+				try {
+					return { file, data: readSceneFileStrict(file) };
+				} catch {
+					return { file, data: null };
+				}
+			});
 	};
 
 	const updateScenes = (key: string, mutate: (scenes: Record<string, Envelope>) => void) => {
 		const file = sceneFileOf(key);
-		const current = readSceneFile(file);
-		const map: Record<string, Envelope> =
-			current && current.key === key ? { ...current.scenes } : {};
+		const map: Record<string, Envelope> = { ...readScenes(key) };
 		const before = { ...map };
 		mutate(map);
 		try {
@@ -310,6 +334,8 @@ export const createFileStore = (folder: string) => {
 		guiFile,
 		sceneFileOf,
 		bodyFilePath,
+		sceneEtag,
+		readScenes,
 		ownedDirOf,
 		listSceneFiles,
 		updateScenes,

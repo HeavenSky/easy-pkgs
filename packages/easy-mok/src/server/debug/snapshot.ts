@@ -2,7 +2,15 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import { MockError, isPlainObject, writeJsonAtomic } from "../util";
+import {
+	MockError,
+	isPlainObject,
+	restoreFile,
+	resultFilePath,
+	storageFilePath,
+	withRollback,
+	writeJsonAtomic,
+} from "../util";
 import type { HistoryStore } from "./history";
 import { META_FILE, SNAPSHOTS_DIR, assertDebugName, nameKey, splitSnapshotId } from "./names";
 import type { DebugStore } from "./store";
@@ -58,7 +66,14 @@ export const createSnapshotStore = (deps: {
 	};
 
 	const readMeta = (dir: string) => {
-		const { ok, value } = readJson(path.join(dir, META_FILE));
+		let file: string;
+		try {
+			file = resultFilePath(store.root, dir, META_FILE);
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+			throw new MockError("META_FILE_INVALID", 409, "快照元数据缺失");
+		}
+		const { ok, value } = readJson(file);
 		if (!ok || !isPlainObject(value)) {
 			throw new MockError(
 				"META_FILE_INVALID",
@@ -113,19 +128,34 @@ export const createSnapshotStore = (deps: {
 			throw new MockError("BAD_REQUEST", 400, "weight 必须是整数", { field: "weight" });
 		}
 		const resDir = resDirOf(request);
+		storageFilePath(
+			store.root,
+			`requests/${request}/${SNAPSHOTS_DIR}/${name}/${META_FILE}`,
+			true
+		);
 		fs.mkdirSync(resDir, { recursive: true });
 		const clash = existing(resDir, name);
 		if (clash && input.overwrite !== true) {
 			throw new MockError("CONFLICT", 409, `快照已存在: ${clash}`, { name: clash });
 		}
 		const tmp = path.join(resDir, `.tmp-${crypto.randomBytes(4).toString("hex")}`);
+		const backup = `${tmp}-backup`;
+		const dest = path.join(resDir, name);
 		fs.mkdirSync(tmp);
 		let redaction: Redaction;
 		try {
 			fs.readdirSync(entry.dir).forEach(n => {
-				if (n !== META_FILE) fs.copyFileSync(path.join(entry.dir, n), path.join(tmp, n));
+				if (n !== META_FILE)
+					fs.copyFileSync(resultFilePath(store.root, entry.dir, n), path.join(tmp, n));
 			});
-			const previous = clash ? readJson(path.join(resDir, clash, META_FILE)).value : null;
+			const previousFile = clash
+				? storageFilePath(
+						store.root,
+						`requests/${request}/${SNAPSHOTS_DIR}/${clash}/${META_FILE}`,
+						true
+					)
+				: null;
+			const previous = previousFile ? readJson(previousFile).value : null;
 			const keep = isPlainObject(previous) ? previous : {};
 			const keepCookie =
 				typeof input.keepSetCookie === "boolean"
@@ -134,7 +164,7 @@ export const createSnapshotStore = (deps: {
 			const rules = deps.rules ? deps.rules() : [];
 			let fields = 0;
 			let response = entry.meta.response;
-			let request = entry.meta.request;
+			let sentRequest = entry.meta.request;
 			if (response) {
 				const hasCookie = (response.headers || []).some(
 					([k]: [string, string]) => k === "set-cookie"
@@ -151,7 +181,7 @@ export const createSnapshotStore = (deps: {
 					extOfFile(body.file) === "json" &&
 					rules.length
 				) {
-					const file = path.join(tmp, body.file);
+					const file = resultFilePath(store.root, tmp, body.file);
 					const out = redactJsonText(fs.readFileSync(file, "utf8"), rules);
 					if (out.count) {
 						fs.writeFileSync(file, out.text);
@@ -175,18 +205,18 @@ export const createSnapshotStore = (deps: {
 			} else {
 				redaction = { fields: 0, setCookie: "none", binaryRequest: false };
 			}
-			if (request && request.body && request.body.type === "text" && rules.length) {
-				const out = redactJsonText(String(request.body.text), rules);
+			if (sentRequest?.body?.type === "text" && rules.length) {
+				const out = redactJsonText(String(sentRequest.body.text), rules);
 				if (out.count) {
 					fields += out.count;
-					request = { ...request, body: { ...request.body, text: out.text } };
+					sentRequest = { ...sentRequest, body: { ...sentRequest.body, text: out.text } };
 				}
 			}
 			redaction.fields = fields;
-			redaction.binaryRequest = !!(request && request.body && request.body.type === "binary");
+			redaction.binaryRequest = sentRequest?.body?.type === "binary";
 			const meta = {
 				...entry.meta,
-				request,
+				request: sentRequest,
 				response,
 				version: 1,
 				name: typeof input.title === "string" && input.title ? input.title : keep.name,
@@ -198,15 +228,28 @@ export const createSnapshotStore = (deps: {
 			};
 			if (!meta.name) delete meta.name;
 			writeJsonAtomic(path.join(tmp, META_FILE), meta);
-			if (clash) fs.rmSync(path.join(resDir, clash), { recursive: true, force: true });
-			fs.renameSync(tmp, path.join(resDir, name));
+			withRollback(undo => {
+				if (clash) {
+					const previous = path.join(resDir, clash);
+					fs.renameSync(previous, backup);
+					undo(() => fs.renameSync(backup, previous));
+				}
+				fs.renameSync(tmp, dest);
+			});
 		} catch (err) {
 			fs.rmSync(tmp, { recursive: true, force: true });
 			throw err instanceof MockError
 				? err
 				: new MockError("IO_ERROR", 500, "保存快照失败", undefined, { cause: err });
 		}
-		return { ...summary(request, name, readMeta(path.join(resDir, name))), redaction };
+		if (clash) {
+			try {
+				fs.rmSync(backup, { recursive: true, force: true });
+			} catch {
+				console.warn("[easy-mok] 快照已更新, 清理旧备份失败");
+			}
+		}
+		return { ...summary(request, name, readMeta(dest)), redaction };
 	};
 
 	/** 改名与元数据; 返回新旧标识 */
@@ -218,7 +261,8 @@ export const createSnapshotStore = (deps: {
 			weight?: unknown;
 			vars?: unknown;
 			replay?: unknown;
-		}
+		},
+		rewrite?: (from: string, to: string, undo: (action: () => void) => void) => number
 	) => {
 		const loc = locate(sid);
 		let dir = loc.dir;
@@ -265,16 +309,21 @@ export const createSnapshotStore = (deps: {
 			}
 			meta.replay = { setCookie: patch.replay.setCookie };
 		}
-		if (renameTo) {
-			fs.renameSync(loc.dir, renameTo);
-			dir = renameTo;
-		}
-		writeJsonAtomic(path.join(dir, META_FILE), meta);
-		return {
-			snapshot: summary(loc.request, name, meta),
-			from: loc.id,
-			to: `${loc.request}#${name}`,
-		};
+		return withRollback(undo => {
+			if (renameTo) {
+				const target = renameTo;
+				fs.renameSync(loc.dir, target);
+				undo(() => fs.renameSync(target, loc.dir));
+				dir = target;
+			}
+			const file = resultFilePath(store.root, dir, META_FILE);
+			const restore = restoreFile(file);
+			writeJsonAtomic(file, meta);
+			undo(restore);
+			const to = `${loc.request}#${name}`;
+			const rewritten = renameTo && rewrite ? rewrite(loc.id, to, undo) : 0;
+			return { snapshot: summary(loc.request, name, meta), from: loc.id, to, rewritten };
+		});
 	};
 
 	const remove = (sid: string) => {

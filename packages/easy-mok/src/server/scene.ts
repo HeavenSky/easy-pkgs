@@ -133,5 +133,5 @@ export const resolveScene = ({
 		}
 		fallback = true;
 	}
-	return { name: "default", level: "default", fallback };
+	return { name: "default", level: "default", fallback: fallback || !has("default") };
 };

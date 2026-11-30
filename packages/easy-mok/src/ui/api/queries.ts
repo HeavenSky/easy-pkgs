@@ -232,8 +232,12 @@ const groupsMutation =
 	};
 
 export const usePutGroup = groupsMutation(
-	({ name, map }: { name: string; map: Record<string, string> }) =>
-		request(Groups, `/groups/${encodeURIComponent(name)}`, { method: "PUT", body: map })
+	({ name, map, etag }: { name: string; map: Record<string, string>; etag?: string }) =>
+		request(Groups, `/groups/${encodeURIComponent(name)}`, {
+			method: "PUT",
+			body: map,
+			headers: etag ? { "if-match": `"${etag}"` } : undefined,
+		})
 );
 export const useRenameGroup = groupsMutation(({ name, to }: { name: string; to: string }) =>
 	request(Groups, `/groups/${encodeURIComponent(name)}/rename`, { method: "POST", body: { to } })

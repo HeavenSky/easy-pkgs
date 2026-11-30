@@ -183,7 +183,7 @@ export type ResponseBodyInfo = z.infer<typeof ResponseBodyInfo>;
 export const ResultMeta = z
 	.object({
 		capturedAt: z.string(),
-		reqHash: z.string(),
+		reqHash: z.string().nullable(),
 		timing: z.object({ durationMs: z.number(), ttfbMs: z.number().nullable() }),
 		request: z.object({
 			method: z.string(),
@@ -231,8 +231,8 @@ export type HistoryLine = z.infer<typeof HistoryLine>;
 export const HistoryPage = z.object({
 	items: z.array(HistoryLine),
 	next: z.string().nullable(),
-	totalBytes: z.number(),
-	warn: z.boolean(),
+	totalBytes: z.number().optional(),
+	warn: z.boolean().optional(),
 });
 export type HistoryPage = z.infer<typeof HistoryPage>;
 

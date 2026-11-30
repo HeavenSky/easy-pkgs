@@ -321,6 +321,7 @@ id 或结构不合法的来源被忽略。下一次在管理页修改来源时�
 | `size`、`sha256`         | 保存下来的文件的大小与摘要                                |
 | `originalEncoding`       | 响应的 `content-encoding`，或 `null`                      |
 | `decoded`                | 无法解压时为 `false`，此时文件里是压缩后的原始字节        |
+| `decodeFailed`           | 支持该编码但解压失败时为 `true`                           |
 | `truncated`              | 响应体超过 50 MB 被截断时为 `true`                        |
 | `redacted`               | 只出现在快照中：字段规则改动了文件时为 `true`             |
 
@@ -328,7 +329,7 @@ id 或结构不合法的来源被忽略。下一次在管理页修改来源时�
 
 ## 手写快照
 
-**`__meta__.json` 里有 `response` 对象且没有 `error` 的快照，都能被场景引用。**
+**场景可以引用响应完整且最终状态码在 200 到 599 之间的快照。**
 
 ```json
 {
@@ -343,9 +344,9 @@ id 或结构不合法的来源被忽略。下一次在管理页修改来源时�
 
 把它和一个 `raw.json` 放进 `requests/user/get-user/res/ok/`，场景里写 `"ref": "user/get-user#ok"` 即可引用，见[切换场景与响应方式](scenes.md#用调试快照作为场景)。请求目录要有 `req.json`，快照才会显示在调试页上。
 
-- 写了 `body.file` 时该文件必须存在，否则引用视为失效。不写 `body.file` 时，场景返回空响应体。
-- 回放时去掉传输层与服务器生成的头，例如 `content-length`、`content-encoding`、`date`、`etag` 和 CORS 相关的头，还去掉所有 `x-mock*` 头；`set-cookie` 只在 `replay.setCookie` 为 `true` 时保留。
-- 手改 `raw` 文件后，同步更新 `size` 和 `sha256`。二进制响应体和超过 2 MB 的响应体在对比时只看这两个字段，不读文件。
+- `body.file` 填写与 `__meta__.json` 同目录的普通文件名，空响应体可省略。截断或解压失败的响应体无法用于场景。
+- 回放时去掉传输层与服务器生成的头，例如 `content-length`、`date`、`etag`、CORS 相关的头和 `x-mock*` 头。文件仍为完整的压缩字节时保留 `content-encoding`。`replay.setCookie` 为 `true` 时保留 `set-cookie`。
+- 手改 `raw` 文件后，同步更新 `size` 和 `sha256`。对比二进制响应体或文本差分超出预算时，使用这两个字段。
 - 没有 `template` 时，「刷新」发送请求当前的 `req.json`。
 
 把历史条目另存到已有快照上时，旧的 `name`、`weight`、`vars` 和 `replay.setCookie` 会保留，除非这次保存给了新值；其余字段都取自新条目。easy-mok 先在临时目录 `res/.tmp-<hex>/` 里写好新快照，再改名替换。

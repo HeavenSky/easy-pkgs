@@ -1,9 +1,10 @@
 import { Download } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage } from "@/api/client";
 import type { RouteSummary, SceneDetail } from "@/api/contract";
 import { sceneBodyUrl, useSaveSceneBody, useSceneBody } from "@/api/queries";
+import { confirmLeave, useUnsaved } from "@/lib/unsaved";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/input";
 import { KvList } from "./ui/kv";
@@ -20,20 +21,32 @@ const formatSize = (n: number) =>
 export const BodyFilePanel = ({
 	route,
 	scene,
+	unavailable = false,
 	onClose,
 }: {
 	route: RouteSummary;
 	scene: SceneDetail;
+	unavailable?: boolean;
 	onClose: () => void;
 }) => {
 	const info = scene.bodyFile!;
-	const editable = scene.editable && info.text && info.exists;
-	const body = useSceneBody(route.id, scene.name, scene.etag, info.text && info.exists);
+	const editable = scene.editable && info.text && info.exists && !unavailable;
+	const body = useSceneBody(
+		route.id,
+		scene.name,
+		scene.etag,
+		info.text && info.exists && !unavailable
+	);
 	const save = useSaveSceneBody();
-	const [text, setText] = useState("");
-	useEffect(() => {
-		if (body.data !== undefined) setText(body.data);
-	}, [body.data]);
+	const [draft, setDraft] = useState<{ text: string; base: string; etag: string | null } | null>(
+		null
+	);
+	const [saveConflict, setSaveConflict] = useState(false);
+	const text = draft?.text ?? body.data ?? "";
+	const dirty = !!draft && draft.text !== draft.base;
+	const conflict =
+		dirty && (unavailable || !editable || draft.etag !== scene.etag || saveConflict);
+	useUnsaved(dirty);
 	const url = sceneBodyUrl(route.id, scene.name);
 	const isImage = info.contentType.startsWith("image/") && !info.contentType.includes("svg");
 
@@ -41,7 +54,7 @@ export const BodyFilePanel = ({
 		<Section
 			title={`场景「${scene.name}」的响应体文件`}
 			actions={
-				<Button size="sm" variant="ghost" onClick={onClose}>
+				<Button size="sm" variant="ghost" onClick={() => confirmLeave() && onClose()}>
 					收起
 				</Button>
 			}
@@ -60,7 +73,7 @@ export const BodyFilePanel = ({
 					],
 				]}
 			/>
-			{info.exists && !info.text && (
+			{info.exists && !info.text && !unavailable && (
 				<div className="space-y-1.5">
 					{isImage && (
 						<img
@@ -79,7 +92,12 @@ export const BodyFilePanel = ({
 					</a>
 				</div>
 			)}
-			{info.exists && info.text && (
+			{conflict && (
+				<p role="alert" className="text-xs text-amber-700">
+					磁盘上的响应文件已有变动, 草稿仍显示在下方.
+				</p>
+			)}
+			{(dirty || (info.exists && info.text && !unavailable)) && (
 				<>
 					{body.isError && (
 						<p className="text-xs text-rose-600">{errorMessage(body.error)}</p>
@@ -88,27 +106,62 @@ export const BodyFilePanel = ({
 						aria-label={`场景 ${scene.name} 文件内容`}
 						rows={14}
 						value={text}
-						readOnly={!editable}
-						onChange={e => setText(e.target.value)}
+						readOnly={!dirty && (!editable || body.data === undefined)}
+						onChange={e => {
+							const base = draft?.base ?? body.data ?? "";
+							const text = e.target.value;
+							setDraft(
+								text === base
+									? null
+									: { text, base, etag: draft ? draft.etag : scene.etag }
+							);
+						}}
 					/>
 					{editable && (
 						<Button
 							variant="default"
 							size="sm"
-							disabled={
-								save.isPending || body.data === undefined || text === body.data
-							}
+							disabled={save.isPending || !dirty || conflict}
 							onClick={() =>
 								save.mutate(
-									{ id: route.id, name: scene.name, text, etag: scene.etag },
+									{ id: route.id, name: scene.name, text, etag: draft!.etag },
 									{
-										onSuccess: () => toast.success("文件已保存"),
-										onError: err => toast.error(errorMessage(err)),
+										onSuccess: out => {
+											setDraft(latest =>
+												latest === draft
+													? null
+													: latest && {
+															...latest,
+															base: text,
+															etag: out.etag,
+														}
+											);
+											setSaveConflict(false);
+											toast.success("文件已保存");
+										},
+										onError: err => {
+											if (err instanceof ApiError && err.status === 409)
+												setSaveConflict(true);
+											toast.error(errorMessage(err));
+										},
 									}
 								)
 							}
 						>
 							保存文件
+						</Button>
+					)}
+					{conflict && (
+						<Button
+							size="sm"
+							onClick={() => {
+								if (!confirmLeave()) return;
+								setDraft(null);
+								setSaveConflict(false);
+								if (!unavailable && info.exists) void body.refetch();
+							}}
+						>
+							放弃草稿
 						</Button>
 					)}
 				</>

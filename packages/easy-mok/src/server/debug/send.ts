@@ -8,6 +8,8 @@ import path from "path";
 import tls from "tls";
 import zlib from "zlib";
 import type { Transform } from "stream";
+import { pipeline } from "stream/promises";
+import { SECRET_HEADERS } from "../journal";
 import { MockError } from "../util";
 import { baseType, extOfFile, extOfType, isTextExt, typeOfExt } from "../mime";
 import type { ResolvedRequest } from "./vars";
@@ -39,6 +41,7 @@ export type ReceivedResponse = {
 		sha256: string;
 		originalEncoding: string | null;
 		decoded: boolean;
+		decodeFailed?: boolean;
 		truncated: boolean;
 	};
 	redirects: Array<{ status: number; location: string }>;
@@ -63,7 +66,10 @@ const sha256 = (data: Buffer | string) => crypto.createHash("sha256").update(dat
 const has = (headers: Array<[string, string]>, name: string) => headers.some(([k]) => k === name);
 
 /** 相对 mock 目录的文件; 越界或不存在时抛 400 */
-const readLocalFile = (folder: string, rel: unknown) => {
+type FilePart = { file: string; size: number };
+type Upload = Buffer | FilePart;
+
+const localFile = (folder: string, rel: unknown): FilePart => {
 	if (typeof rel !== "string" || !rel.trim())
 		throw new MockError("BAD_REQUEST", 400, "请填写文件路径", { field: "body" });
 	const file = path.resolve(folder, rel);
@@ -80,17 +86,24 @@ const readLocalFile = (folder: string, rel: unknown) => {
 			field: "body",
 		});
 	try {
-		return { file: realFile, data: fs.readFileSync(realFile) };
+		const stat = fs.statSync(realFile);
+		if (!stat.isFile()) throw new Error("not a file");
+		return { file: realFile, size: stat.size };
 	} catch {
 		throw new MockError("BAD_REQUEST", 400, `文件不存在: ${rel}`, { field: "body" });
 	}
+};
+const bytesOf = (part: Upload) => (Buffer.isBuffer(part) ? part.length : part.size);
+const checkUploadSize = (size: number) => {
+	if (size > BODY_LIMIT)
+		throw new MockError("BAD_REQUEST", 413, "调试请求体超过 50 MiB", { field: "body" });
 };
 
 /** 按请求体类型生成字节与默认 content-type */
 export const buildBody = (
 	body: Record<string, any>,
 	folder: string
-): { data: Buffer | null; type: string | null } => {
+): { data: Buffer | Upload[] | null; type: string | null } => {
 	switch (body.type) {
 		case "json":
 			return {
@@ -115,22 +128,28 @@ export const buildBody = (
 		}
 		case "multipart": {
 			const boundary = `----easymok${crypto.randomBytes(12).toString("hex")}`;
-			const chunks: Buffer[] = [];
+			const chunks: Upload[] = [];
+			let size = 0;
+			const append = (...parts: Upload[]) => {
+				size += parts.reduce((sum, part) => sum + bytesOf(part), 0);
+				checkUploadSize(size);
+				chunks.push(...parts);
+			};
 			const quote = (s: string) => s.replace(/"/g, "%22").replace(/\r|\n/g, " ");
 			(body.parts || []).forEach(
 				(p: { name: string; value?: string; file?: string; enabled?: boolean }) => {
 					if (p.enabled === false || !p.name) return;
 					if (p.file !== undefined) {
-						const { file, data } = readLocalFile(folder, p.file);
-						chunks.push(
+						const part = localFile(folder, p.file);
+						append(
 							Buffer.from(
-								`--${boundary}\r\ncontent-disposition: form-data; name="${quote(p.name)}"; filename="${quote(path.basename(file))}"\r\ncontent-type: ${typeOfExt(extOfFile(file))}\r\n\r\n`
+								`--${boundary}\r\ncontent-disposition: form-data; name="${quote(p.name)}"; filename="${quote(path.basename(part.file))}"\r\ncontent-type: ${typeOfExt(extOfFile(part.file))}\r\n\r\n`
 							),
-							data,
+							part,
 							Buffer.from("\r\n")
 						);
 					} else {
-						chunks.push(
+						append(
 							Buffer.from(
 								`--${boundary}\r\ncontent-disposition: form-data; name="${quote(p.name)}"\r\n\r\n${p.value ?? ""}\r\n`
 							)
@@ -138,20 +157,35 @@ export const buildBody = (
 					}
 				}
 			);
-			chunks.push(Buffer.from(`--${boundary}--\r\n`));
-			return {
-				data: Buffer.concat(chunks),
-				type: `multipart/form-data; boundary=${boundary}`,
-			};
+			append(Buffer.from(`--${boundary}--\r\n`));
+			return { data: chunks, type: `multipart/form-data; boundary=${boundary}` };
 		}
 		case "binary": {
-			const { file, data } = readLocalFile(folder, body.file);
-			return { data, type: typeOfExt(extOfFile(file)) };
+			const part = localFile(folder, body.file);
+			checkUploadSize(part.size);
+			return { data: [part], type: typeOfExt(extOfFile(part.file)) };
 		}
 		default:
 			return { data: null, type: null };
 	}
 };
+
+async function* uploadChunks(parts: Upload[], signal: AbortSignal) {
+	for (const part of parts) {
+		signal.throwIfAborted();
+		if (Buffer.isBuffer(part)) {
+			yield part;
+		} else if (part.size) {
+			let size = 0;
+			const input = fs.createReadStream(part.file, { end: part.size - 1, signal });
+			for await (const chunk of input) {
+				size += chunk.length;
+				yield chunk as Buffer;
+			}
+			if (size !== part.size) throw new SendError("REQUEST_READ_FAILED", "上传文件已变化");
+		}
+	}
+}
 
 /** [名, 值] 列表转 node:http 的头对象, 同名头合并为数组以保留重复项 */
 const headerObject = (headers: Array<[string, string]>) => {
@@ -170,13 +204,16 @@ const requestOnce = (
 	target: URL,
 	method: string,
 	headers: Array<[string, string]>,
-	body: Buffer | null,
+	body: Upload | null,
 	settings: { insecureTLS: boolean; proxy: string | null },
 	started: number,
 	signal: AbortSignal
 ) =>
 	new Promise<Hop>((resolve, reject) => {
 		const secure = target.protocol === "https:";
+		if (!secure && target.protocol !== "http:") {
+			return reject(new SendError("BAD_PROTOCOL", "调试请求只支持 HTTP 和 HTTPS"));
+		}
 		const port = Number(target.port) || (secure ? 443 : 80);
 		const hostHeader = target.host;
 		const headerList: Array<[string, string]> = has(headers, "host")
@@ -212,8 +249,16 @@ const requestOnce = (
 				cleanup?.();
 				fail(err);
 			});
-			if (body) req.end(body);
-			else req.end();
+			if (!body || Buffer.isBuffer(body)) {
+				req.end(body ?? undefined);
+			} else {
+				const input = fs.createReadStream(body.file);
+				input.on("error", () =>
+					req?.destroy(new SendError("REQUEST_READ_FAILED", "无法读取已准备的请求体"))
+				);
+				req.once("close", () => input.destroy());
+				input.pipe(req);
+			}
 		};
 		const base = { method, headers: headerObject(headerList) };
 		if (!proxy) {
@@ -310,101 +355,143 @@ const decoderOf = (encoding: string): Transform | null => {
 	return null;
 };
 
-/** 把响应体写进 dir/raw.<ext>; 解压失败时改存原始字节, 超过上限时截断 */
-const saveBody = (res: http.IncomingMessage, dir: string, signal: AbortSignal) =>
-	new Promise<ReceivedResponse["body"]>((resolve, reject) => {
-		const contentType =
-			typeof res.headers["content-type"] === "string" ? res.headers["content-type"] : null;
-		const charset = contentType
-			? (/charset=([^;]+)/i.exec(contentType)?.[1] || "").trim().replace(/^"|"$/g, "") || null
-			: null;
-		const encoding = String(res.headers["content-encoding"] || "")
-			.trim()
-			.toLowerCase();
-		const file = path.join(dir, `raw.${extOfType(contentType)}`);
-		const rawTmp = path.join(dir, "raw.encoded.tmp");
-		const decoder = encoding && encoding !== "identity" ? decoderOf(encoding) : null;
-		const out = fs.createWriteStream(file);
-		const rawOut = decoder ? fs.createWriteStream(rawTmp) : null;
-		const hash = crypto.createHash("sha256");
-		let size = 0;
-		let truncated = false;
-		let decoded = !(encoding && encoding !== "identity") || !!decoder;
-		let settled = false;
-		let ended = false;
-		const finish = () => {
-			if (settled) return;
-			settled = true;
-			const close = (s: fs.WriteStream | null) =>
-				new Promise<void>(r => (s ? s.end(r) : r()));
-			Promise.all([close(out), close(rawOut)]).then(() => {
-				if (!decoded && rawOut) {
-					fs.renameSync(rawTmp, file);
-					const data = fs.readFileSync(file);
-					size = data.length;
-					hash.update(data);
-				} else if (rawOut) {
-					fs.rmSync(rawTmp, { force: true });
-				}
-				if (size === 0 && !truncated) fs.rmSync(file, { force: true });
-				resolve({
-					file: size === 0 && !truncated ? null : path.basename(file),
-					contentType: contentType ? baseType(contentType) : null,
-					charset,
-					size,
-					sha256: decoded
-						? hash.digest("hex")
-						: sha256(fs.existsSync(file) ? fs.readFileSync(file) : ""),
-					originalEncoding: encoding && encoding !== "identity" ? encoding : null,
-					decoded,
-					truncated,
-				});
-			}, reject);
-		};
-		const write = (chunk: Buffer) => {
-			if (truncated) return;
-			const room = BODY_LIMIT - size;
-			const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
-			size += part.length;
-			hash.update(part);
-			out.write(part);
-			if (chunk.length > room) {
-				truncated = true;
-				res.destroy();
-				finish();
-			}
-		};
-		if (decoder) {
-			decoder.on("data", write);
-			decoder.on("end", finish);
-			decoder.on("error", () => {
-				decoded = false;
-				if (ended) finish();
-				else res.resume();
-			});
-		}
-		let rawSize = 0;
-		res.on("data", (chunk: Buffer) => {
-			if (rawOut) {
-				rawSize += chunk.length;
-				if (rawSize <= BODY_LIMIT) rawOut.write(chunk);
-				if (decoded && decoder) decoder.write(chunk);
-			} else write(chunk);
-		});
-		res.on("end", () => {
-			ended = true;
-			if (decoder && decoded) decoder.end();
-			else finish();
-		});
-		res.on("aborted", () => !truncated && reject(new SendError("ABORTED", "响应被中断")));
-		res.on("error", err => !truncated && !settled && reject(err));
-		signal.addEventListener(
-			"abort",
-			() => res.destroy(new SendError("ABORTED", "请求已取消")),
-			{ once: true }
-		);
-		if (!decoder && encoding && encoding !== "identity") decoded = false;
+const truncatedBody = new Error("响应体超过保存上限");
+const storageError = () => new SendError("RESPONSE_WRITE_FAILED", "无法保存调试响应体");
+class DecodeError extends Error {}
+
+const captureBody = async (
+	openSource: () => NodeJS.ReadableStream,
+	file: string,
+	signal: AbortSignal,
+	decoder?: Transform
+) => {
+	const output = await fs.promises.open(file, "wx").catch(() => {
+		throw storageError();
 	});
+	const hash = crypto.createHash("sha256");
+	let size = 0;
+	let truncated = false;
+	const save = async (chunks: AsyncIterable<Buffer>) => {
+		for await (const chunk of chunks) {
+			const part = chunk.subarray(0, BODY_LIMIT - size);
+			await output.writeFile(part).catch(() => {
+				throw storageError();
+			});
+			hash.update(part);
+			size += part.length;
+			if (part.length < chunk.length) throw truncatedBody;
+		}
+	};
+	try {
+		const source = openSource();
+		if (decoder) {
+			let firstFailure: "source" | "decoder" | undefined;
+			source.once("error", () => {
+				firstFailure ??= "source";
+			});
+			decoder.once("error", () => {
+				firstFailure ??= "decoder";
+			});
+			try {
+				await pipeline(source, decoder, save, { signal });
+			} catch (err) {
+				if (
+					firstFailure === "decoder" &&
+					!(err instanceof SendError) &&
+					err !== truncatedBody &&
+					!signal.aborted
+				)
+					throw new DecodeError();
+				throw err;
+			}
+		} else await pipeline(source, save, { signal });
+	} catch (err) {
+		if (err !== truncatedBody) throw err;
+		truncated = true;
+	} finally {
+		await output.close().catch(() => {
+			throw storageError();
+		});
+	}
+	return { size, truncated, sha256: hash.digest("hex") };
+};
+
+/** 压缩响应先保存有界原文, 之后解压; 解压失败时仍可使用完整原文。 */
+const saveBody = async (res: http.IncomingMessage, dir: string, signal: AbortSignal) => {
+	const contentType =
+		typeof res.headers["content-type"] === "string" ? res.headers["content-type"] : null;
+	const charset =
+		(/charset=([^;]+)/i.exec(contentType || "")?.[1] || "").trim().replace(/^"|"$/g, "") ||
+		null;
+	const encoding = String(res.headers["content-encoding"] || "")
+		.trim()
+		.toLowerCase();
+	const originalEncoding = encoding && encoding !== "identity" ? encoding : null;
+	const decoder = originalEncoding ? decoderOf(originalEncoding) : null;
+	const file = path.join(dir, `raw.${extOfType(contentType)}`);
+	const rawTmp = path.join(dir, "raw.encoded.tmp");
+	const abort = () => res.destroy();
+	let responseError: Error | undefined;
+	const rememberError = (err: Error) => {
+		responseError = err;
+	};
+	res.on("error", rememberError);
+	signal.addEventListener("abort", abort, { once: true });
+	try {
+		signal.throwIfAborted();
+		let captured = await captureBody(
+			() => {
+				if (responseError) throw responseError;
+				return res;
+			},
+			decoder ? rawTmp : file,
+			signal
+		);
+		let decoded = !originalEncoding || captured.size === 0;
+		let decodeFailed = false;
+		if (decoder) {
+			if (!captured.truncated && captured.size > 0) {
+				try {
+					captured = await captureBody(
+						() => fs.createReadStream(rawTmp),
+						file,
+						signal,
+						decoder
+					);
+					decoded = true;
+				} catch (err) {
+					if (!(err instanceof DecodeError)) throw err;
+					decodeFailed = true;
+				}
+			}
+			if (!decoded) await fs.promises.rename(rawTmp, file);
+		}
+		const empty = captured.size === 0 && !captured.truncated;
+		if (empty) await fs.promises.rm(file, { force: true });
+		return {
+			...captured,
+			file: empty ? null : path.basename(file),
+			contentType: contentType ? baseType(contentType) : null,
+			charset,
+			originalEncoding,
+			decoded,
+			...(decodeFailed ? { decodeFailed: true } : {}),
+		};
+	} catch (err) {
+		res.destroy();
+		await fs.promises.rm(file, { force: true }).catch(() => {});
+		if (signal.aborted) throw new SendError("ABORTED", "请求已取消");
+		if (!res.complete && ["ECONNRESET", "ERR_STREAM_PREMATURE_CLOSE"].includes(codeOf(err))) {
+			throw new SendError("ABORTED", "响应被中断");
+		}
+		throw storageError();
+	} finally {
+		res.removeListener("error", rememberError);
+		signal.removeEventListener("abort", abort);
+		decoder?.destroy();
+		if (decoder) await fs.promises.rm(rawTmp, { force: true }).catch(() => {});
+	}
+};
 
 const codeOf = (err: any) =>
 	err instanceof SendError
@@ -442,17 +529,18 @@ export const performSend = async (opts: {
 	if (built.data && !has(headers, "content-type"))
 		headers.push(["content-type", built.type as string]);
 	if (!has(headers, "accept-encoding")) headers.push(["accept-encoding", "gzip, deflate, br"]);
-	let body = built.data;
+	const body = Array.isArray(built.data) ? null : built.data;
+	const bodySize = Array.isArray(built.data)
+		? built.data.reduce((sum, part) => sum + bytesOf(part), 0)
+		: (body?.length ?? 0);
+	checkUploadSize(bodySize);
 	let method = resolved.method;
 	let target = new URL(resolved.url);
 	const started = Date.now();
 	const controller = new AbortController();
 	const abort = () => controller.abort();
 	opts.signal.addEventListener("abort", abort, { once: true });
-	const timer = setTimeout(
-		() => controller.abort(new SendError("TIMEOUT", `请求超时(${settings.timeoutMs}ms)`)),
-		settings.timeoutMs
-	);
+	if (opts.signal.aborted) abort();
 	const withCookies = (url: URL) => {
 		const jar = opts.cookies?.header(url);
 		if (!jar) return headers;
@@ -465,46 +553,99 @@ export const performSend = async (opts: {
 			h === manual && extra.length ? ["cookie", `${manual[1]}; ${extra.join("; ")}`] : h
 		) as Array<[string, string]>;
 	};
+	let outbound: Upload | null = body;
 	const sentHeaders = () => {
 		const list = withCookies(target);
 		const out: Array<[string, string]> = has(list, "host")
 			? [...list]
 			: [["host", target.host], ...list];
-		if (body) out.push(["content-length", String(body.length)]);
+		if (outbound) out.push(["content-length", String(bytesOf(outbound))]);
 		return out;
 	};
-	let firstHeaders = sentHeaders();
 	const request: SentRequest = {
 		method,
 		url: target.toString(),
-		headers: firstHeaders,
+		headers: [],
 		body: { type: "none" },
 	};
-	if (body) {
-		const text =
-			/^(text\/|application\/(json|x-www-form-urlencoded|xml|javascript))|\+json|\+xml/.test(
-				baseType(String(headers.find(([k]) => k === "content-type")?.[1] || ""))
-			);
-		if (text && body.length <= REQ_INLINE_LIMIT) {
-			request.body = { type: "text", text: body.toString("utf8") };
-		} else {
-			fs.writeFileSync(path.join(dir, "req.bin"), body);
+	const timer = setTimeout(
+		() => controller.abort(new SendError("TIMEOUT", `请求超时(${settings.timeoutMs}ms)`)),
+		settings.timeoutMs
+	);
+	const redirects: ReceivedResponse["redirects"] = [];
+	try {
+		if (controller.signal.aborted) throw new SendError("ABORTED", "请求已取消");
+		const requestFile = path.join(dir, "req.bin");
+		if (Array.isArray(built.data)) {
+			const hash = crypto.createHash("sha256");
+			try {
+				await pipeline(
+					async function* () {
+						for await (const chunk of uploadChunks(
+							built.data as Upload[],
+							controller.signal
+						)) {
+							hash.update(chunk);
+							yield chunk;
+						}
+					},
+					fs.createWriteStream(requestFile, { flags: "wx" }),
+					{ signal: controller.signal }
+				);
+			} catch {
+				await fs.promises.rm(requestFile, { force: true }).catch(() => {});
+				if (controller.signal.aborted) {
+					throw controller.signal.reason instanceof SendError
+						? controller.signal.reason
+						: new SendError("ABORTED", "请求已取消");
+				}
+				throw new SendError("REQUEST_READ_FAILED", "无法准备调试请求体");
+			}
+			outbound = { file: requestFile, size: bodySize };
 			request.body = {
 				type: "binary",
 				file: "req.bin",
-				size: body.length,
-				sha256: sha256(body),
+				size: bodySize,
+				sha256: hash.digest("hex"),
 			};
+		} else if (body) {
+			const text =
+				/^(text\/|application\/(json|x-www-form-urlencoded|xml|javascript))|\+json|\+xml/.test(
+					baseType(String(headers.find(([k]) => k === "content-type")?.[1] || ""))
+				);
+			if (text && body.length <= REQ_INLINE_LIMIT) {
+				request.body = { type: "text", text: body.toString("utf8") };
+			} else {
+				try {
+					await fs.promises.writeFile(requestFile, body, {
+						signal: controller.signal,
+						flag: "wx",
+					});
+				} catch {
+					await fs.promises.rm(requestFile, { force: true }).catch(() => {});
+					if (controller.signal.aborted) {
+						throw controller.signal.reason instanceof SendError
+							? controller.signal.reason
+							: new SendError("ABORTED", "请求已取消");
+					}
+					throw new SendError("REQUEST_WRITE_FAILED", "无法保存调试请求体");
+				}
+				request.body = {
+					type: "binary",
+					file: "req.bin",
+					size: body.length,
+					sha256: sha256(body),
+				};
+			}
 		}
-	}
-	const redirects: ReceivedResponse["redirects"] = [];
-	try {
+		let hopHeaders = sentHeaders();
+		request.headers = hopHeaders;
 		for (let hop = 0; ; hop++) {
 			const { res, ttfbMs } = await requestOnce(
 				target,
 				method,
-				firstHeaders,
-				body,
+				hopHeaders,
+				outbound,
 				settings,
 				started,
 				controller.signal
@@ -514,13 +655,27 @@ export const performSend = async (opts: {
 					: err;
 			});
 			const setCookies = res.headers["set-cookie"];
-			if (setCookies && opts.cookies) opts.cookies.store(target, setCookies);
+			if (setCookies && opts.cookies) {
+				try {
+					opts.cookies.store(target, setCookies);
+				} catch (err) {
+					res.destroy();
+					throw err;
+				}
+			}
 			const location = res.headers.location;
 			if (settings.followRedirects && REDIRECTS.has(res.statusCode || 0) && location) {
+				res.destroy();
 				if (hop >= MAX_REDIRECTS)
 					throw new SendError("TOO_MANY_REDIRECTS", `重定向超过 ${MAX_REDIRECTS} 次`);
-				res.resume();
-				const next = new URL(location, target);
+				let next: URL;
+				try {
+					next = new URL(location, target);
+				} catch {
+					throw new SendError("BAD_REDIRECT", "重定向地址无效");
+				}
+				if (next.protocol !== "http:" && next.protocol !== "https:")
+					throw new SendError("BAD_PROTOCOL", "重定向只支持 HTTP 和 HTTPS");
 				redirects.push({ status: res.statusCode as number, location: next.toString() });
 				const status = res.statusCode as number;
 				if (
@@ -528,14 +683,13 @@ export const performSend = async (opts: {
 					((status === 301 || status === 302) && method !== "GET" && method !== "HEAD")
 				) {
 					method = status === 303 && method === "HEAD" ? "HEAD" : "GET";
-					body = null;
+					outbound = null;
 					headers = headers.filter(([k]) => k !== "content-type");
 				}
-				// 跨源重定向不携带认证头与手写 cookie, 与浏览器一致
 				if (next.origin !== target.origin)
-					headers = headers.filter(([k]) => k !== "authorization" && k !== "cookie");
+					headers = headers.filter(([k]) => k !== "host" && !SECRET_HEADERS.has(k));
 				target = next;
-				firstHeaders = sentHeaders();
+				hopHeaders = sentHeaders();
 				continue;
 			}
 			const raw = res.rawHeaders;

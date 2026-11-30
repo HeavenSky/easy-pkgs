@@ -32,6 +32,7 @@ module.exports = {
 	"GET /fn/later": (req, res) => setTimeout(() => res.json({ later: true }), 10),
 	"OPTIONS /fn/opt": (req, res) => res.status(200).json({ own: true }),
 	"POST /fn/body": (req, res) => { global.__bodyHandled = (global.__bodyHandled || 0) + 1; res.json({ ok: 1 }); },
+	"GET /fn/next": (_req, _res, next) => next(),
 	"GET /fn/opt": { opt: true },
 	"GET /n/nullish": null,
 	"GET /n/skipped": undefined,
@@ -69,6 +70,7 @@ describe.each(["express4", "express5"])("宿主 %s", hostName => {
 				"mocks/main.js": MOCKS,
 				"mocks/dep.js": "module.exports = { v: 1 };",
 				"mocks/proxy.js": `module.exports = {
+					"POST /proxy-log": () => ({ target: "http://127.0.0.1:${upstreamPort}" }),
 					"GET /proxy/*": () => ({
 						target: "http://127.0.0.1:${upstreamPort}",
 						onProxyReq: proxyReq => proxyReq.setHeader("x-auth-token", "forever"),
@@ -206,6 +208,29 @@ describe.each(["express4", "express5"])("宿主 %s", hostName => {
 		expect(await user({ headers: { cookie } })).toEqual(DEFAULT);
 		await patchRoute("GET /api/user/:id", { scene: null });
 		expect(await user()).toEqual(DEFAULT);
+	});
+
+	it("状态码覆盖只影响 mock 的最终响应", async () => {
+		expect((await patchRoute("POST /fn/body", { status: 101 })).status).toBe(400);
+		expect((await patchRoute("POST /fn/body", { status: 202 })).status).toBe(200);
+		expect((await postJson("/fn/body", "{")).status).toBe(400);
+		expect((await postJson("/fn/body", "{}")).status).toBe(202);
+		await patchRoute("POST /fn/body", { status: null });
+		await patchRoute("GET /fn/next", { status: 202 });
+		expect((await ctx.fetch("/fn/next")).status).toBe(404);
+		await patchRoute("GET /fn/next", { status: null });
+	});
+
+	it("日志转调试请求提示代理正文未捕获", async () => {
+		const response = await postJson("/proxy-log", '{"example":true}');
+		expect(response.status).toBe(200);
+		await response.text();
+		const log = (await ctx.api("/logs")).body.find(entry => entry.url === "/proxy-log");
+		const converted = await ctx.api(`/logs/${log.id}/debug-request`, {
+			method: "POST",
+			json: {},
+		});
+		expect(converted.body.warnings).toContain("日志未捕获代理请求体, 请手动补充");
 	});
 
 	it("延迟, 状态码覆盖, 放行与全局开关", async () => {

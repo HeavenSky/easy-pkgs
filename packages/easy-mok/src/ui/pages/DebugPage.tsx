@@ -1,5 +1,6 @@
 import { Camera, History, Send, ShieldAlert, Square } from "lucide-react";
 import { useState } from "react";
+import { confirmLeave, guardLink } from "@/lib/unsaved";
 import { toast } from "sonner";
 import { Link, useLocation, useParams } from "wouter";
 import { ApiError, errorMessage } from "@/api/client";
@@ -265,6 +266,9 @@ export const DebugPage = () => {
 	const [deleting, setDeleting] = useState<TreeNode | null>(null);
 	const [importing, setImporting] = useState<{ parent: string | null } | null>(null);
 	const [exporting, setExporting] = useState<{ node: TreeNode | null } | null>(null);
+	const select = (next: string) => {
+		if (next !== location && confirmLeave()) navigate(next);
+	};
 
 	const doDelete = (node: TreeNode, recursive: boolean) =>
 		remove.mutate(
@@ -292,6 +296,7 @@ export const DebugPage = () => {
 				</span>
 				<Link
 					href="/debug/history"
+					onClick={guardLink}
 					className="ml-auto inline-flex shrink-0 items-center gap-1 text-zinc-900 underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-900 dark:text-zinc-100 dark:decoration-zinc-600"
 				>
 					<History size={12} />
@@ -311,15 +316,17 @@ export const DebugPage = () => {
 								actions={{
 									selected: selected || groupId,
 									collectionSelected,
-									onSelectCollection: () => navigate(COLLECTION_PATH),
-									onSelectGroup: node => navigate(groupPath(node.id)),
+									onSelectCollection: () => select(COLLECTION_PATH),
+									onSelectGroup: node => select(groupPath(node.id)),
 									selectedSnapshot: snapshot,
-									onSelect: node => navigate(requestPath(node.id)),
-									onSelectSnapshot: sid => navigate(snapshotPath(sid)),
+									onSelect: node => select(requestPath(node.id)),
+									onSelectSnapshot: sid => select(snapshotPath(sid)),
 									onCreate: (kind, parent) =>
 										setDialog({ mode: "create", kind, parent }),
 									onEdit: node => setDialog({ mode: "edit", node }),
-									onDelete: setDeleting,
+									onDelete: node => {
+										if (confirmLeave()) setDeleting(node);
+									},
 									onImport: parent => setImporting({ parent }),
 									onExport: node => setExporting({ node }),
 								}}
@@ -393,7 +400,7 @@ export const DebugPage = () => {
 					state={dialog}
 					tree={tree.data?.nodes || []}
 					onClose={() => setDialog(null)}
-					onCreated={node => node.kind === "request" && navigate(requestPath(node.id))}
+					onCreated={node => node.kind === "request" && select(requestPath(node.id))}
 				/>
 			)}
 			{importing && (
@@ -401,7 +408,7 @@ export const DebugPage = () => {
 					tree={tree.data?.nodes || []}
 					parent={importing.parent}
 					onClose={() => setImporting(null)}
-					onImported={node => navigate(requestPath(node.id))}
+					onImported={node => select(requestPath(node.id))}
 				/>
 			)}
 			{exporting && (

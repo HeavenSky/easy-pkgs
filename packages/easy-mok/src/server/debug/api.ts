@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import express from "express";
 import type { NextFunction, Request as Req, Response as Res } from "express";
-import { MockError, isPlainObject, localIso, writeJsonAtomic } from "../util";
+import { MockError, isPlainObject, localIso, resultFilePath, writeJsonAtomic } from "../util";
 import { isLoopback } from "../security";
 import type { createStateStore } from "../state";
 import type { LanControl } from "../lan";
@@ -47,11 +47,11 @@ export const wrap =
 	(fn: (req: Req, res: Res) => unknown) => async (req: Req, res: Res, next: NextFunction) => {
 		try {
 			const out = await fn(req, res);
-			if (out !== undefined && !res.headersSent) {
+			if (out !== undefined && !res.headersSent && !res.destroyed) {
 				res.json(out);
 			}
 		} catch (err) {
-			next(err);
+			if (!res.destroyed) next(err);
 		}
 	};
 
@@ -154,12 +154,11 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 			const out = store.updateNode(
 				idParam(req),
 				req.body || {},
-				parseIfMatch(req.headers["if-match"])
+				parseIfMatch(req.headers["if-match"]),
+				ctx.refs?.moveNode
 			);
-			const rewritten =
-				out.from !== out.to && ctx.refs ? ctx.refs.moveNode(out.from, out.to) : 0;
 			changed();
-			return { ...out.node, rewritten };
+			return { ...out.node, rewritten: out.rewritten };
 		})
 	);
 
@@ -406,6 +405,23 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 	 * 解析并发送, 结果写入一条历史; snapshotVars 为快照级变量. 返回 { id, meta }.
 	 * signal 中止时(客户端断开)请求被取消, 历史中记为 ABORTED.
 	 */
+	const resolveForSend = async (
+		input: Parameters<typeof resolveRequest>[1],
+		signal?: AbortSignal
+	) => {
+		const deps = { store, envs };
+		signal?.throwIfAborted();
+		if (input.env) {
+			const preview = resolveRequest(deps, { ...input, mode: "preview" });
+			const ids = Object.values(preview.values)
+				.filter(value => value.from.startsWith("secret:"))
+				.map(value => value.from.slice(7));
+			await envs.prefetchSecrets(input.env, new Set(ids), signal);
+		}
+		signal?.throwIfAborted();
+		return resolveRequest(deps, input);
+	};
+
 	const sendAndRecord = async (
 		input: {
 			requestId: string | null;
@@ -416,8 +432,8 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		signal: AbortSignal,
 		extra?: (result: SendResult) => SendResult
 	) => {
-		if (input.env) await envs.prefetchSecrets(input.env);
-		const resolved = resolveRequest({ store, envs }, { ...input, mode: "send" });
+		const resolved = await resolveForSend({ ...input, mode: "send" }, signal);
+		signal.throwIfAborted();
 		if (resolved.unresolved.length) {
 			throw new MockError(
 				"UNRESOLVED_VARS",
@@ -428,7 +444,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		}
 		if (resolved.urlError)
 			throw new MockError("BAD_REQUEST", 400, resolved.urlError, { field: "url" });
-		const slot = history.allocate();
+		const slot = await history.allocate();
 		let result: SendResult;
 		try {
 			const jar =
@@ -450,7 +466,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		if (extra) result = extra(result);
 		// 历史与快照不落敏感值原文: 回填占位符, 敏感请求头写成 ***
 		const hits = secretHitsOf(resolved.values);
-		const request = redactRequest(result.request, hits);
+		const request = { ...redactRequest(result.request, hits), url: resolved.recordedUrl };
 		const meta = {
 			version: 1,
 			origin: { kind: "debug", request: input.requestId },
@@ -500,7 +516,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 
 	router.get(
 		"/history",
-		wrap(req => {
+		wrap(async req => {
 			const request =
 				typeof req.query.request === "string" && req.query.request
 					? req.query.request
@@ -510,7 +526,8 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 				cursor: typeof req.query.cursor === "string" ? req.query.cursor : null,
 				limit: Number(req.query.limit) || 50,
 			});
-			return { ...out, totalBytes: history.totalBytes(), warn: history.warn() };
+			if (req.query.stats === "0") return out;
+			return { ...out, ...(await history.totalStats()) };
 		})
 	);
 
@@ -565,7 +582,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 			await sendStored(
 				res,
 				req,
-				path.join(entry.dir, body.file),
+				resultFilePath(store.root, entry.dir, body.file),
 				body.contentType,
 				body.charset
 			);
@@ -581,7 +598,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 			await sendStored(
 				res,
 				req,
-				path.join(entry.dir, "req.bin"),
+				resultFilePath(store.root, entry.dir, "req.bin"),
 				"application/octet-stream",
 				null
 			);
@@ -615,7 +632,13 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 			const s = snapshots.get(idParam(req, "sid"));
 			const body = s.meta.response && s.meta.response.body;
 			if (!body || !body.file) throw new MockError("NOT_FOUND", 404, "该快照没有响应体");
-			await sendStored(res, req, path.join(s.dir, body.file), body.contentType, body.charset);
+			await sendStored(
+				res,
+				req,
+				resultFilePath(store.root, s.dir, body.file),
+				body.contentType,
+				body.charset
+			);
 		})
 	);
 
@@ -628,7 +651,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 			await sendStored(
 				res,
 				req,
-				path.join(s.dir, "req.bin"),
+				resultFilePath(store.root, s.dir, "req.bin"),
 				"application/octet-stream",
 				null
 			);
@@ -638,11 +661,13 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 	router.patch(
 		"/snapshots/:sid",
 		wrap(req => {
-			const out = snapshots.update(idParam(req, "sid"), req.body || {});
-			const rewritten =
-				out.from !== out.to && ctx.refs ? ctx.refs.renameSnapshot(out.from, out.to) : 0;
+			const out = snapshots.update(
+				idParam(req, "sid"),
+				req.body || {},
+				ctx.refs?.renameSnapshot
+			);
 			changed();
-			return { ...out.snapshot, rewritten };
+			return { ...out.snapshot, rewritten: out.rewritten };
 		})
 	);
 
@@ -706,11 +731,11 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		const text = String(raw || "");
 		if (text.startsWith("snapshot:")) {
 			const s = snapshots.get(text.slice(9));
-			return { meta: s.meta, dir: s.dir };
+			return { meta: s.meta, dir: s.dir, root: store.root };
 		}
 		if (text.startsWith("history:")) {
 			const h = history.get(text.slice(8));
-			return { meta: h.meta, dir: h.dir };
+			return { meta: h.meta, dir: h.dir, root: store.root };
 		}
 		throw new MockError(
 			"BAD_REQUEST",
@@ -732,10 +757,14 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 			const snap = snapshots.get(idParam(req, "sid"));
 			const body = isPlainObject(req.body) ? req.body : {};
 			const template = snap.meta.template || {};
-			const definition = store.effectiveDefinition(
-				snap.request,
-				normalizeDefinition(template.request || store.getRequest(snap.request).definition)
-			);
+			const stored = template.request && normalizeDefinition(template.request);
+			const definition =
+				stored && snap.meta.origin?.kind === "debug"
+					? stored
+					: store.effectiveDefinition(
+							snap.request,
+							stored || store.getRequest(snap.request).definition
+						);
 			const env =
 				body.env !== undefined
 					? body.env === null
@@ -810,6 +839,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		wrap(async req => {
 			const body = isPlainObject(req.body) ? req.body : {};
 			const source = String(body.source || "");
+			if (body.resolve === true) localOnly(req, "展开变量导出 cURL");
 			if (source.startsWith("request:")) {
 				const requestId = source.slice(8);
 				const definition = store.effectiveDefinition(
@@ -823,13 +853,9 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 						: body.env === null
 							? null
 							: envs.get(String(body.env)).name;
-				if (env) await envs.prefetchSecrets(env);
 				return {
 					text: curlOfResolved(
-						resolveRequest(
-							{ store, envs },
-							{ requestId, definition, env, mode: "send" }
-						)
+						await resolveForSend({ requestId, definition, env, mode: "send" })
 					),
 				};
 			}
@@ -842,7 +868,10 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 					sent.body.type === "text"
 						? { type: "text", content: sent.body.text }
 						: sent.body.type === "binary"
-							? { type: "binary", file: path.join(entry.dir, "req.bin") }
+							? {
+									type: "binary",
+									file: resultFilePath(store.root, entry.dir, "req.bin"),
+								}
 							: { type: "none" };
 				const headers = (sent.headers as Array<[string, string]>).filter(
 					([k]) => k !== "host" && k !== "content-length"
@@ -901,7 +930,8 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		});
 		const { body, bodyEncoding, truncated } = entry.request;
 		const ctype = String(entry.request.headers["content-type"] || "");
-		if (truncated) warnings.push("请求体在日志中被截断, 未带入");
+		if (entry.request.uncaptured) warnings.push("日志未捕获代理请求体, 请手动补充");
+		else if (truncated) warnings.push("请求体在日志中被截断, 未带入");
 		else if (bodyEncoding === "json") def.body = { type: "json", content: body };
 		else if (bodyEncoding === "utf8") {
 			if (/x-www-form-urlencoded/i.test(ctype)) {
@@ -933,7 +963,10 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		return { node: { ...node, method: def.method, url: def.url }, warnings };
 	};
 
-	const historyInfo = () => ({ historyBytes: history.totalBytes(), historyWarn: history.warn() });
+	const historyInfo = async () => {
+		const { totalBytes, warn } = await history.totalStats();
+		return { historyBytes: totalBytes, historyWarn: warn };
+	};
 
 	return {
 		router,

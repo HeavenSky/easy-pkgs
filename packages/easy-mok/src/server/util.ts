@@ -7,18 +7,100 @@ export const sha1 = (data: string | Buffer) => crypto.createHash("sha1").update(
 
 export const etagOf = (value: unknown) => sha1(JSON.stringify(value === undefined ? null : value));
 
-/** 先写同目录临时文件再 rename, 进程中断时不会留下半个文件. */
-export const writeJsonAtomic = (file: string, data: unknown) => {
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-	fs.writeFileSync(tmp, `${JSON.stringify(data, null, "\t")}\n`);
+/** 校验托管目录中的普通文件, 每层都拒绝符号链接。 */
+export const storageFilePath = (root: string, relative: unknown, allowMissing = false) => {
+	if (
+		typeof relative !== "string" ||
+		relative.includes("\\") ||
+		relative.includes("\0") ||
+		/^[A-Za-z]:/.test(relative) ||
+		relative.split("/").some(seg => !seg || seg === "." || seg === "..")
+	) {
+		throw new MockError("FORBIDDEN", 403, "存储文件路径不合法");
+	}
+	const segments = relative.split("/");
+	let current = root;
 	try {
+		for (let i = 0; i <= segments.length; i++) {
+			if (i > 0) current = path.join(current, segments[i - 1]);
+			const stat = fs.lstatSync(current);
+			if (i === segments.length ? !stat.isFile() : !stat.isDirectory()) {
+				throw new MockError("FORBIDDEN", 403, "存储路径必须指向目录内的普通文件");
+			}
+		}
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code !== "ENOENT" || !allowMissing) throw err;
+		return path.join(root, ...segments);
+	}
+	return current;
+};
+
+export const resultFilePath = (root: string, dir: string, name: unknown) => {
+	if (
+		typeof name !== "string" ||
+		!name ||
+		name.includes("/") ||
+		name.includes("\\") ||
+		name === "." ||
+		name === ".."
+	) {
+		throw new MockError("FORBIDDEN", 403, "响应文件名不合法");
+	}
+	const relative = path.relative(root, dir).split(path.sep).join("/");
+	return storageFilePath(root, relative ? `${relative}/${name}` : name);
+};
+
+export const isFinalStatus = (value: unknown): value is number =>
+	typeof value === "number" && Number.isInteger(value) && value >= 200 && value <= 599;
+
+export const writeFileAtomic = (file: string, data: string | Buffer) => {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const tmp = `${file}.${crypto.randomBytes(8).toString("hex")}.tmp`;
+	try {
+		fs.writeFileSync(tmp, data, { flag: "wx" });
 		fs.renameSync(tmp, file);
 	} catch (err) {
 		try {
 			fs.unlinkSync(tmp);
 		} catch {
 			/* 临时文件可能已不存在 */
+		}
+		throw err;
+	}
+};
+
+/** 先写同目录临时文件再 rename, 进程中断时不会留下半个文件. */
+export const writeJsonAtomic = (file: string, data: unknown) =>
+	writeFileAtomic(file, `${JSON.stringify(data, null, "\t")}\n`);
+
+export const restoreFile = (file: string) => {
+	let previous: Buffer;
+	try {
+		previous = fs.readFileSync(file);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		return () => fs.rmSync(file, { force: true });
+	}
+	return () => writeFileAtomic(file, previous);
+};
+
+export const withRollback = <T>(apply: (undo: (action: () => void) => void) => T): T => {
+	const rollback: Array<() => void> = [];
+	try {
+		return apply(action => rollback.push(action));
+	} catch (err) {
+		const recovery: unknown[] = [];
+		for (const action of rollback.reverse()) {
+			try {
+				action();
+			} catch (restoreError) {
+				recovery.push(restoreError);
+			}
+		}
+		if (recovery.length) {
+			throw new MockError("IO_ERROR", 500, "操作失败, 部分文件无法恢复", undefined, {
+				cause: new AggregateError([err, ...recovery]),
+			});
 		}
 		throw err;
 	}

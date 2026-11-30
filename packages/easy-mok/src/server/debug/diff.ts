@@ -1,11 +1,15 @@
 // 快照与历史的对比: 状态码, 响应头(按名对齐)与响应体; JSON 先递归排序 key 再按行 diff, 其余文本按行 diff, 二进制与过大只比摘要
 import fs from "fs";
-import path from "path";
-import { isPlainObject } from "../util";
+import { isPlainObject, resultFilePath } from "../util";
 import { extOfFile, isTextExt } from "../mime";
 
 export const DIFF_LIMIT = 2 * 1024 * 1024;
 const CONTEXT = 3;
+const MAX_DIFF_LINES = 8_000;
+const MAX_EDIT_DISTANCE = 512;
+const MAX_TRACE_BYTES = 8 * 1024 * 1024;
+const MAX_JSON_DEPTH = 128;
+const normalizedLimit = new Error("规范化正文超过比较上限");
 
 export type DiffLine = { op: " " | "-" | "+"; text: string };
 export type Hunk = {
@@ -15,25 +19,52 @@ export type Hunk = {
 	bLines: number;
 	lines: DiffLine[];
 };
-export type Side = { meta: Record<string, any>; dir: string };
+export type Side = { meta: Record<string, any>; dir: string; root?: string };
 
 /** 递归排序对象的 key(数组保持顺序), 2 空格缩进 */
 export const canonicalJson = (value: unknown) => {
-	const sort = (v: unknown): unknown =>
-		Array.isArray(v)
-			? v.map(sort)
-			: isPlainObject(v)
-				? Object.fromEntries(
-						Object.keys(v)
-							.sort()
-							.map(k => [k, sort(v[k])])
-					)
-				: v;
-	return JSON.stringify(sort(value), null, 2);
+	const chunks: string[] = [];
+	let length = 0;
+	let lines = 1;
+	const append = (piece: string) => {
+		length += piece.length;
+		if (piece.startsWith("\n")) lines++;
+		if (length > DIFF_LIMIT || lines > MAX_DIFF_LINES) throw normalizedLimit;
+		chunks.push(piece);
+	};
+	const emit = (val: unknown, depth: number) => {
+		if (depth > MAX_JSON_DEPTH) throw normalizedLimit;
+		const array = Array.isArray(val);
+		const object = isPlainObject(val);
+		if (!array && !object) {
+			append(JSON.stringify(val));
+			return;
+		}
+		append(array ? "[" : "{");
+		const indent = "  ".repeat(depth);
+		let first = true;
+		const item = (child: unknown, key?: string) => {
+			if (!first) append(",");
+			first = false;
+			append(`\n${indent}  `);
+			if (key !== undefined) append(`${JSON.stringify(key)}: `);
+			emit(child, depth + 1);
+		};
+		if (array) val.forEach(child => item(child));
+		else if (object)
+			Object.keys(val)
+				.sort()
+				.forEach(key => item(val[key], key));
+		if (!first) append(`\n${indent}`);
+		append(array ? "]" : "}");
+	};
+	emit(value, 0);
+	return chunks.join("");
 };
 
 /** Myers 差分: 返回逐行的编辑脚本 */
-export const diffLines = (a: string[], b: string[]): DiffLine[] => {
+export const diffLines = (a: string[], b: string[]): DiffLine[] | null => {
+	if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) return null;
 	const n = a.length;
 	const m = b.length;
 	const max = n + m;
@@ -41,7 +72,8 @@ export const diffLines = (a: string[], b: string[]): DiffLine[] => {
 	const v = new Int32Array(2 * max + 2);
 	const trace: Int32Array[] = [];
 	let found = false;
-	for (let d = 0; d <= max && !found; d++) {
+	for (let d = 0; d <= Math.min(max, MAX_EDIT_DISTANCE) && !found; d++) {
+		if ((trace.length + 1) * v.byteLength > MAX_TRACE_BYTES) return null;
 		trace.push(v.slice());
 		for (let k = -d; k <= d; k += 2) {
 			let x =
@@ -60,6 +92,7 @@ export const diffLines = (a: string[], b: string[]): DiffLine[] => {
 			}
 		}
 	}
+	if (!found) return null;
 	// 回溯生成编辑脚本
 	const out: DiffLine[] = [];
 	let x = n;
@@ -117,7 +150,8 @@ export const hunksOf = (script: DiffLine[], context = CONTEXT): Hunk[] => {
 
 const bodyOf = (side: Side) => {
 	const body = side.meta.response && side.meta.response.body;
-	const file = body && body.file ? path.join(side.dir, body.file) : null;
+	const file =
+		body?.file != null ? resultFilePath(side.root || side.dir, side.dir, body.file) : null;
 	return {
 		file,
 		size: body ? Number(body.size) || 0 : 0,
@@ -169,7 +203,12 @@ export const diffResults = (a: Side, b: Side) => {
 	let body: { mode: string; same: boolean; hunks: Hunk[] };
 	if (!ba.file && !bb.file) {
 		body = { mode: "empty", same: true, hunks: [] };
-	} else if (ba.size > DIFF_LIMIT || bb.size > DIFF_LIMIT) {
+	} else if (
+		[ba, bb].some(
+			entry =>
+				entry.size > DIFF_LIMIT || (entry.file && fs.statSync(entry.file).size > DIFF_LIMIT)
+		)
+	) {
 		body = { mode: "too-large", same: ba.sha256 === bb.sha256, hunks: [] };
 	} else {
 		const textual = (f: string | null, decoded: boolean) =>
@@ -187,17 +226,28 @@ export const diffResults = (a: Side, b: Side) => {
 			let mode = "text";
 			let la = ta;
 			let lb = tb;
+			let script: DiffLine[] | null = null;
 			try {
-				la = canonicalJson(JSON.parse(ta));
-				lb = canonicalJson(JSON.parse(tb));
-				mode = "json";
-			} catch {
-				la = ta;
-				lb = tb;
+				try {
+					const va = JSON.parse(ta);
+					const vb = JSON.parse(tb);
+					la = canonicalJson(va);
+					lb = canonicalJson(vb);
+					mode = "json";
+				} catch (err) {
+					if (!(err instanceof SyntaxError)) throw err;
+				}
+				script = diffLines(
+					la.split("\n", MAX_DIFF_LINES + 1),
+					lb.split("\n", MAX_DIFF_LINES + 1)
+				);
+			} catch (err) {
+				if (err !== normalizedLimit) throw err;
 			}
-			const script = diffLines(la.split("\n"), lb.split("\n"));
-			const hunks = hunksOf(script);
-			body = { mode, same: hunks.length === 0, hunks };
+			const hunks = script ? hunksOf(script) : [];
+			body = script
+				? { mode, same: hunks.length === 0, hunks }
+				: { mode: "too-large", same: ba.sha256 === bb.sha256, hunks };
 		}
 	}
 	return {

@@ -94,6 +94,16 @@ app.use("/api", createMock()); // "GET /user" 对应 /api/user
 
 mock 按挂载后的路径匹配，管理页随之移到 `/api/__mock/`。代理转发给上游的路径不含挂载前缀，普通请求与 WebSocket 升级一致。
 
+宿主自行创建 HTTP 服务器时，在开始监听前登记 WebSocket 代理的每个挂载前缀。
+
+```js
+const mock = createMock();
+app.use("/api", mock);
+mock.attachServer(server, "/api");
+```
+
+挂载在根路径时调用 `mock.attachServer(server)`。独立服务与 Vite 插件会自行登记服务器。
+
 ## 随宿主一起关闭
 
 宿主停止时关闭中间件，免得文件监听让进程无法退出。

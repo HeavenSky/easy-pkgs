@@ -3,7 +3,14 @@ import fs from "fs";
 import path from "path";
 import type { createFileStore } from "../files";
 import { DROP_HEADERS } from "../journal";
-import { isPlainObject } from "../util";
+import {
+	isFinalStatus,
+	isPlainObject,
+	resultFilePath,
+	restoreFile,
+	storageFilePath,
+	writeFileAtomic,
+} from "../util";
 import { DEBUG_DIR, META_FILE, SNAPSHOTS_DIR, isDebugName, nameKey } from "./names";
 
 export const REFS_FILE = "__refs__.json";
@@ -53,37 +60,57 @@ export const snapshotDirOf = (debugDir: string, ref: string) => {
 	return res ? childOf(res, name) : null;
 };
 
-const cache = new Map<string, { mtimeMs: number; size: number; meta: Record<string, any> }>();
+const cache = new Map<string, { stamp: string; meta: Record<string, any> }>();
 
 /** 读取快照(元数据按 mtime 缓存); 不存在, 无法解析, 发送失败或响应体文件缺失时为 null */
 export const loadSnapshot = (debugDir: string, ref: string): LoadedSnapshot | null => {
 	const dir = snapshotDirOf(debugDir, ref);
 	if (!dir) return null;
-	const metaFile = path.join(dir, META_FILE);
+	let metaFile: string;
 	let stat: fs.Stats;
 	try {
+		metaFile = resultFilePath(debugDir, dir, META_FILE);
 		stat = fs.statSync(metaFile);
 	} catch {
 		return null;
 	}
 	let entry = cache.get(metaFile);
-	if (!entry || entry.mtimeMs !== stat.mtimeMs || entry.size !== stat.size) {
+	const stamp = `${stat.ino}:${stat.ctimeMs}:${stat.mtimeMs}:${stat.size}`;
+	if (!entry || entry.stamp !== stamp) {
 		try {
 			const meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
 			if (!isPlainObject(meta)) return null;
-			entry = { mtimeMs: stat.mtimeMs, size: stat.size, meta };
+			entry = { stamp, meta };
 			cache.set(metaFile, entry);
 		} catch {
 			return null;
 		}
 	}
 	const meta = entry.meta;
-	if (meta.error || !isPlainObject(meta.response)) return null;
+	if (meta.error || !isPlainObject(meta.response) || !isFinalStatus(meta.response.status))
+		return null;
 	const body = (meta.response as Record<string, any>).body;
-	const file = body && typeof body.file === "string" ? path.join(dir, body.file) : null;
-	if (file && !fs.existsSync(file)) return null;
+	if (body?.truncated || body?.decodeFailed || (body?.size > 0 && !body.file)) return null;
+	let file: string | null = null;
+	try {
+		if (body?.file != null) {
+			file = resultFilePath(debugDir, dir, body.file);
+			if (typeof body.size === "number" && fs.statSync(file).size !== body.size) return null;
+		}
+	} catch {
+		return null;
+	}
+	if (
+		file &&
+		body.decoded === false &&
+		(!body.originalEncoding || /^(gzip|x-gzip|deflate|br)$/i.test(body.originalEncoding))
+	)
+		return null;
 	return { dir, meta, file };
 };
+
+export const sceneAvailable = (scene: { ref?: string } | undefined, debugDir: string) =>
+	!!scene && (!scene.ref || !!loadSnapshot(debugDir, scene.ref));
 
 /** 回放时保留的响应头: 去掉传输层头与 x-mock 头, set-cookie 只在快照允许时保留 */
 export const replayHeaders = (meta: Record<string, any>): Array<[string, string]> => {
@@ -91,10 +118,16 @@ export const replayHeaders = (meta: Record<string, any>): Array<[string, string]
 	const list = Array.isArray(meta.response?.headers)
 		? (meta.response.headers as Array<[string, string]>)
 		: [];
-	return list.filter(
+	const headers = list.filter(
 		([k]) =>
-			!DROP_HEADERS.has(k) && !k.startsWith("x-mock") && (keepCookie || k !== "set-cookie")
+			!DROP_HEADERS.has(k.toLowerCase()) &&
+			!k.toLowerCase().startsWith("x-mock") &&
+			(keepCookie || k.toLowerCase() !== "set-cookie")
 	);
+	const stored = meta.response?.body;
+	if (stored?.decoded === false && stored.file && stored.originalEncoding)
+		headers.push(["content-encoding", stored.originalEncoding]);
+	return headers;
 };
 
 export const createRefs = (opt: {
@@ -105,11 +138,9 @@ export const createRefs = (opt: {
 	reload: () => void;
 }) => {
 	const { folder, fileStore } = opt;
-	const indexFile = path.join(
-		opt.debugDir || path.join(folder, DEBUG_DIR),
-		"requests",
-		REFS_FILE
-	);
+	const root = opt.debugDir || path.join(folder, DEBUG_DIR);
+	const indexRelative = `requests/${REFS_FILE}`;
+	const indexFile = path.join(root, indexRelative);
 
 	/** 全部引用: 快照标识 → 场景列表 */
 	const collect = () => {
@@ -137,20 +168,23 @@ export const createRefs = (opt: {
 	};
 
 	/** 由场景文件全量重建索引; 内容不变时不写, 没有引用且文件不存在时不创建 */
-	const rebuild = () => {
+	const rebuild = (undo?: (action: () => void) => void) => {
 		const refs = collect();
 		const text = `${JSON.stringify({ version: 1, refs }, null, "\t")}\n`;
 		let current: string | null = null;
 		try {
-			current = fs.readFileSync(indexFile, "utf8");
-		} catch {
-			current = null;
-		}
-		if (current === text || (current === null && !Object.keys(refs).length)) return refs;
-		try {
-			fs.mkdirSync(path.dirname(indexFile), { recursive: true });
-			fs.writeFileSync(indexFile, text);
+			const file = storageFilePath(root, indexRelative, true);
+			try {
+				current = fs.readFileSync(file, "utf8");
+			} catch (err) {
+				if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+			}
+			if (current === text || (current === null && !Object.keys(refs).length)) return refs;
+			const restore = undo ? restoreFile(file) : undefined;
+			writeFileAtomic(file, text);
+			if (restore) undo!(restore);
 		} catch (err) {
+			if (undo) throw err;
 			console.warn("[easy-mok] 写入引用索引失败:", (err as Error).message || err);
 		}
 		return refs;
@@ -173,37 +207,42 @@ export const createRefs = (opt: {
 	};
 
 	/** 按映射改写引用; map 返回新标识或 null(不改). 返回改写的场景数 */
-	const rewrite = (map: (ref: string) => string | null) => {
-		let count = 0;
-		fileStore.listSceneFiles().forEach(({ data }) => {
-			if (!data) return;
-			const hits = Object.entries(data.scenes).filter(
-				([, env]) => env && typeof env.ref === "string" && map(env.ref) !== null
-			);
-			if (!hits.length) return;
-			fileStore.updateScenes(data.key, scenes => {
-				hits.forEach(([name, env]) => {
-					scenes[name] = { ...env, ref: map(env.ref as string) as string };
-					count++;
-				});
+	const rewrite = (map: (ref: string) => string | null, undo: (action: () => void) => void) => {
+		const edits = fileStore.listSceneFiles().flatMap(({ file, data }) => {
+			if (!data) return [];
+			const scenes = fileStore.readScenes(data.key);
+			if (!scenes || file !== fileStore.sceneFileOf(data.key)) return [];
+			const hits = Object.entries(scenes).flatMap(([name, env]) => {
+				const next = typeof env?.ref === "string" ? map(env.ref) : null;
+				return next === null ? [] : [{ name, ref: next }];
 			});
+			return hits.length ? [{ key: data.key, hits, restore: restoreFile(file) }] : [];
 		});
+		let count = 0;
+		for (const edit of edits) {
+			fileStore.updateScenes(edit.key, scenes => {
+				for (const { name, ref } of edit.hits) scenes[name] = { ...scenes[name], ref };
+			});
+			undo(edit.restore);
+			count += edit.hits.length;
+		}
+		if (count) rebuild(undo);
 		if (count) opt.reload();
 		return count;
 	};
 
 	/** 节点改名或移动: 前缀 from 换成 to */
-	const moveNode = (from: string, to: string) => {
+	const moveNode = (from: string, to: string, undo: (action: () => void) => void) => {
 		const k = keyOf(from);
 		return rewrite(ref => {
 			const r = keyOf(ref);
 			return r.startsWith(`${k}#`) || r.startsWith(`${k}/`)
 				? to + ref.slice(from.length)
 				: null;
-		});
+		}, undo);
 	};
-	const renameSnapshot = (from: string, to: string) =>
-		rewrite(ref => (keyOf(ref) === keyOf(from) ? to : null));
+	const renameSnapshot = (from: string, to: string, undo: (action: () => void) => void) =>
+		rewrite(ref => (keyOf(ref) === keyOf(from) ? to : null), undo);
 
 	return {
 		indexFile,

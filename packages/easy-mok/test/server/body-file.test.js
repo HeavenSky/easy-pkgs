@@ -29,6 +29,7 @@ describe("场景 bodyFile", () => {
 	beforeAll(async () => {
 		ctx = await startHost({
 			files: { "mocks/a.js": `module.exports = { "${KEY}": { inline: true } };` },
+			options: { watch: false },
 		});
 		store = createFileStore(path.join(ctx.dir, "mocks"));
 		const owned = store.ownedDirOf(KEY);
@@ -100,6 +101,34 @@ describe("场景 bodyFile", () => {
 		expect(ok.body.etag).not.toBe(detail.etag);
 		expect(await (await ctx.fetch("/api/export?__scene=csv")).text()).toBe("a,b\n3,4\n");
 		expect((await putBody("png", "x", ok.body.etag)).status).toBe(400);
+	});
+
+	it("磁盘上的响应和场景更新阻止旧版本覆盖", async () => {
+		const created = await put("versioned", { bodyFile: "shared/keep.txt" });
+		const raw = path.join(store.scenesDir, "shared", "keep.txt");
+		fs.writeFileSync(raw, "new content from disk");
+		expect((await putBody("versioned", "old editor", created.body.etag)).status).toBe(409);
+		expect(fs.readFileSync(raw, "utf8")).toBe("new content from disk");
+
+		const sceneFile = store.sceneFileOf(KEY);
+		const saved = fs.readFileSync(sceneFile, "utf8");
+		try {
+			const original = JSON.parse(saved);
+			original.scenes.versioned = { body: "disk version" };
+			fs.writeFileSync(sceneFile, JSON.stringify(original));
+			const contested = await ctx.api(`/routes/${ID}/scenes/versioned`, {
+				method: "PUT",
+				json: { body: "editor" },
+				headers: { "if-match": created.body.etag },
+			});
+			expect(contested.status).toBe(409);
+			expect(contested.body.error.details.current.content.body).toBe("disk version");
+			fs.writeFileSync(sceneFile, "{");
+			expect((await put("another", { body: true })).status).toBe(409);
+			expect(fs.readFileSync(sceneFile, "utf8")).toBe("{");
+		} finally {
+			fs.writeFileSync(sceneFile, saved);
+		}
 	});
 
 	it("删除场景时删除归属文件, 不动其他位置的文件", async () => {

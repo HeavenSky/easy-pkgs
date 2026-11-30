@@ -56,23 +56,17 @@ export const normalizeSource = (raw: unknown): SecretSource | null => {
 	return null;
 };
 
-const exec = (file: string, args: string[]) =>
+const exec = (file: string, args: string[], signal?: AbortSignal) =>
 	new Promise<string>((resolve, reject) => {
 		execFile(
 			file,
 			args,
-			{ timeout: SOURCE_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true },
-			(err, stdout, stderr) => {
+			{ timeout: SOURCE_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true, signal },
+			(err, stdout) => {
 				if (err) {
 					const code = (err as NodeJS.ErrnoException).code;
 					reject(
-						new Error(
-							code === "ENOENT"
-								? `找不到命令 ${file}`
-								: String(stderr || err.message)
-										.trim()
-										.split("\n")[0]
-						)
+						new Error(code === "ENOENT" ? `找不到命令 ${file}` : "外部命令取值失败")
 					);
 					return;
 				}
@@ -84,20 +78,21 @@ const exec = (file: string, args: string[]) =>
 	});
 
 /** 运行 keychain 或 command 来源: 不经 shell, 带超时; macOS 用 security, Linux 用 secret-tool */
-const runSource = (s: SecretSource) => {
-	if (s.from === "command") return exec(s.argv[0], s.argv.slice(1));
+const runSource = (s: SecretSource, signal?: AbortSignal) => {
+	if (s.from === "command") return exec(s.argv[0], s.argv.slice(1), signal);
 	if (s.from === "keychain") {
 		if (process.platform === "darwin")
-			return exec("security", [
-				"find-generic-password",
-				"-s",
-				s.service,
-				"-a",
-				s.account,
-				"-w",
-			]);
+			return exec(
+				"security",
+				["find-generic-password", "-s", s.service, "-a", s.account, "-w"],
+				signal
+			);
 		if (process.platform === "linux")
-			return exec("secret-tool", ["lookup", "service", s.service, "account", s.account]);
+			return exec(
+				"secret-tool",
+				["lookup", "service", s.service, "account", s.account],
+				signal
+			);
 		return Promise.reject(new Error(`当前系统(${process.platform})不支持 keychain 来源`));
 	}
 	return Promise.reject(new Error("不是外部来源"));
@@ -358,18 +353,24 @@ export const createEnvStore = (debugRoot: string) => {
 		});
 
 	/** 预取需要外部进程的来源(keychain, command), 供随后的同步解析使用 */
-	const prefetchSecrets = async (group: string) => {
+	const prefetchSecrets = async (group: string, ids: Set<string>, signal?: AbortSignal) => {
+		signal?.throwIfAborted();
+		if (!ids.size) return;
 		const sources = readSources(group);
 		await Promise.all(
-			Object.entries(sources).map(async ([id, s]) => {
+			[...ids].map(async id => {
+				const s = sources[id];
+				if (!s) return;
 				if (s.from !== "keychain" && s.from !== "command") return;
 				const key = `${group}#${id}`;
 				const hit = cache.get(key);
 				if (hit && Date.now() - hit.at < SECRET_CACHE_MS) return;
 				try {
-					cache.set(key, { value: await runSource(s), at: Date.now() });
+					const value = await runSource(s, signal);
+					signal?.throwIfAborted();
+					cache.set(key, { value, at: Date.now() });
 				} catch (err) {
-					cache.delete(key);
+					signal?.throwIfAborted();
 					throw fail(group, id, (err as Error).message);
 				}
 			})

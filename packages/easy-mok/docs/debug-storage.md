@@ -321,6 +321,7 @@ Each day folder and hour folder has an append-only `index.ndjson`, one JSON obje
 | `size`, `sha256`         | Of the stored file                                                                        |
 | `originalEncoding`       | `content-encoding` of the response, or `null`                                             |
 | `decoded`                | `false` when the body could not be decompressed; the file then holds the compressed bytes |
+| `decodeFailed`           | `true` if a supported decoder rejected the response body                                  |
 | `truncated`              | `true` when the body passed 50 MB and was cut                                             |
 | `redacted`               | Snapshots only: `true` when field rules changed the file                                  |
 
@@ -328,7 +329,7 @@ Each day folder and hour folder has an append-only `index.ndjson`, one JSON obje
 
 ## Write a snapshot by hand
 
-**A scene can reference any snapshot whose `__meta__.json` has a `response` object and no `error`.**
+**A scene can reference a snapshot with a complete response and a final status from 200 to 599.**
 
 ```json
 {
@@ -343,9 +344,9 @@ Each day folder and hour folder has an append-only `index.ndjson`, one JSON obje
 
 Put this next to a `raw.json` in `requests/user/get-user/res/ok/` and reference it from a scene as `"ref": "user/get-user#ok"`, see [Switch scenes and response behavior](scenes.md#answer-with-a-debug-snapshot). The request folder needs its `req.json` for the snapshot to show on the debug page.
 
-- When `body.file` is set, that file must exist, or the reference counts as broken. Without `body.file`, the scene answers with an empty body.
-- Replay drops transport and server headers such as `content-length`, `content-encoding`, `date`, `etag`, and the CORS headers, every `x-mock*` header, and `set-cookie` unless `replay.setCookie` is `true`.
-- After editing a `raw` file by hand, update `size` and `sha256`. Comparisons of binary bodies and bodies over 2 MB use these two fields instead of reading the file.
+- Set `body.file` to the name of a regular file beside `__meta__.json`. Omit it for an empty body. Truncated bodies and bodies rejected by their decoder cannot be used as scenes.
+- Replay removes transport and server headers such as `content-length`, `date`, `etag`, CORS headers, and `x-mock*` headers. It sends `content-encoding` for a complete encoded file and sends `set-cookie` when `replay.setCookie` is `true`.
+- After editing a `raw` file by hand, update `size` and `sha256`. Comparisons use these fields for binary bodies and when a textual diff exceeds its budget.
 - Without `template`, **Refresh** sends the request's current `req.json`.
 
 Saving a history entry over an existing snapshot keeps the old `name`, `weight`, `vars`, and `replay.setCookie` unless the save sets new ones; every other field comes from the new entry. easy-mok writes the new snapshot in a temporary `res/.tmp-<hex>/` folder and renames it into place.

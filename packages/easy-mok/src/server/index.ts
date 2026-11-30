@@ -6,6 +6,7 @@ import path from "path";
 import express from "express";
 import type { Express, NextFunction, Request, Response } from "express";
 import type { IncomingMessage, ServerResponse } from "http";
+import type { EventEmitter } from "events";
 import { createRegistry } from "./loader";
 import { createStateStore } from "./state";
 import { createJournal } from "./journal";
@@ -120,6 +121,8 @@ export interface MockApp extends Express {
 	(req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void): void;
 	/** 命中 mock 且不是放行模式时返回 true, 供 fastify 等先判断再接管响应 */
 	match(req: IncomingMessage): boolean;
+	/** 宿主开始监听前登记 HTTP 服务器与 WebSocket 代理的挂载前缀 */
+	attachServer(server: EventEmitter, mount?: string): void;
 	/** 关闭文件监听与 SSE 连接 */
 	close(): Promise<void>;
 	/** 悬浮条入口脚本路径, 未启用时为 null */
@@ -186,6 +189,12 @@ export const createMock = (options?: MockOptions): MockApp => {
 	responder = handler;
 
 	const app = express();
+	const listen = app.listen;
+	app.listen = (...args: unknown[]) => {
+		const server = Reflect.apply(listen, app, args);
+		handler.attachServer(server);
+		return server;
+	};
 	app.disable("x-powered-by");
 	app.set("etag", false);
 	if (opt.ui) {
@@ -244,6 +253,7 @@ export const createMock = (options?: MockOptions): MockApp => {
 
 	return Object.assign(app, {
 		match: handler.match,
+		attachServer: handler.attachServer,
 		close: async () => {
 			events.close();
 			handler.close();
@@ -287,10 +297,12 @@ export const mockVitePlugin = (options?: MockOptions) => {
 			const current = createMock({ ...options, hosts });
 			app = current;
 			server.middlewares.use(current);
-			if (server.httpServer)
+			if (server.httpServer) {
+				current.attachServer(server.httpServer);
 				server.httpServer.once("close", () => {
 					if (app === current) close();
 				});
+			}
 		},
 		/** vite 关闭开发服务器时调用插件的 buildEnd, middlewareMode 下没有 httpServer 只能靠它 */
 		buildEnd: close,

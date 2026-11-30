@@ -146,9 +146,9 @@ describe("代理生命周期与 WebSocket 分发", () => {
 		const before = counts();
 		const expectCounts = async proxies => {
 			await sleep(20); // hpm 在响应结束前挂 close 监听器
-			// 每个代理一个 close 监听器, upgrade 分发只挂一个
+			// 每个代理一个 close 监听器, upgrade 分发再用一个监听器随服务器清理
 			expect(counts()).toEqual({
-				close: before.close + proxies,
+				close: before.close + proxies + 1,
 				upgrade: before.upgrade + 1,
 			});
 		};
@@ -273,11 +273,19 @@ describe("子路径挂载", () => {
 			{
 				"mocks/px.js": `module.exports = { "GET /ws/*": () => ({ target: "http://127.0.0.1:${up.port}", ws: true }) };`,
 			},
-			expressHost("/api")
+			mock => {
+				const host = express5();
+				host.use("/api", mock);
+				host.use("/another", mock);
+				return host;
+			}
 		);
-		// 普通请求经过一次后才挂上 upgrade 分发
-		expect((await (await fetch(`${ctx.base}/api/ws/x?a=1`)).json()).url).toBe("/ws/x?a=1");
+		ctx.mock.attachServer(ctx.server, "/api");
+		ctx.mock.attachServer(ctx.server, "/another");
 		expect(await upgrade(ctx.port, "/api/ws/y?b=2", "x-url")).toBe("/ws/y?b=2");
+		expect(await upgrade(ctx.port, "/another/ws/z", "x-url")).toBe("/ws/z");
+		expect((await (await fetch(`${ctx.base}/api/ws/x?a=1`)).json()).url).toBe("/ws/x?a=1");
+		expect((await (await fetch(`${ctx.base}/another/ws/x`)).json()).url).toBe("/ws/x");
 		await ctx.close();
 		await up.close();
 	});

@@ -1,5 +1,6 @@
 import { Send } from "lucide-react";
 import { useState } from "react";
+import { MOCK_MOUNT_PREFIX } from "@/api/client";
 import type { RouteSummary } from "@/api/contract";
 import { pretty } from "@/lib/utils";
 import { JsonEditor } from "./JsonEditor";
@@ -30,7 +31,7 @@ interface Result {
 export const TryRequest = ({ route }: { route: RouteSummary }) => {
 	const methods = route.methods.includes("ALL") ? ALL_METHODS : route.methods;
 	const [method, setMethod] = useState(methods[0]);
-	const [url, setUrl] = useState(samplePath(route.path));
+	const [url, setUrl] = useState(`${MOCK_MOUNT_PREFIX}${samplePath(route.path)}`);
 	const [scene, setScene] = useState("");
 	const [body, setBody] = useState("");
 	const [result, setResult] = useState<Result | null>(null);

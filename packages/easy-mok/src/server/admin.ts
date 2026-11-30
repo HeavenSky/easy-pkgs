@@ -1,5 +1,6 @@
 // 管理接口 /__mock/api/* 与管理页静态资源
 import fs from "fs";
+import crypto from "crypto";
 import path from "path";
 import express from "express";
 import type { NextFunction, Request as Req, Response as Res } from "express";
@@ -16,10 +17,10 @@ import type { LanControl } from "./lan";
 import { createDebugApi } from "./debug/api";
 import { DEBUG_DIR } from "./debug/names";
 import type { Refs } from "./debug/refs";
-import { loadSnapshot, replayHeaders } from "./debug/refs";
+import { loadSnapshot, replayHeaders, sceneAvailable } from "./debug/refs";
 import { matchRoute } from "./route";
 import type { createFileStore } from "./files";
-import { MockError, assertName, etagOf } from "./util";
+import { MockError, assertName, etagOf, isFinalStatus, writeFileAtomic } from "./util";
 import { DROP_HEADERS, SECRET_HEADERS } from "./journal";
 import type { createJournal } from "./journal";
 import type { RouteEntry, createRegistry } from "./loader";
@@ -86,6 +87,7 @@ export interface AdminContext {
 
 export const createAdmin = (ctx: AdminContext) => {
 	const { registry, store, journal, events, fileStore } = ctx;
+	const debugDir = ctx.debugDir || path.join(ctx.folder, DEBUG_DIR);
 	const router = express.Router();
 	const changed = (scope: string) => events.emit("changed", { scope });
 
@@ -109,7 +111,11 @@ export const createAdmin = (ctx: AdminContext) => {
 			weight: route.weight,
 			source: route.source,
 			scenes: [...route.scenes.keys()],
-			active: resolveScene({ routeId: route.id, has: n => route.scenes.has(n), state }),
+			active: resolveScene({
+				routeId: route.id,
+				has: n => sceneAvailable(route.scenes.get(n), debugDir),
+				state,
+			}),
 			mode: rs.mode || "mock",
 			delay: rs.delay ?? null,
 			status: rs.status ?? null,
@@ -126,7 +132,7 @@ export const createAdmin = (ctx: AdminContext) => {
 		let size = 0;
 		let exists = true;
 		try {
-			size = fs.statSync(scene.file).size;
+			size = fs.statSync(fileStore.bodyFilePath((scene.value as Envelope).bodyFile!)).size;
 		} catch {
 			exists = false;
 		}
@@ -156,13 +162,7 @@ export const createAdmin = (ctx: AdminContext) => {
 			etag: scene.etag || null,
 			bodyFile: bodyFileInfo(scene),
 			ref: scene.ref
-				? {
-						snapshot: scene.ref,
-						broken: !loadSnapshot(
-							ctx.debugDir || path.join(ctx.folder, DEBUG_DIR),
-							scene.ref
-						),
-					}
+				? { snapshot: scene.ref, broken: !loadSnapshot(debugDir, scene.ref) }
 				: null,
 		};
 	};
@@ -253,7 +253,7 @@ export const createAdmin = (ctx: AdminContext) => {
 
 	const debug = createDebugApi({
 		folder: ctx.folder,
-		debugDir: ctx.debugDir || path.join(ctx.folder, DEBUG_DIR),
+		debugDir,
 		state: store,
 		emit: changed,
 		lan: ctx.lan,
@@ -261,7 +261,8 @@ export const createAdmin = (ctx: AdminContext) => {
 		routeCandidates,
 	});
 
-	const meta = (req?: IncomingMessage) => {
+	const meta = async (req?: IncomingMessage) => {
+		const history = await debug.historyInfo();
 		const state = store.get();
 		return {
 			name: "easy-mok",
@@ -281,15 +282,15 @@ export const createAdmin = (ctx: AdminContext) => {
 			counts: { routes: registry.routes.size, files: registry.fileCount },
 			diagnostics: diagnostics(),
 			lan: lanInfo(req),
-			debug: debug.historyInfo(),
+			debug: history,
 			env: { node: process.version, platform: process.platform },
 		};
 	};
 
 	const wrap =
-		(fn: (req: Req, res: Res) => unknown) => (req: Req, res: Res, next: NextFunction) => {
+		(fn: (req: Req, res: Res) => unknown) => async (req: Req, res: Res, next: NextFunction) => {
 			try {
-				const out = fn(req, res);
+				const out = await fn(req, res);
 				if (out !== undefined && !res.headersSent) {
 					res.json(out);
 				}
@@ -422,12 +423,8 @@ export const createAdmin = (ctx: AdminContext) => {
 					field: "delay",
 				});
 			}
-			if (
-				"status" in body &&
-				body.status !== null &&
-				!(Number.isInteger(body.status) && body.status >= 100 && body.status <= 599)
-			) {
-				throw new MockError("BAD_REQUEST", 400, "状态码必须是 100-599 的整数", {
+			if ("status" in body && body.status !== null && !isFinalStatus(body.status)) {
+				throw new MockError("BAD_REQUEST", 400, "状态码必须是 200-599 的整数", {
 					field: "status",
 				});
 			}
@@ -475,19 +472,52 @@ export const createAdmin = (ctx: AdminContext) => {
 		}
 	};
 
+	const diskScene = (route: RouteEntry, name: string): Scene | undefined => {
+		const scenes = fileStore.readScenes(route.key);
+		if (!scenes || !Object.hasOwn(scenes, name)) return undefined;
+		const env = scenes[name];
+		let stat: fs.Stats | undefined;
+		let file: string | undefined;
+		if (typeof env?.bodyFile === "string") {
+			try {
+				file = fileStore.bodyFilePath(env.bodyFile);
+				stat = fs.statSync(file);
+			} catch (err) {
+				if (!(err instanceof MockError) && (err as NodeJS.ErrnoException).code !== "ENOENT")
+					throw new MockError("IO_ERROR", 500, "读取场景响应文件失败", undefined, {
+						cause: err,
+					});
+			}
+		}
+		return {
+			name,
+			source: "json",
+			kind: "envelope",
+			value: env,
+			etag: fileStore.sceneEtag(env, stat),
+			file,
+			ref: env?.ref,
+			overrides:
+				route.scenes.get(name)?.overrides || route.scenes.get(name)?.source === "code",
+		};
+	};
+
 	const writeScene = (
 		route: RouteEntry,
 		name: string,
 		raw: unknown,
 		ifMatch: string | null,
 		req: Req,
-		force?: boolean
+		force?: boolean,
+		stage?: () => () => void
 	) => {
 		assertName(name, "场景名");
 		const envelope = normalizeEnvelope(raw);
 		checkScript(req, route.key, envelope);
-		const current = route.scenes.get(name);
-		if (current && current.source === "json" && !force) {
+		if (envelope.bodyFile) fileStore.bodyFilePath(envelope.bodyFile, true);
+		const current = diskScene(route, name);
+		if (!force && !current && ifMatch) throw new MockError("CONFLICT", 409, "场景已被删除");
+		if (current && !force) {
 			if (!ifMatch) {
 				throw new MockError("CONFLICT", 409, `场景 ${name} 已存在`, {
 					current: sceneDetail(current),
@@ -499,9 +529,15 @@ export const createAdmin = (ctx: AdminContext) => {
 				});
 			}
 		}
-		fileStore.updateScenes(route.key, map => {
-			map[name] = envelope;
-		});
+		const rollback = stage?.();
+		try {
+			fileStore.updateScenes(route.key, map => {
+				map[name] = envelope;
+			});
+		} catch (err) {
+			rollback?.();
+			throw err;
+		}
 		registry.reloadNow();
 		changed("routes");
 		const fresh = routeOf(route.id).scenes.get(name) as Scene;
@@ -513,7 +549,7 @@ export const createAdmin = (ctx: AdminContext) => {
 		wrap((req, res) => {
 			const route = routeOf(String(req.params.id));
 			const name = String(req.params.name);
-			const existed = route.scenes.get(name)?.source === "json";
+			const existed = !!diskScene(route, name);
 			const out = writeScene(
 				route,
 				name,
@@ -538,22 +574,24 @@ export const createAdmin = (ctx: AdminContext) => {
 					field: "mode",
 				});
 			}
-			const snap = debug.snapshots.get(String(body.snapshot || ""));
-			const response = snap.meta.response;
-			if (snap.meta.error || !response) {
-				throw new MockError("BAD_REQUEST", 400, "这个快照是一次失败的发送, 不能用作场景", {
+			const sid = debug.snapshots.locate(String(body.snapshot || "")).id;
+			const snap = loadSnapshot(debugDir, sid);
+			if (!snap) {
+				throw new MockError("BAD_REQUEST", 400, "快照响应不可用或不完整, 无法存为场景", {
 					field: "snapshot",
 				});
 			}
-			const current = route.scenes.get(name);
-			if (current && current.source === "json" && body.overwrite !== true) {
+			const response = snap.meta.response;
+			const current = diskScene(route, name);
+			if (current && body.overwrite !== true) {
 				throw new MockError("CONFLICT", 409, `场景 ${name} 已存在`, {
 					current: sceneDetail(current),
 				});
 			}
 			let envelope: Record<string, unknown>;
+			let stage: (() => () => void) | undefined;
 			if (body.mode === "ref") {
-				envelope = { ref: snap.id };
+				envelope = { ref: sid };
 			} else {
 				// envelope 的响应头只能一名一值: 同名头合并, set-cookie 不拷贝
 				const headers: Record<string, string> = {};
@@ -562,7 +600,7 @@ export const createAdmin = (ctx: AdminContext) => {
 				});
 				envelope = { status: response.status, headers };
 				const info = response.body || {};
-				const file = info.file ? path.join(snap.dir, info.file) : null;
+				const file = snap.file;
 				let inline: { ok: boolean; value?: unknown } = { ok: false };
 				if (!file) {
 					inline = { ok: true, value: "" };
@@ -572,25 +610,35 @@ export const createAdmin = (ctx: AdminContext) => {
 					info.size <= 1024 * 1024
 				) {
 					try {
-						inline = { ok: true, value: JSON.parse(fs.readFileSync(file, "utf8")) };
+						const text = fs.readFileSync(file, "utf8");
+						const value = JSON.parse(text);
+						inline = { ok: true, value: typeof value === "string" ? text : value };
 					} catch {
 						inline = { ok: false };
 					}
 				}
 				if (inline.ok) {
 					envelope.body = inline.value;
-				} else {
+				} else if (file) {
 					const dir = fileStore.ownedDirOf(route.key);
-					const target = path.join(dir, `${name}.raw.${extOfFile(file as string)}`);
-					fs.mkdirSync(dir, { recursive: true });
-					fs.copyFileSync(file as string, target);
-					envelope.bodyFile = path
+					const target = path.join(
+						dir,
+						`${name}-${crypto.randomBytes(8).toString("hex")}.raw.${extOfFile(file)}`
+					);
+					const relative = path
 						.relative(fileStore.scenesDir, target)
 						.split(path.sep)
 						.join("/");
+					envelope.bodyFile = relative;
+					stage = () => {
+						const validated = fileStore.bodyFilePath(relative, true);
+						fs.mkdirSync(path.dirname(validated), { recursive: true });
+						fs.copyFileSync(file, validated, fs.constants.COPYFILE_EXCL);
+						return () => fs.rmSync(validated, { force: true });
+					};
 				}
 			}
-			const out = writeScene(route, name, envelope, null, req, true);
+			const out = writeScene(route, name, envelope, null, req, true, stage);
 			res.status(201);
 			return out;
 		})
@@ -603,13 +651,14 @@ export const createAdmin = (ctx: AdminContext) => {
 		if (!scene || !scene.file) {
 			throw new MockError("NOT_FOUND", 404, `场景 ${name} 没有 bodyFile`);
 		}
-		return { route, name, scene, file: scene.file };
+		return { route, name, scene };
 	};
 
 	// 文件原样返回; 管理接口与管理页同源, 用 sandbox 阻止 HTML 与 SVG 中的脚本在此源执行
 	api.get("/routes/:id/scenes/:name/body", (req, res, next) => {
 		try {
-			const { file } = fileSceneOf(req);
+			const { scene } = fileSceneOf(req);
+			const file = fileStore.bodyFilePath((scene.value as Envelope).bodyFile!);
 			res.setHeader("content-security-policy", "sandbox");
 			res.setHeader("x-content-type-options", "nosniff");
 			res.setHeader("cache-control", "no-store");
@@ -624,7 +673,16 @@ export const createAdmin = (ctx: AdminContext) => {
 	api.put(
 		"/routes/:id/scenes/:name/body",
 		wrap(req => {
-			const { route, name, scene, file } = fileSceneOf(req);
+			const route = routeOf(String(req.params.id));
+			const name = String(req.params.name);
+			const scene = diskScene(route, name);
+			if (!scene || !scene.file) {
+				const codeScene = route.scenes.get(name);
+				if (codeScene?.file && codeScene.source !== "json")
+					throw new MockError("READ_ONLY", 409, "代码声明的场景只读, 请修改 mock 源文件");
+				throw new MockError("CONFLICT", 409, "场景响应文件已删除或不可编辑");
+			}
+			const file = fileStore.bodyFilePath((scene.value as Envelope).bodyFile!);
 			if (scene.source !== "json") {
 				throw new MockError("READ_ONLY", 409, "代码声明的场景只读, 请修改 mock 源文件");
 			}
@@ -642,10 +700,7 @@ export const createAdmin = (ctx: AdminContext) => {
 				});
 			}
 			try {
-				const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-				fs.mkdirSync(path.dirname(file), { recursive: true });
-				fs.writeFileSync(tmp, text);
-				fs.renameSync(tmp, file);
+				writeFileAtomic(file, text);
 			} catch (err) {
 				throw new MockError("IO_ERROR", 500, "写入场景文件失败", undefined, { cause: err });
 			}
@@ -660,7 +715,9 @@ export const createAdmin = (ctx: AdminContext) => {
 		wrap((req, res) => {
 			const route = routeOf(String(req.params.id));
 			const name = String(req.params.name);
-			const scene = route.scenes.get(name);
+			const fromDisk = diskScene(route, name);
+			const cached = route.scenes.get(name);
+			const scene = fromDisk || (cached?.source === "code" ? cached : undefined);
 			if (!scene) {
 				throw new MockError("NOT_FOUND", 404, `场景不存在: ${name}`);
 			}
@@ -785,10 +842,18 @@ export const createAdmin = (ctx: AdminContext) => {
 		})
 	);
 
-	api.get(
-		"/groups",
-		wrap(() => ({ groups: store.get().groups, active: store.get().group }))
-	);
+	const groupEtag = (map: Record<string, string>) => etagOf(Object.entries(map).sort());
+	const groupList = () => {
+		const { groups, group } = store.get();
+		return {
+			groups,
+			active: group,
+			etags: Object.fromEntries(
+				Object.entries(groups).map(([name, map]) => [name, groupEtag(map)])
+			),
+		};
+	};
+	api.get("/groups", wrap(groupList));
 
 	api.put(
 		"/groups/:name",
@@ -811,10 +876,15 @@ export const createAdmin = (ctx: AdminContext) => {
 				}
 				map[id] = scene;
 			});
+			const ifMatch = parseIfMatch(req.headers["if-match"]);
 			updateState(draft => {
+				const current = draft.groups[name];
+				if (ifMatch && (!current || ifMatch !== groupEtag(current))) {
+					throw new MockError("CONFLICT", 409, "场景组已被其他人修改或删除");
+				}
 				draft.groups[name] = map;
 			}, "groups");
-			return { groups: store.get().groups, active: store.get().group };
+			return groupList();
 		})
 	);
 
@@ -838,7 +908,7 @@ export const createAdmin = (ctx: AdminContext) => {
 					draft.group = to;
 				}
 			}, "groups");
-			return { groups: store.get().groups, active: store.get().group };
+			return groupList();
 		})
 	);
 
@@ -871,7 +941,7 @@ export const createAdmin = (ctx: AdminContext) => {
 			registry.routes.forEach(route => {
 				const active = resolveScene({
 					routeId: route.id,
-					has: n => route.scenes.has(n),
+					has: n => sceneAvailable(route.scenes.get(n), debugDir),
 					state,
 				});
 				if (active.name !== "default") {
@@ -882,7 +952,7 @@ export const createAdmin = (ctx: AdminContext) => {
 				draft.groups[name] = map;
 			}, "groups");
 			res.status(201);
-			return { groups: store.get().groups, active: store.get().group };
+			return groupList();
 		})
 	);
 
@@ -1107,7 +1177,14 @@ export const createAdmin = (ctx: AdminContext) => {
 				}
 			});
 			// 空响应(204, DELETE 等无响应体)存为空字符串, 回放时同样不带响应体; JSON 的 null 仍为 null
-			const responseBody = response.bodyEncoding === "none" ? "" : response.body;
+			const isJsonString =
+				response.bodyEncoding === "json" && typeof response.body === "string";
+			const responseBody =
+				response.bodyEncoding === "none"
+					? ""
+					: isJsonString
+						? JSON.stringify(response.body)
+						: response.body;
 			const envelope = { status: entry.status || 200, headers, body: responseBody };
 			let route: RouteEntry;
 			if (body.routeId) {
@@ -1118,7 +1195,10 @@ export const createAdmin = (ctx: AdminContext) => {
 				const key = keyFromInput(
 					body.create || { methods: [entry.method], path: splitUrl(entry.url).pathname }
 				);
-				route = createGuiRoute(key, { body: responseBody });
+				route = createGuiRoute(key, {
+					body: responseBody,
+					headers: isJsonString ? { "content-type": headers["content-type"] } : undefined,
+				});
 			}
 			const out = writeScene(route, name, envelope, null, req, !!body.overwrite);
 			res.status(201);

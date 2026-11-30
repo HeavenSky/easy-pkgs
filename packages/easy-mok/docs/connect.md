@@ -94,6 +94,16 @@ app.use("/api", createMock()); // "GET /user" matches /api/user
 
 Mocks match the path after the mount point, and the admin page moves to `/api/__mock/`. Proxies forward the path without the mount prefix, for both ordinary requests and WebSocket upgrades.
 
+For WebSocket proxies in a host that creates its own HTTP server, register each mount prefix before the server starts listening.
+
+```js
+const mock = createMock();
+app.use("/api", mock);
+mock.attachServer(server, "/api");
+```
+
+Use `mock.attachServer(server)` for a root mount. The standalone server and the Vite plugin register their own server.
+
 ## Shut it down with your host
 
 Close the middleware when your host stops, so no watcher keeps the process alive.

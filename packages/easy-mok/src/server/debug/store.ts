@@ -1,7 +1,14 @@
 // 调试请求集合的磁盘存储: __debug__/requests 下的分组, 请求, __meta__.json 与 req.json
 import fs from "fs";
 import path from "path";
-import { MockError, isPlainObject, sha1, writeJsonAtomic } from "../util";
+import {
+	MockError,
+	isPlainObject,
+	restoreFile,
+	sha1,
+	withRollback,
+	writeJsonAtomic,
+} from "../util";
 import {
 	META_FILE,
 	REQ_FILE,
@@ -311,7 +318,7 @@ export const createDebugStore = (root: string) => {
 	};
 	const isDir = (p: string) => {
 		try {
-			return fs.statSync(p).isDirectory();
+			return fs.lstatSync(p).isDirectory();
 		} catch {
 			return false;
 		}
@@ -632,7 +639,8 @@ export const createDebugStore = (root: string) => {
 			settings?: unknown;
 			auth?: unknown;
 		},
-		ifMatch?: string | null
+		ifMatch?: string | null,
+		rewrite?: (from: string, to: string, undo: (action: () => void) => void) => number
 	) => {
 		const { segments, dir, kind } = nodeDir(id);
 		const config =
@@ -670,17 +678,29 @@ export const createDebugStore = (root: string) => {
 			if (clash && !sameNode)
 				throw new MockError("CONFLICT", 409, `目标分组下已有同名节点: ${clash}`);
 			target = [...parent, name];
-			const to = dirOf(target);
+		}
+		const to = dirOf(target);
+		const fromId = segments.join("/");
+		const toId = target.join("/");
+		return withRollback(undo => {
 			if (to !== dir) {
 				try {
 					fs.renameSync(dir, to);
 				} catch (err) {
 					throw new MockError("IO_ERROR", 500, "移动节点失败", undefined, { cause: err });
 				}
+				undo(() => fs.renameSync(to, dir));
 			}
-		}
-		if (nextMeta) writeJsonAtomic(path.join(dirOf(target), META_FILE), nextMeta);
-		return { node: nodeSummary(target), from: id, to: target.join("/") };
+			if (nextMeta) {
+				const file = path.join(to, META_FILE);
+				const restore = restoreFile(file);
+				writeJsonAtomic(file, nextMeta);
+				undo(restore);
+			}
+			const node = nodeSummary(target);
+			const rewritten = to !== dir && rewrite ? rewrite(fromId, toId, undo) : 0;
+			return { node, from: fromId, to: toId, rewritten };
+		});
 	};
 
 	const deleteNode = (id: string, recursive: boolean) => {

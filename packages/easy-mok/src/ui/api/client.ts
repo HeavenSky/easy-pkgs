@@ -10,6 +10,7 @@ export const mockBaseOf = (pathname: string) => {
 
 const PATHNAME = typeof location === "undefined" ? "/__mock/" : location.pathname;
 const MOUNT = mockBaseOf(PATHNAME);
+export const MOCK_MOUNT_PREFIX = MOUNT.slice(0, -"/__mock".length);
 // wouter 路由基座: dev 下 vite base 为 /__mock/ui/, 页面 URL 恒为 /<挂载前缀>/__mock/ui/<页面>, 基座须多吞
 // 一层 /ui 才能命中 /logs 等路由; 生产页面 URL 无 /ui, 且入口(/ui/ 结尾)也不能吞, 否则导航会生成 /ui 页面
 // URL, 服务端 SPA_PATHS 不含 /ui/*, 刷新即 404 — 故仅当 /__mock/ui 后仍有页面路径(dev 独有形态)时才吞

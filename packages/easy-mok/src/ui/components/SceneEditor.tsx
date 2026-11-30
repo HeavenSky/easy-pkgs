@@ -86,9 +86,9 @@ export const SceneEditor = ({ route, scenes, scene, initial, initialName, onDone
 						? "已存在同名的管理页场景"
 						: "",
 		status:
-			Number.isInteger(status) && status >= 100 && status <= 599
+			Number.isInteger(status) && status >= 200 && status <= 599
 				? ""
-				: "请输入 100-599 的整数",
+				: "请输入 200-599 的整数",
 		delay:
 			Number.isInteger(delay) && delay >= 0 && delay <= 60000 ? "" : "请输入 0-60000 的整数",
 		headers: form.headers.some(h => h.k && !HEADER_RE.test(h.k)) ? "响应头名称含非法字符" : "",

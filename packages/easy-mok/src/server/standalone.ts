@@ -98,70 +98,91 @@ export const startMock = (options: StartOptions = {}): Promise<StartedMock> => {
 			);
 		});
 	const server = http.createServer(onRequest);
+	mock.attachServer(server);
 	// 主监听在回环地址时, 局域网访问开关打开期间在每个私有网段地址上以同一端口额外监听; 逐个绑定具体地址, 不绑 0.0.0.0, 免得在 Linux 上与回环地址的同端口冲突
 	const lan = mock.mock.lan;
-	const extra = new Map<string, http.Server>();
+	const extra = new Map<string, { server: http.Server; ready: Promise<boolean> }>();
 	const loopbackHost = host === "localhost" || isLoopback(host);
-	const closeExtra = () => {
-		extra.forEach(s => {
-			if (s.closeAllConnections) s.closeAllConnections();
-			s.close();
+	let generation = 0;
+	let closed = false;
+	let draining: Promise<void> | undefined;
+	const stopServer = (s: http.Server) =>
+		new Promise<void>(resolve => {
+			s.close(() => resolve());
+			s.closeAllConnections?.();
 		});
+	const closeExtra = () => {
+		generation++;
+		const pending = [...extra.values()];
 		extra.clear();
 		lan.setListening({ addresses: [], errors: [] });
-	};
-	const syncLan = (port: number) => {
-		if (!loopbackHost) {
-			return;
+		if (pending.length) {
+			draining = Promise.all([
+				draining,
+				...pending.map(async entry => {
+					if (await entry.ready) await stopServer(entry.server);
+				}),
+			]).then(() => {});
 		}
+		return draining;
+	};
+	const syncLan = async (port: number) => {
+		if (!loopbackHost || closed) return;
 		if (!lan.access) {
 			closeExtra();
 			return;
 		}
+		const current = generation;
+		if (draining) await draining;
+		if (closed || current !== generation || !lan.access) return;
 		const errors: string[] = [];
-		Promise.all(
-			privateAddresses()
-				.filter(addr => !extra.has(addr))
-				.map(
-					addr =>
-						new Promise<void>(resolve => {
-							const s = http.createServer(onRequest);
-							s.once("error", (err: NodeJS.ErrnoException) => {
-								errors.push(`${addr}:${port} ${err.code || err.message}`);
-								console.warn(
-									`[easy-mok] 局域网地址监听失败: ${addr}:${port}`,
-									err.code || err.message
-								);
-								resolve();
-							});
-							s.listen(port, addr, () => {
-								if (lan.access) {
-									extra.set(addr, s);
-									console.log(`[easy-mok] 局域网可访问: ${urlOf(addr, port)}`);
-								} else {
-									s.close(); // 监听期间开关已被关闭
-								}
-								resolve();
-							});
-						})
-				)
-		).then(() => {
-			if (lan.access) {
-				lan.setListening({
-					addresses: [...extra.keys()].map(addr => `${addr}:${port}`),
-					errors,
-				});
-				mock.mock.events.emit("changed", { scope: "meta" });
-			}
+		const pending = privateAddresses().map(addr => {
+			const existing = extra.get(addr);
+			if (existing) return existing.ready;
+			const s = http.createServer(onRequest);
+			mock.attachServer(s);
+			let finishBind!: (listening: boolean) => void;
+			const ready = new Promise<boolean>(resolve => {
+				finishBind = resolve;
+			});
+			extra.set(addr, { server: s, ready });
+			const onError = (err: NodeJS.ErrnoException) => {
+				if (!closed && current === generation) {
+					extra.delete(addr);
+					errors.push(`${addr}:${port} ${err.code || err.message}`);
+					console.warn(
+						`[easy-mok] 局域网地址监听失败: ${addr}:${port}`,
+						err.code || err.message
+					);
+				}
+				finishBind(false);
+			};
+			s.once("error", onError);
+			s.listen(port, addr, () => {
+				s.removeListener("error", onError);
+				if (!closed && current === generation && lan.access)
+					console.log(`[easy-mok] 局域网可访问: ${urlOf(addr, port)}`);
+				finishBind(true);
+			});
+			return ready;
 		});
+		await Promise.all(pending);
+		if (!closed && current === generation && lan.access) {
+			lan.setListening({
+				addresses: [...extra.keys()].map(addr => `${addr}:${port}`),
+				errors,
+			});
+			mock.mock.events.emit("changed", { scope: "meta" });
+		}
 	};
 	let unsubscribe = () => {};
-	const close = async () => {
+	let closing: Promise<void> | undefined;
+	const close = () => {
+		if (closing) return closing;
+		closed = true;
 		unsubscribe();
-		closeExtra();
-		await mock.close(); // 先结束 SSE 长连接, 否则 server.close 等不到连接关闭
-		if (server.closeAllConnections) server.closeAllConnections();
-		await new Promise<void>(resolve => server.close(() => resolve()));
+		closing = Promise.all([closeExtra(), mock.close(), stopServer(server)]).then(() => {});
+		return closing;
 	};
 	return new Promise((resolve, reject) => {
 		const onError = (err: NodeJS.ErrnoException) => {
@@ -177,7 +198,6 @@ export const startMock = (options: StartOptions = {}): Promise<StartedMock> => {
 		});
 	});
 };
-
 /** 本机的局域网 IPv4 地址, 监听 0.0.0.0 时打印给用户 */
 export const lanAddresses = () =>
 	Object.values(os.networkInterfaces())

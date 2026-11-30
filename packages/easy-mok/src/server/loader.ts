@@ -12,7 +12,7 @@ import { SCENES_DIR, GUI_FILE, bodyFileProblem } from "./files";
 import { DEBUG_DIR } from "./debug/names";
 import { loadSnapshot, refProblem } from "./debug/refs";
 import type { SceneFile, createFileStore } from "./files";
-import { etagOf, isPlainObject } from "./util";
+import { isPlainObject } from "./util";
 
 export type Diagnostic = {
 	type:
@@ -46,6 +46,7 @@ export type RouteEntry = {
 	source: { type: "code" | "gui" | "builtin"; file: string | null; line: number | null };
 	compiled: CompiledRoute;
 	scenes: Map<string, Scene>;
+	defaultScene?: Scene;
 };
 export type Matcher = { route: RouteEntry; method: string; routeOrder: number };
 type SnapItem = {
@@ -595,15 +596,17 @@ export const createRegistry = (opt: {
 					}
 					bodyFile = path.resolve(fileStore.scenesDir, env.bodyFile as string);
 					try {
-						stat = fs.statSync(bodyFile);
-					} catch {
+						stat = fs.statSync(fileStore.bodyFilePath(env.bodyFile as string));
+					} catch (err) {
+						const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
 						diagnostics.push({
-							type: "missing-body-file",
-							message: `场景 ${name} 的 bodyFile 不存在: ${bodyFile}`,
+							type: missing ? "missing-body-file" : "invalid-body-file",
+							message: `场景 ${name} 的 bodyFile ${missing ? "不存在" : "路径无效或无法读取"}`,
 							file,
 							key: data.key,
 							routeId: route.id,
 						});
+						if (!missing) return;
 					}
 				}
 				let ref: string | undefined;
@@ -636,6 +639,7 @@ export const createRegistry = (opt: {
 						});
 					}
 				}
+				if (name === "default" && !route.defaultScene) route.defaultScene = code;
 				route.scenes.set(name, {
 					name,
 					source: "json",
@@ -643,7 +647,7 @@ export const createRegistry = (opt: {
 					value: env,
 					ref,
 					// 文件内容改了 envelope 不变, etag 计入文件大小与修改时间, 让 If-Match 仍能发现冲突
-					etag: stat ? etagOf([env, stat.size, stat.mtimeMs]) : etagOf(env),
+					etag: fileStore.sceneEtag(env, stat ?? undefined),
 					overrides: !!code && code.source === "code",
 					handler,
 					file: bodyFile,

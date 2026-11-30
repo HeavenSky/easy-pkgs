@@ -26,7 +26,7 @@ export const RouteSummary = z.object({
 export type RouteSummary = z.infer<typeof RouteSummary>;
 
 export const Envelope = z.object({
-	status: z.number().int().min(100).max(599).optional(),
+	status: z.number().int().min(200).max(599).optional(),
 	headers: z.record(z.string(), z.string()).optional(),
 	body: z.unknown(),
 	delay: z.number().min(0).max(60000).optional(),
@@ -127,6 +127,7 @@ export const LogPart = z.object({
 	body: z.unknown(),
 	bodyEncoding: z.enum(["utf8", "base64", "json", "none"]),
 	truncated: z.boolean(),
+	uncaptured: z.boolean().optional(),
 });
 
 export const LogDetail = LogSummary.extend({ request: LogPart, response: LogPart });
@@ -135,6 +136,7 @@ export type LogDetail = z.infer<typeof LogDetail>;
 export const Groups = z.object({
 	groups: z.record(z.string(), z.record(z.string(), z.string())),
 	active: z.string().nullable(),
+	etags: z.record(z.string(), z.string()).optional(),
 });
 export type Groups = z.infer<typeof Groups>;
 

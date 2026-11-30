@@ -60,6 +60,7 @@ export type LogPart = {
 	body: unknown;
 	bodyEncoding: "utf8" | "base64" | "json" | "none";
 	truncated: boolean;
+	uncaptured?: boolean;
 };
 export type LogDetail = LogSummary & { request: LogPart; response: LogPart };
 
@@ -75,24 +76,26 @@ export const redact = (headers: IncomingHttpHeaders | OutgoingHttpHeaders) => {
 	return out;
 };
 
-export const decodeBody = (buf: Buffer, encoding: string | undefined) => {
+const decodeBody = (buf: Buffer, encoding: string | undefined) => {
 	const enc = String(encoding || "")
 		.trim()
 		.toLowerCase();
+	const options = { maxOutputLength: BODY_LIMIT };
 	try {
 		if (enc === "gzip" || enc === "x-gzip") {
-			return zlib.gunzipSync(buf);
+			return zlib.gunzipSync(buf, options);
 		}
 		if (enc === "deflate") {
-			return zlib.inflateSync(buf);
+			return zlib.inflateSync(buf, options);
 		}
 		if (enc === "br") {
-			return zlib.brotliDecompressSync(buf);
+			return zlib.brotliDecompressSync(buf, options);
 		}
 		if (enc === "zstd" && typeof (zlib as any).zstdDecompressSync === "function") {
-			return (zlib as any).zstdDecompressSync(buf) as Buffer;
+			return (zlib as any).zstdDecompressSync(buf, options) as Buffer;
 		}
-	} catch {
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") return "truncated";
 		return null;
 	}
 	return enc && enc !== "identity" ? null : buf;
@@ -135,18 +138,17 @@ const requestBodyOf = (body: unknown) => {
 			truncated,
 		};
 	}
-	if (typeof body === "string") {
-		const truncated = body.length > REQ_BODY_LIMIT;
-		return { body: body.slice(0, REQ_BODY_LIMIT), bodyEncoding: "utf8" as const, truncated };
-	}
-	const text = JSON.stringify(body);
-	if (text.length > REQ_BODY_LIMIT) {
+	const plainText = typeof body === "string";
+	const text = plainText ? body : JSON.stringify(body);
+	if (Buffer.byteLength(text) > REQ_BODY_LIMIT) {
+		const prefix = Buffer.from(text.slice(0, REQ_BODY_LIMIT)).subarray(0, REQ_BODY_LIMIT);
 		return {
-			body: text.slice(0, REQ_BODY_LIMIT),
+			body: new TextDecoder().decode(prefix, { stream: true }),
 			bodyEncoding: "utf8" as const,
 			truncated: true,
 		};
 	}
+	if (plainText) return { body, bodyEncoding: "utf8" as const, truncated: false };
 	return { body, bodyEncoding: "json" as const, truncated: false };
 };
 
@@ -162,7 +164,7 @@ const bytesOf = (e: LogDetail) =>
 		if (b == null) {
 			return n;
 		}
-		return n + (typeof b === "string" ? b.length : JSON.stringify(b).length);
+		return n + Buffer.byteLength(typeof b === "string" ? b : JSON.stringify(b));
 	}, 0);
 
 export const createJournal = (
@@ -177,10 +179,19 @@ export const createJournal = (
 
 	const push = (entry: LogDetail) => {
 		const bytes = bytesOf(entry);
+		if (bytes > totalLimit) {
+			for (const part of [entry.request, entry.response]) {
+				if (part.body === null) continue;
+				part.body = null;
+				part.bodyEncoding = "none";
+				part.truncated = true;
+			}
+			return push(entry);
+		}
 		sizes.set(entry, bytes);
 		entries.push(entry);
 		total += bytes;
-		while (entries.length > size || (total > totalLimit && entries.length > 1)) {
+		while (entries.length > size || total > totalLimit) {
 			total -= sizes.get(entries.shift() as LogDetail) || 0;
 		}
 		if (opt.onLog) opt.onLog(summaryOf(entry));
@@ -259,12 +270,18 @@ export const createJournal = (
 			const decoded = truncated
 				? null
 				: decodeBody(raw, headers["content-encoding"] as string | undefined);
-			const part = decoded
-				? encodeBody(decoded, headers["content-type"] as string | undefined, truncated)
-				: raw.length
-					? { body: raw.toString("base64"), bodyEncoding: "base64" as const }
-					: { body: null, bodyEncoding: "none" as const };
+			if (decoded === "truncated") truncated = true;
+			const part =
+				decoded && decoded !== "truncated"
+					? encodeBody(decoded, headers["content-type"] as string | undefined, truncated)
+					: raw.length
+						? { body: raw.toString("base64"), bodyEncoding: "base64" as const }
+						: { body: null, bodyEncoding: "none" as const };
 			const reqBody = requestBodyOf(req.body);
+			const uncaptured =
+				info.kind === "proxy" &&
+				req.body === undefined &&
+				(!!req.headers["transfer-encoding"] || Number(req.headers["content-length"]) > 0);
 			push({
 				id: String(++seq),
 				time: start,
@@ -278,7 +295,11 @@ export const createJournal = (
 				sceneFallback: !!info.sceneFallback,
 				status: res.headersSent ? res.statusCode : 0,
 				durationMs: Date.now() - start,
-				request: { headers: redact(req.headers), ...reqBody },
+				request: {
+					headers: redact(req.headers),
+					...reqBody,
+					...(uncaptured ? { uncaptured } : {}),
+				},
 				response: { headers: redact(headers), ...part, truncated },
 			});
 		};

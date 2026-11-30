@@ -248,7 +248,7 @@ export const useHistory = (requestId: string | undefined) =>
 		queryKey: ["debug", "history", "list", requestId ?? null],
 		initialPageParam: null as string | null,
 		queryFn: ({ pageParam, signal }) => {
-			const q = new URLSearchParams({ limit: "30" });
+			const q = new URLSearchParams({ limit: "30", stats: "0" });
 			if (requestId) q.set("request", requestId);
 			if (pageParam) q.set("cursor", pageParam);
 			return request(HistoryPage, `/debug/history?${q}`, { signal });

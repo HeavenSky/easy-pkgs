@@ -43,7 +43,8 @@ const Part = ({ title, part }: { title: string; part: LogDetail["request"] }) =>
 				{part.truncated && (
 					<p className="text-xs text-amber-700">内容过大, 只保留了前一部分.</p>
 				)}
-				{part.bodyEncoding === "none" && <Hint>无内容</Hint>}
+				{part.uncaptured && <Hint>代理转发时未捕获请求体.</Hint>}
+				{part.bodyEncoding === "none" && !part.uncaptured && <Hint>无内容</Hint>}
 				{part.bodyEncoding === "json" && (
 					<JsonEditor
 						label={`${title}内容`}

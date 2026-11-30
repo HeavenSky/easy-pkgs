@@ -1,5 +1,6 @@
 import { ExternalLink, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { confirmLeave } from "@/lib/unsaved";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { errorMessage } from "@/api/client";
@@ -112,7 +113,17 @@ export const RouteDetail = ({ id }: { id: string }) => {
 				/>
 			</Panel>
 			<Panel
-				tabs={<Tabs inPanel label="路由详情" items={TABS} value={tab} onChange={setTab} />}
+				tabs={
+					<Tabs
+						inPanel
+						label="路由详情"
+						items={TABS}
+						value={tab}
+						onChange={next => {
+							if (next !== tab && confirmLeave()) setTab(next);
+						}}
+					/>
+				}
 			>
 				<div role="tabpanel" aria-label={TABS.find(t => t.id === tab)?.label}>
 					{tab === "scenes" && <ScenesPanel route={route} scenes={scenes} />}

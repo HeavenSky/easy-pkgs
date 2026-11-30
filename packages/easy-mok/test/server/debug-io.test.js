@@ -17,7 +17,8 @@ const CHROME = `curl 'https://api.example.com/v1/users?page=2&size=10' \\
 const OPENAPI_31 = `openapi: 3.1.0
 info: { title: demo, version: "1" }
 servers:
-  - url: https://api.example.com/
+  - url: "{protocol}://api.example.com/"
+    variables: { protocol: { default: https } }
 paths:
   /users/{user-id}:
     parameters:
@@ -199,6 +200,9 @@ describe("导入导出接口与日志转调试请求", () => {
 		expect((await api("/envs")).body.groups.find(g => g.name === "dev").vars.baseUrl).toBe(
 			"https://api.example.com"
 		);
+		const detail = await api(`/snapshots/${enc("用户/getUser#200-ok")}`);
+		const uiContract = loadSrc("../ui/api/debug-contract.ts");
+		expect(uiContract.SnapshotDetail.parse(detail.body).meta.reqHash).toBeNull();
 		const snap = await ctx.fetch(
 			`/__mock/api/debug/snapshots/${enc("用户/getUser#200-ok")}/raw`
 		);

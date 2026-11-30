@@ -41,6 +41,10 @@ describe("场景引用快照", () => {
 	beforeAll(async () => {
 		up = http.createServer((req, res) => {
 			n++;
+			if (req.url.startsWith("/scalar")) {
+				res.setHeader("content-type", "application/json");
+				return res.end(JSON.stringify("fixture-string"));
+			}
 			if (req.url.startsWith("/csv")) {
 				res.writeHead(200, [
 					["content-type", "text/csv"],
@@ -162,6 +166,25 @@ describe("场景引用快照", () => {
 		expect((await ctx.fetch("/api/user/1?__scene=table")).status).toBe(200);
 	});
 
+	it("无法更新引用索引时还原快照目录和场景引用", async () => {
+		const index = path.join(ctx.dir, "mocks", "__debug__", "requests", "__refs__.json");
+		const previous = path.join(path.dirname(index), ".fixture-index");
+		fs.renameSync(index, previous);
+		fs.mkdirSync(index);
+		try {
+			const res = await snap("v/u/get#good", { method: "PATCH", json: { name: "moved" } });
+			expect(res.status).toBeGreaterThanOrEqual(400);
+			expect((await snap("v/u/get#good")).status).toBe(200);
+			expect((await snap("v/u/get#moved")).status).toBe(404);
+			expect(
+				(await api(`/routes/${RID}`)).body.scenes.find(s => s.name === "snap").ref.snapshot
+			).toBe("v/u/get#good");
+		} finally {
+			fs.rmdirSync(index);
+			fs.renameSync(previous, index);
+		}
+	});
+
 	it("删除被引用的快照需要确认, 删除后降级到下一级并记诊断", async () => {
 		const blocked = await snap("v/u/get#good", { method: "DELETE" });
 		expect(blocked.status).toBe(409);
@@ -188,5 +211,37 @@ describe("场景引用快照", () => {
 	it("按请求解析后的路径推荐路由", async () => {
 		const out = (await dapi(`/requests/${enc("v/u/get")}/route-match`)).body;
 		expect(out).toEqual({ pathname: "/api/user/1", candidates: [{ routeId: RID, key: KEY }] });
+	});
+
+	it("拷贝 JSON 字符串保留类型, 截断的默认引用降级到代码场景", async () => {
+		await node(null, "request", "scalar");
+		await setUrl("scalar", `${upUrl}/scalar`);
+		await capture("scalar", "result");
+		expect((await fromSnap("scalar", { snapshot: "scalar#result", mode: "copy" })).status).toBe(
+			201
+		);
+		expect(await (await ctx.fetch("/api/user/1?__scene=scalar")).json()).toBe("fixture-string");
+		expect((await fromSnap("default", { snapshot: "scalar#result", mode: "ref" })).status).toBe(
+			201
+		);
+		const file = path.join(
+			ctx.dir,
+			"mocks",
+			"__debug__",
+			"requests",
+			"scalar",
+			"res",
+			"result",
+			"__meta__.json"
+		);
+		const meta = JSON.parse(fs.readFileSync(file, "utf8"));
+		meta.response.body.truncated = true;
+		fs.writeFileSync(file, JSON.stringify(meta));
+		expect((await fromSnap("new", { snapshot: "scalar#result", mode: "copy" })).status).toBe(
+			400
+		);
+		expect(await (await ctx.fetch("/api/user/1")).json()).toEqual({ id: 0 });
+		const detail = (await api(`/routes/${RID}`)).body;
+		expect(detail.route.active).toEqual({ name: "default", level: "default", fallback: true });
 	});
 });

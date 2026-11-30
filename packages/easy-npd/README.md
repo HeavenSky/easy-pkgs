@@ -48,6 +48,8 @@ To get npm / pnpm defaults (a lockfile and approved scripts only), run `npd-x in
 
 ## What easy-npd handles for you
 
+For authenticated dependencies, configure credentials separately from the dependency URL. See [lockfile migration](./docs/lockfile.md).
+
 - Rerun and continue instead of starting over: one failed package does not stop the install; run `npd` again and it picks up where each package stopped, without downloading again or rerunning scripts that succeeded. [Resume a failed install](docs/resume.md)
 - Stop switching registries by hand: npd probes five public registries, retries failed requests across the fastest three, and fetches versions a mirror lacks from npm; a private registry turns switching off. [Choose registries and network settings](docs/registry.md)
 - Decide which dependency scripts run: with `npd-x install`, a dependency's install scripts run only after you add it to `allowScripts`, and a tarball that claims to be another package cannot borrow its approval. [Approve dependency install scripts](docs/allow-scripts.md)

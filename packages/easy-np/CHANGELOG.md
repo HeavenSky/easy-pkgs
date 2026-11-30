@@ -6,6 +6,18 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 0.0.0 lists every change relative to npminstall 8.0.1; later versions list the changes relative to the previous version.
 
+## 0.0.11 (2026-11-30)
+
+### Breaking changes
+
+- Dependency URLs must no longer contain credentials. Move authentication out of the URL and rebuild the lockfile. See [lockfile migration](./docs/lockfile.md).
+
+### Fixed
+
+- Concurrent installs of different archives with the same package name and version keep separate store entries.
+- A failed global reinstall restores the previous package and its command shims.
+- Frozen installs can refresh a registry's signed archive URL and still verify the locked integrity.
+
 ## 0.0.10 (2026-11-25)
 
 ### Added

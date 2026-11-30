@@ -57,6 +57,8 @@ For webpack-dev-server, Express, Fastify, and other hosts, see [Add easy-mok to 
 
 ## Change responses without touching code
 
+Debug sessions keep requests and saved snapshots together so you can return to the same test case.
+
 - **See the empty, error, and slow states on demand.** Declare scenes with `scenes()` or create them on the admin page, then bundle several routes into a scene group such as "logged out" or "VIP user" and switch them all at once. Enable a group for your browser only, so teammates on the same dev server are not affected, or pick a scene per request with the `x-mock-scene` header in E2E tests.
 - **Know which requests hit a mock and which reached the backend.** The request log records mocked, passed-through, and unmatched fetch/XHR requests with full request and response details. Any real response becomes a scene with one click and is saved under `__scenes__/`, so you can commit it.
 

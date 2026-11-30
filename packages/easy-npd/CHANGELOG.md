@@ -6,6 +6,18 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 
 0.0.0 lists every change relative to npminstall 6.8.0; later versions list changes relative to the previous version.
 
+## 0.0.11 (2026-11-30)
+
+### Breaking changes
+
+- Dependency URLs must no longer contain credentials. Move authentication out of the URL and rebuild the lockfile. See [lockfile migration](./docs/lockfile.md).
+
+### Fixed
+
+- Dependencies with the same name and version can use separate instances when their peer dependencies or nested overrides differ, while sharing the downloaded archive.
+- Global reinstall failures restore the previous package and commands, and Windows installs use shorter staging paths.
+- Frozen installs can refresh signed registry archive URLs without accepting an archive that fails the locked integrity check.
+
 ## 0.0.10 (2026-11-25)
 
 ### Added

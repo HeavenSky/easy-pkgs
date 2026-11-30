@@ -55,6 +55,8 @@ Prefer npminstall's defaults? `np` is `np-x install --no-lockfile --dangerously-
 
 ## What you get
 
+For authenticated dependencies, configure credentials separately from the dependency URL. See [lockfile migration](./docs/lockfile.md).
+
 - A failed package does not waste the whole install: the other packages finish, the failures are listed at the end, and running `np` again resumes without downloading again or deleting `node_modules` ([details](docs/resume.md)).
 - **Dependency install scripts run only after you approve them**: `np-x install` runs `preinstall`, `install` and `postinstall` only for entries in `allowScripts`, and each entry can be pinned to a version, a git commit, or a tarball URL; a tarball that claims another package name gets a `manifest mismatch` warning and cannot reuse that package's approval ([details](docs/allow-scripts.md)).
 - A fast public registry without configuration: easy-np probes npm, yarn, alibaba (npmmirror), tencent and huawei, uses the fastest three, retries a failed download on the next one, and fetches from npm when a mirror lacks a new version; with a private registry configured it uses only that registry ([details](docs/registry.md)).

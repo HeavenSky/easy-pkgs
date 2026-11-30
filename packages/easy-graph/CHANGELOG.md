@@ -4,6 +4,17 @@
 
 Each release lists the changes you notice when you upgrade.
 
+## v0.0.4 2026-11-30 Safer Git operations
+
+### Changed
+
+- The graph offers to open Git's interactive rebase for histories with merges. In-graph rebase editing remains available for linear histories.
+
+### Fixed
+
+- Repository changes and diff views handle stale selections more safely.
+- Avatar requests and error output avoid carrying repository credentials unnecessarily.
+
 ## v0.0.3 2026-11-08
 
 ### Fixed

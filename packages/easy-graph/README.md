@@ -25,6 +25,8 @@ When a rebase, merge, cherry-pick or revert stops, a banner above the graph offe
 
 ## Rewrite several commits in one step
 
+Edit linear histories in the graph. For a history with merges, use the native Git rebase action offered by the graph.
+
 Ctrl/Cmd+click or Shift+click selects several commits. **Squash**, **Drop**, **Cherry Pick** and **Revert** then act on the whole selection. **Create Fixup Commit** turns your staged changes into a `fixup!` commit, and **Autosquash** in the Rebase dialog folds it into its target. See [Act on several commits](CHANGELOG.md#act-on-several-commits).
 
 ## Narrow the graph to the commits you need

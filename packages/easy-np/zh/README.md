@@ -57,6 +57,8 @@ $ npx esbuild --version
 
 ## 你能得到什么
 
+需要认证的依赖请把凭据与依赖 URL 分开配置。见[锁文件迁移](./docs/lockfile.md)。
+
 - 一个包失败不会白装一场：其余包照常装完，结束时列出失败项；再跑一次 `np` 从断点继续，不重新下载，也不用删 `node_modules`（[详情](docs/resume.md)）。
 - **依赖的安装脚本经你批准才执行**：`np-x install` 只为 `allowScripts` 中的条目执行 `preinstall`、`install` 与 `postinstall`，每个条目可精确到版本、git commit 或 tarball URL；tarball 冒充其他包名时告警 `manifest mismatch`，也无法沿用被冒充包的放行（[详情](docs/allow-scripts.md)）。
 - 不用配置就有快的公共源：easy-np 对 npm、yarn、alibaba（npmmirror）、tencent 与 huawei 测速，用最快的 3 个，下载失败换下一个重试，镜像缺刚发布的版本时回 npm 官方源取；配了私有源就只用私有源（[详情](docs/registry.md)）。

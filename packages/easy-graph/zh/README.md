@@ -27,6 +27,8 @@ rebase、merge、cherry-pick 或 revert 中途停下时，提交图上方会出�
 
 ## 一步改写多个提交
 
+线性历史可在图内编辑。历史包含合并提交时，使用提交图提供的 Git 原生 rebase 入口。
+
 用 Ctrl/Cmd+单击或 Shift+单击选中多个提交，**Squash**、**Drop**、**Cherry Pick** 和 **Revert** 就会作用于所有选中的提交。**Create Fixup Commit** 把已暂存的改动提交为 `fixup!` 提交，Rebase 对话框里勾选 **Autosquash** 后会把它并入目标提交。详见[一次操作多个提交](CHANGELOG.md#一次操作多个提交)。
 
 ## 只看需要的提交

@@ -2,6 +2,13 @@
 
 **English** · [简体中文](./zh/CHANGELOG.md)
 
+## 0.0.9 (2026-11-30)
+
+### Fixed
+
+- Debug requests and file-backed responses stay within the configured access boundaries.
+- Debug snapshots and session state handle failed writes and reloads more reliably.
+
 ## 0.0.8 (2026-11-15)
 
 ### Changed

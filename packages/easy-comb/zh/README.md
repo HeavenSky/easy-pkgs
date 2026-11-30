@@ -83,6 +83,8 @@ npx csscomb --lint src/styles
 
 ## 什么时候该换别的工具
 
+文件有多个硬链接时，请通过标准输入传入内容，并把格式化结果写到新文件。
+
 easy-comb 只调整属性顺序和各选项控制的细节，不会重新排版整个文件，也不会折行。
 想让每一行都按统一版式重新输出，用 [Prettier](https://prettier.io)；已经在用 stylelint、只想在那里检查和修正属性顺序，用 [stylelint-order](https://github.com/hudochenkov/stylelint-order) 插件。
 

@@ -83,6 +83,8 @@ You need Node.js `^16.17.0 || >=18.3.0`; global installs and version details are
 
 ## Know when to use something else
 
+For a file with multiple hard links, pass its contents on stdin and write the formatted result to a new file.
+
 easy-comb changes the order of properties and the details its options control; it does not reprint or wrap whole files.
 If you want every line reprinted in one canonical layout, use [Prettier](https://prettier.io); if you already use stylelint and only need property order checked and fixed there, use the [stylelint-order](https://github.com/hudochenkov/stylelint-order) plugin.
 

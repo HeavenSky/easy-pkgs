@@ -6,6 +6,17 @@ easy-comb is based on [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js
 
 0.0.1 lists all changes relative to csscomb 4.3.0; later versions list only the changes since the previous version.
 
+## 0.0.6 (2026-11-30)
+
+### Changed
+
+- In-place formatting refuses files with multiple hard links. Use stdin and write the result to a separate file instead.
+
+### Fixed
+
+- Formatting keeps declaration order where changing it would change the cascade, and preserves custom-property values the formatter cannot safely rewrite.
+- CLI directory writes and lint checks handle file errors without silently overwriting other files.
+
 ## 0.0.5 (2026-11-05)
 
 ### Fixed

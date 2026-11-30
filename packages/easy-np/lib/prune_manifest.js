@@ -76,7 +76,7 @@ module.exports = async function planManifestPrune({
 	const manifests = new Map();
 	for (const project of projects) {
 		const dir = await fs.realpath(project);
-		const pkg = await readManifest(dir, true);
+		const pkg = await readManifest(dir, only.length > 0);
 		for (const field of fields) {
 			if (
 				hasOwn(pkg, field) &&
@@ -127,7 +127,7 @@ module.exports = async function planManifestPrune({
 			const installed = await listPackages(modules);
 			projectPackages.set(modules, installed);
 			for (const { link, removable } of installed) {
-				if (!removable) queue.push(link);
+				if (!only.length || !removable) queue.push(link);
 			}
 		}
 		const names = dependencyNames(pkg, fields);

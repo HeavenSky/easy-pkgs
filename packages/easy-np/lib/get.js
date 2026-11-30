@@ -2,17 +2,18 @@ const debug = require("node:util").debuglog("np:get");
 const urllib = require("urllib");
 const chalk = require("chalk");
 const destroy = require("destroy");
+const { pipeline } = require("node:stream");
+const { promisify } = require("node:util");
 const CacheableLookup = require("cacheable-lookup");
 const utils = require("./utils");
 const npConfig = require("./np_config");
+const { npmrc } = require("./config");
 const proxy = require("./proxy");
 
 module.exports = get;
 
 const USER_AGENT = "easy-np/" + require("../package.json").version + " " + urllib.USER_AGENT;
 const MAX_RETRY = 5;
-// 与 url.parse 的 protocol 一致: 开头的小写协议名加冒号, 例如 https:; 去掉后得到 .npmrc 里 //host/path: 形式的键前缀
-const PROTOCOL_RE = /^[a-z][a-z0-9+.-]*:/;
 const cacheable = new CacheableLookup();
 // strict-ssl / cafile 由 CLI 在首个请求前写入 proxy 配置, 客户端要在那之后创建
 let httpclient;
@@ -30,8 +31,8 @@ function getHttpClient() {
 // 公共源逐个尝试的总次数: 测速最快的 3 个源按先后各 2 次
 const MIRROR_ATTEMPTS = 6;
 get.MIRROR_ATTEMPTS = MIRROR_ATTEMPTS;
-// 安装脚本在二进制镜像与官方地址之间交替重跑的总次数: 两个源各 2 次
-get.BINARY_ATTEMPTS = 4;
+// 能确认二进制下载失败时, 只换源重试一次
+get.BINARY_ATTEMPTS = 2;
 
 async function get(url, options, globalOptions, hasCache = false) {
 	if (options.mirrorUrls && options.mirrorUrls.length > 1) {
@@ -42,27 +43,11 @@ async function get(url, options, globalOptions, hasCache = false) {
 	if (globalOptions?.referer) {
 		options.headers.Referer = globalOptions.referer;
 	}
-	if (!options.headers.Authorization) {
-		// need auth
-		if (globalOptions?.registryAuthorization) {
-			// token 只发给与 registry 同 host 的请求, 去掉该判断会把 token 泄露给 tarball CDN 与备用 registry
-			if (isSameHost(url, globalOptions.registry)) {
-				options.headers.Authorization = `Bearer ${globalOptions.registryAuthorization}`;
-			}
-		} else {
-			// the old style, use user and password
-			const registryUrl = npConfig.get("registry");
-			const registryUri = (registryUrl && registryUrl.replace(PROTOCOL_RE, "")) || "";
-			const hasUserSettings =
-				typeof npConfig.get(registryUri + ":username") === "string" &&
-				typeof npConfig.get(registryUri + ":_password") === "string";
-			// 凭据只发给与 registry 同 host 的请求, always-auth 也不例外; 放宽会把凭据泄露给备用 registry, tarball CDN 与二进制镜像
-			if (hasUserSettings && isSameHost(url, registryUrl)) {
-				const authToken = `${npConfig.get(registryUri + ":username")}:${Buffer.from(npConfig.get(registryUri + ":_password"), "base64").toString()}`;
-				options.headers.Authorization = `Basic ${Buffer.from(authToken).toString("base64")}`;
-			}
-		}
-	}
+	const explicitAuth = Object.keys(options.headers).some(
+		key => key.toLowerCase() === "authorization"
+	);
+	const auth = explicitAuth ? null : registryAuth(url, globalOptions);
+	if (auth) options.headers.Authorization = auth;
 
 	const retry = options.retry || options.retry === 0 ? options.retry : MAX_RETRY;
 	options.retry = undefined;
@@ -72,7 +57,10 @@ async function get(url, options, globalOptions, hasCache = false) {
 		utils.redact(options.headers),
 		hasCache
 	);
-	const result = await _get(url, options, retry, globalOptions, hasCache);
+	const result =
+		auth && options.followRedirect
+			? await getAuthenticated(url, options, retry, globalOptions, hasCache)
+			: await _get(url, options, retry, globalOptions, hasCache);
 	debug("Response %s, headers: %j", result.status, result.headers);
 	if (result.status < 100 || result.status >= 400) {
 		if (options.streaming) {
@@ -123,12 +111,73 @@ async function getFromMirrors(options, globalOptions) {
 	throw lastErr;
 }
 
-function isSameHost(url, registry) {
-	try {
-		return new URL(url).host === new URL(registry).host;
-	} catch {
-		return false;
+function registryAuth(url, options) {
+	const request = new URL(url);
+	if (!["https:", "http:"].includes(request.protocol)) return;
+	let pathname = request.pathname.replace(/\/$/, "");
+	for (;;) {
+		const prefix = `//${request.host}${pathname}`;
+		for (const key of [prefix + "/", prefix]) {
+			const token = npConfig.get(key + ":_authToken") || npmrc[key + ":_authToken"];
+			if (typeof token === "string" && token) return `Bearer ${token}`;
+			const user = npConfig.get(key + ":username") ?? npmrc[key + ":username"];
+			const password = npConfig.get(key + ":_password") ?? npmrc[key + ":_password"];
+			if (typeof user === "string" && typeof password === "string") {
+				const credentials = `${user}:${Buffer.from(password, "base64").toString()}`;
+				return `Basic ${Buffer.from(credentials).toString("base64")}`;
+			}
+		}
+		if (!pathname) break;
+		pathname = pathname.slice(0, pathname.lastIndexOf("/"));
 	}
+	try {
+		const registry = new URL(options?.registry);
+		const prefix = registry.pathname.replace(/\/$/, "");
+		if (
+			request.origin === registry.origin &&
+			(request.pathname === prefix || request.pathname.startsWith(prefix + "/")) &&
+			options.registryAuthorization
+		)
+			return `Bearer ${options.registryAuthorization}`;
+	} catch {
+		// 未指定 registry 时没有显式 token
+	}
+}
+
+async function getAuthenticated(url, options, retry, globalOptions, hasCache) {
+	const headers = { ...options.headers };
+	const initialProtocol = new URL(url).protocol;
+	const { writeStream, dataType, ...request } = options;
+	for (let redirects = 0; redirects <= 10; redirects++) {
+		const result = await _get(
+			url,
+			{
+				...request,
+				streaming: options.streaming || !!writeStream,
+				headers: { ...headers },
+				followRedirect: false,
+			},
+			retry,
+			globalOptions,
+			hasCache
+		);
+		if (![301, 302, 303, 307, 308].includes(result.status) || !result.headers?.location) {
+			if (writeStream) await promisify(pipeline)(result.res, writeStream);
+			if (dataType === "json" && result.data?.length && result.status < 400)
+				result.data = JSON.parse(result.data.toString());
+			return result;
+		}
+		if (options.streaming || writeStream) {
+			result.res.on("error", () => {});
+			destroy(result.res);
+		}
+		const next = new URL(result.headers.location, url);
+		url = next.href;
+		delete headers.Authorization;
+		const auth = next.protocol === initialProtocol && registryAuth(url, globalOptions);
+		if (auth) headers.Authorization = auth;
+	}
+	throw new Error("Too many registry redirects");
 }
 
 async function _get(url, options, retry, globalOptions, hasCache) {

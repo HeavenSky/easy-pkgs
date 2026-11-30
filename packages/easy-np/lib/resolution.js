@@ -4,6 +4,7 @@ const chalk = require("chalk");
 const utils = require("./utils");
 const { parsePackageName } = require("./alias");
 const npa = require("./npa");
+const { createHash } = require("node:crypto");
 
 // https://github.com/yarnpkg/rfcs/blob/master/implemented/0000-selective-versions-resolutions.md#package-designation
 // https://github.com/yarnpkg/yarn/blob/3119382885/src/util/parse-package-path.js#L10
@@ -67,7 +68,7 @@ function specIntersects(spec, keySpec) {
 	}
 }
 
-function parentsMatch(parents, ancestors) {
+function matchedParents(parents, ancestors) {
 	let index = 0;
 	for (const ancestor of ancestors) {
 		const parent = parents[index];
@@ -80,7 +81,7 @@ function parentsMatch(parents, ancestors) {
 			index++;
 		}
 	}
-	return index === parents.length;
+	return index;
 }
 
 // createResolution
@@ -157,13 +158,13 @@ module.exports = (pkg, options, overridesPkg = pkg) => {
 		return Object.assign({}, pkg, { version, overridden: true });
 	};
 
-	return (pkg, ancestors, nested) => {
+	const resolve = (pkg, ancestors, nested) => {
 		// only work for nested dependencies
 		if (!ancestors.length) return pkg;
 
 		for (const rule of overrideRules) {
 			if (rule.name !== pkg.name || !specIntersects(pkg.version, rule.keySpec)) continue;
-			if (!parentsMatch(rule.parents, ancestors)) continue;
+			if (matchedParents(rule.parents, ancestors) !== rule.parents.length) continue;
 			if (rule.version === pkg.version) return pkg;
 			options.pendingMessages.push([
 				"warn",
@@ -197,4 +198,19 @@ module.exports = (pkg, options, overridesPkg = pkg) => {
 
 		return pkg;
 	};
+	const nestedRules = overrideRules.filter(rule => rule.parents.length);
+	resolve.hasNestedOverrides = nestedRules.length > 0;
+	resolve.instanceSuffix = (ancestors, pkg) => {
+		if (!nestedRules.length) return;
+		const chain = pkg ? [...ancestors, pkg] : ancestors;
+		const remainingRules = nestedRules.map(rule => [
+			rule.parents.slice(matchedParents(rule.parents, chain)),
+			rule.name,
+			rule.keySpec,
+			rule.version,
+		]);
+		const hash = createHash("sha256").update(JSON.stringify(remainingRules)).digest("hex");
+		return `override.${hash.slice(0, 16)}`;
+	};
+	return resolve;
 };

@@ -269,27 +269,44 @@ describe("test/registry/mirror.test.js", () => {
 	});
 
 	it("should retry dependency install scripts with the other binary source", async () => {
-		const script =
-			"node -e \"process.exit(require('fs').readFileSync('lib/install.js', 'utf8').includes('mirror.invalid') && process.env.TEST_BINARY_ENV ? 0 : 1)\"";
+		const script = "prebuild-install";
+		await publish(
+			{ name: "test-downloader", version: "1.0.0", bin: { "prebuild-install": "cli.js" } },
+			{
+				"cli.js": `#!/usr/bin/env node
+const content = require("fs").readFileSync("lib/install.js", "utf8");
+if (!process.env.TEST_BINARY_ENV || !content.includes("mirror.invalid")) {
+	console.error("prebuild-install test response: ECONNRESET");
+	process.exitCode = 1;
+}
+`,
+			}
+		);
 		await publish(
 			{ name: "bin-pkg", version: "1.0.0", scripts: { install: script } },
 			{ "lib/install.js": 'const host = "https://official.invalid";' },
 			{ manifest: { scripts: { install: script } } }
 		);
-		await install([{ name: "bin-pkg", version: "1.0.0" }], {
-			binaryOrder: ["official", "mirror"],
-			extra: {
-				scriptPolicy: allowScripts.load({ argv: { "allow-scripts": "bin-pkg" } }),
-				binaryEnvs: { TEST_BINARY_ENV: "1" },
-				binaryMirrors: {
-					"bin-pkg": {
-						host: "https://mirror.invalid",
-						replaceHost: "https://official.invalid",
-						replaceHostFiles: ["lib/install.js"],
+		await install(
+			[
+				{ name: "bin-pkg", version: "1.0.0" },
+				{ name: "test-downloader", version: "1.0.0" },
+			],
+			{
+				binaryOrder: ["official", "mirror"],
+				extra: {
+					scriptPolicy: allowScripts.load({ argv: { "allow-scripts": "bin-pkg" } }),
+					binaryEnvs: { TEST_BINARY_ENV: "1" },
+					binaryMirrors: {
+						"bin-pkg": {
+							host: "https://mirror.invalid",
+							replaceHost: "https://official.invalid",
+							replaceHostFiles: ["lib/install.js"],
+						},
 					},
 				},
-			},
-		});
+			}
+		);
 		const content = await fs.readFile(
 			path.join(tmp, "root/node_modules/bin-pkg/lib/install.js"),
 			"utf8"

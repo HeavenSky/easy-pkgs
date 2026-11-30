@@ -3,14 +3,9 @@
 // tgz 内容按版本不可变, 只需固定 manifest 中可见的版本列表与 dist-tags
 const fs = require("node:fs");
 const path = require("node:path");
-
 const SNAPSHOT_FILE = path.join(__dirname, "../fixtures/registry-snapshot.json");
 const RECORD_DIR = path.join(__dirname, "../fixtures/.registry-snapshot-record");
-const PUBLIC_HOSTS = new Set([
-	"registry.npmmirror.com",
-	"registry.npmjs.org",
-	"registry.npmjs.com",
-]);
+let publicPrefixes;
 const BIN_DIR = path.join(__dirname, "../../bin");
 
 const mode = () => process.env.NP_TEST_REGISTRY || "replay";
@@ -61,7 +56,12 @@ function loadSnapshot() {
 
 function isPublic(url) {
 	try {
-		return PUBLIC_HOSTS.has(new URL(url).hostname);
+		if (!publicPrefixes)
+			publicPrefixes = Object.values(require("../../lib/mirror").DEFAULT_SOURCES).flatMap(
+				source => source.prefixes
+			);
+		const address = new URL(url).href;
+		return publicPrefixes.some(prefix => address.startsWith(prefix));
 	} catch {
 		return false;
 	}

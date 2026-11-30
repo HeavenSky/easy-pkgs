@@ -77,7 +77,12 @@ module.exports = async (pkg, options) => {
 	const lockedSha = locked && /#([a-f0-9]{40})$/.exec(locked._resolved || "")?.[1];
 	const installed =
 		lockedSha &&
-		(await utils.getLockedInstall(locked, options, utils.sourceSuffix("git", lockedSha)));
+		(await utils.getLockedInstall(
+			locked,
+			options,
+			utils.sourceSuffix("git", lockedSha),
+			pkg.instanceSuffix
+		));
 	if (installed) {
 		options.remoteNames[raw] = installed.package.name;
 		if (options.lockPackages) options.lockPackages[raw] = locked;
@@ -106,8 +111,8 @@ module.exports = async (pkg, options) => {
 		if (lockedSha) {
 			spec.gitCommittish = lockedSha;
 			spec.gitRange = undefined;
-		} else if (options.frozenLockfile) {
-			throw utils.notLockedError(utils.redactUrl(raw));
+		} else if (options.frozenLockfile || options.importedLockfile) {
+			throw utils.notLockedError(utils.redactUrl(raw), options.importedLockfile);
 		}
 		const sha = await cloneSpec(spec, repoDir);
 		const resolved = resolvedUrl(spec, sha);
@@ -117,7 +122,12 @@ module.exports = async (pkg, options) => {
 			_from: raw,
 			_resolved: resolved,
 		});
-		const res = await utils.copyInstall(packageDir, options, utils.sourceSuffix("git", sha));
+		const res = await utils.copyInstall(
+			packageDir,
+			options,
+			utils.sourceSuffix("git", sha),
+			pkg.instanceSuffix
+		);
 		if (name && name !== res.package.name) {
 			options.console.warn(
 				chalk.yellow(

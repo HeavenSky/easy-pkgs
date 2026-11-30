@@ -6,7 +6,6 @@ const path = require("node:path");
 const EventEmitter = require("node:events");
 const awaitEvent = require("await-event");
 const ora = require("ora");
-const globalConfig = require("./config");
 const utils = require("./utils");
 
 module.exports = function formatInstallOptions(options) {
@@ -58,6 +57,7 @@ module.exports = function formatInstallOptions(options) {
 	// store latest packages
 	options.latestPackages = new Map();
 	options.cache = { dependenciesTree: {} };
+	options.archiveClaims = options.archiveClaims || new Map();
 
 	// use depsTree
 	if (options.dependenciesTree) {
@@ -69,12 +69,6 @@ module.exports = function formatInstallOptions(options) {
 		"options.root required and must be string"
 	);
 	options.registry = options.registry || "https://registry.npmjs.com";
-	// try to read _authToken
-	// '//packages.aliyun.com/xxxxxx/npm/npm-registry/:_authToken': 'xxxxx'
-	const registryKey = options.registry.replace("https://", "").replace("http://", "");
-	options.registryAuthorization =
-		globalConfig.npmrc[`//${registryKey}/:_authToken`] ||
-		globalConfig.npmrc[`//${registryKey}:_authToken`];
 
 	if (!options.targetDir) {
 		options.targetDir = options.root;

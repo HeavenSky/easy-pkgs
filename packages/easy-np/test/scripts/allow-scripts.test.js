@@ -109,7 +109,11 @@ describe("test/scripts/allow-scripts.test.js", () => {
 				.expect("stderr", /were blocked/)
 				.end();
 
-			await cleanup();
+			await run(x, ["install", "--strict-allow-scripts"])
+				.expect("code", 1)
+				.expect("stderr", /were blocked/)
+				.end();
+
 			await writePkg({ allowScripts: { "postinstall-hello": false } });
 			await run(x, ["install", "--strict-allow-scripts", "--foreground-scripts"])
 				.expect("code", 0)

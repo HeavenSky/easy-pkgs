@@ -11,6 +11,7 @@ describe("test/deps/license.test.js", () => {
 	it("should install forbidden license error", async () => {
 		await coffee
 			.fork(helper.npminstall, ["--forbidden-licenses=mit,sic", "./forbidden"], { cwd })
+			.expect("code", 1)
 			.expect("stderr", /package forbidden's license\(MIT-v3\.0\) is not allowed/)
 			.end();
 	});

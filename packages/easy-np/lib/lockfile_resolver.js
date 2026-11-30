@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert");
+const npa = require("./npa");
 const dependencies = require("./dependencies");
 
 const NODE_MODULES_DIR = "node_modules/";
@@ -22,6 +23,7 @@ exports.lockfileConverter = function lockfileConverter(lockfile, options, nested
 	const tree = {};
 
 	const packages = lockfile.packages;
+	assert(packages && typeof packages === "object", "lockfile packages must be an object");
 	for (const pkgPath in packages) {
 		/**
 		 * the lockfile contains all the deps so there's no need to be deps type sensitive.
@@ -38,14 +40,24 @@ exports.lockfileConverter = function lockfileConverter(lockfile, options, nested
 			delete maniClone.integrity;
 			delete maniClone.resolved;
 			// 依赖树按 name@spec 建键, 不区分位置: 同一声明在不同位置锁定了不同版本时保留先遇到的(更靠近根目录), 交给调用方告警
-			const treeKey = `${key}@${allMap[key]}`;
+			const spec = npa(`${key}@${allMap[key]}`);
+			const source = spec.subSpec || spec;
+			const treeKey = source.rawSpec ? source.raw : `${source.name}@latest`;
 			if (tree[treeKey]) {
 				if (tree[treeKey].version !== mani.version && options.onConflict) {
 					options.onConflict(treeKey, tree[treeKey].version, mani.version);
 				}
 				continue;
 			}
-			tree[treeKey] = { name: key, ...maniClone, dist, _id: `${key}@${mani.version}` };
+			tree[treeKey] = {
+				name: source.name,
+				...maniClone,
+				dist,
+				_id: `${source.name}@${mani.version}`,
+				...(source.type === "git" || source.type === "remote"
+					? { _resolved: mani.resolved }
+					: {}),
+			};
 		}
 	}
 

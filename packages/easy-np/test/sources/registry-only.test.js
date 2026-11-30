@@ -12,7 +12,7 @@ describe("test/sources/registry-only.test.js", () => {
 		return coffee
 			.fork(helper.npminstall, ["--registry-only"], { cwd })
 			.debug()
-			.expect("stderr", /Only registry packages are allowed/)
+			.expect("stderr", /Only registry and local packages are allowed.*urllib.*is git/)
 			.expect("code", 1)
 			.end();
 	});

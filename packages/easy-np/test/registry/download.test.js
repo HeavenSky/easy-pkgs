@@ -23,14 +23,26 @@ describe("test/registry/download.test.js", () => {
 
 	it("should reject every download caller when the install state cannot be written", async function () {
 		this.timeout(5000);
-		const { EventEmitter } = require("node:events");
 		const download = require("../../lib/download/npm");
 		const installState = require("../../lib/install_state");
+		const formatOptions = require("../../lib/format_install_options");
 		const pkg = { raw: "example@1.0.0", name: "example", version: "1.0.0" };
 		const error = Object.assign(new Error("state file is locked"), { code: "EPERM" });
-		const events = new EventEmitter();
-		events.await = require("await-event");
-		const options = { cache: { dependenciesTree: { [pkg.raw]: pkg } }, storeDir: tmp, events };
+		const archive = await helper.packTarball(tmp, pkg);
+		const registry = "https://registry.example.invalid";
+		pkg.dist = { integrity: archive.integrity, tarball: registry + "/archive.tgz" };
+		const options = formatOptions({
+			root: tmp,
+			registry,
+			dependenciesTree: { [pkg.raw]: pkg },
+		});
+		const agent = new MockAgent();
+		setGlobalDispatcher(agent);
+		agent
+			.get(registry)
+			.intercept({ path: "/archive.tgz" })
+			.reply(200, archive.content)
+			.times(2);
 		mm(installState, "reset", async () => {
 			throw error;
 		});

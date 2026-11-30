@@ -155,6 +155,7 @@ const PARSE_OPTIONS = {
 		"offline",
 		"refresh-cache",
 		"frozen-lockfile",
+		"clean-only",
 		...TRI_STATE_FLAGS,
 	],
 	alias: { v: "version", h: "help", g: "global", r: "registry", ws: "workspaces" },
@@ -239,12 +240,13 @@ function editDistance(a, b) {
 
 // mode: install, 或由 np-x fetch / np-x rebuild 转入的 fetch, rebuild
 
-// 0.0.6 及更早版本把包版本目录放在 node_modules/.store 下(npminstall 7+ 的布局): 先删掉旧目录与指向它的链接(含 scope 目录与 .bin),
-// 随后装进 node_modules/.np(tarball 仍在磁盘缓存中, 不重新下载); 只装部分包或部分 workspace 时不迁移, 旧目录照常可用
+// 完整安装成功后才清理 0.0.6 及更早版本留下的 store 与旧链接
 async function removeLegacyStore(root, workspaceRoots) {
 	const legacyPath = path.join(root, "node_modules", ".store");
-	const legacy = await fs.realpath(legacyPath).catch(() => null);
-	if (!legacy) return;
+	const stat = await lstatIfPresent(legacyPath);
+	if (!stat?.isDirectory() || !(await lstatIfPresent(path.dirname(legacyPath)))?.isDirectory())
+		return;
+	const legacy = await fs.realpath(legacyPath);
 	console.warn(
 		chalk.yellow(
 			"[np:migrate] move node_modules/.store to node_modules/%s, installing its packages again"
@@ -252,46 +254,58 @@ async function removeLegacyStore(root, workspaceRoots) {
 		utils.STORE_DIR
 	);
 	const pointsToLegacy = async file => {
-		const stat = await fs.lstat(file).catch(() => null);
+		const stat = await lstatIfPresent(file);
 		if (!stat || !stat.isSymbolicLink()) return false;
 		const target = await fs.realpath(file).catch(() => null);
 		if (!target) return false;
 		const relative = path.relative(legacy, target);
 		return !relative.startsWith("..") && !path.isAbsolute(relative);
 	};
+	const stale = new Set();
+	const readEntries = dir =>
+		fs.readdir(dir).catch(err => {
+			if (err.code !== "ENOENT") throw err;
+			return [];
+		});
 	for (const dir of new Set([root, ...workspaceRoots])) {
 		const nodeModules = path.join(dir, "node_modules");
-		for (const name of await fs.readdir(nodeModules).catch(() => [])) {
+		if (!(await lstatIfPresent(nodeModules))?.isDirectory()) continue;
+		for (const name of await readEntries(nodeModules)) {
 			if (name === ".store") continue;
 			const full = path.join(nodeModules, name);
+			if (name === ".bin") {
+				for (const bin of await utils.findBinsPointingTo(full, [legacy])) stale.add(bin);
+				continue;
+			}
 			const entries =
-				name === ".bin" || name.startsWith("@")
-					? (await fs.readdir(full).catch(() => [])).map(sub => path.join(full, sub))
+				name.startsWith("@") && (await lstatIfPresent(full))?.isDirectory()
+					? (await readEntries(full)).map(sub => path.join(full, sub))
 					: [full];
 			for (const entry of entries) {
-				if (await pointsToLegacy(entry)) await utils.rimraf(entry);
+				if (await pointsToLegacy(entry)) stale.add(entry);
 			}
 		}
 	}
-	await utils.rimraf(legacy);
+	for (const entry of stale) await utils.rimraf(entry);
 	await utils.rimraf(legacyPath);
 }
 
-module.exports = async function install(
-	args,
-	{ ignorePkgNames = false, ignoreLockfile = false, mode = "install" } = {}
-) {
+const lstatIfPresent = file =>
+	fs.lstat(file).catch(err => {
+		if (err.code !== "ENOENT") throw err;
+	});
+
+module.exports = async function install(args, { mode = "install" } = {}) {
 	try {
-		await main(args, { ignorePkgNames, ignoreLockfile, mode });
+		await main(args, mode);
 	} catch (err) {
-		utils.exitWithError("np", err);
+		utils.exitWithError(mode === "update" ? "np-x update" : "np", err);
 	}
 };
 
-async function main(
-	args,
-	{ ignorePkgNames = false, ignoreLockfile = false, mode = "install" } = {}
-) {
+async function main(args, mode) {
+	const update = mode === "update";
+	if (update) mode = "install";
 	const originalArgv = args;
 
 	// since minimist consider --no-xx is xx:false, we handle it manually here
@@ -354,9 +368,29 @@ async function main(
 
 	if (argv.help) {
 		console.log(
-			mode === "fetch" ? help.fetch() : mode === "rebuild" ? help.rebuild() : help.install()
+			update
+				? help.update()
+				: mode === "fetch"
+					? help.fetch()
+					: mode === "rebuild"
+						? help.rebuild()
+						: help.install()
 		);
 		process.exit(0);
+	}
+	const cleanOnly = argv["clean-only"];
+	if (!update && cleanOnly) throw utils.userError("--clean-only requires np-x update");
+	if (update && argv.global) throw utils.userError("np-x update does not support --global");
+	if (argv["from-package-lock"] === "")
+		throw utils.userError("--from-package-lock requires a file path");
+	if (argv["frozen-lockfile"]) {
+		const conflict = [
+			[argv.lockfile === false, "--no-lockfile"],
+			[argv["from-package-lock"] !== undefined, "--from-package-lock"],
+			[argv.global, "--global"],
+			[update || mode !== "install", update ? "np-x update" : `np-x ${mode}`],
+		].find(([enabled]) => enabled);
+		if (conflict) throw utils.userError(`--frozen-lockfile cannot be used with ${conflict[1]}`);
 	}
 
 	const only = parseDepTypes(argv.only, "--only");
@@ -381,7 +415,7 @@ async function main(
 			: parseDepTypes(argv.write, "--write");
 	if (write && write.length !== 1)
 		throw utils.userError("--write takes one type, e.g. --write=dev");
-	if (write && argv._.length === 0)
+	if (write && (update || argv._.length === 0))
 		throw utils.userError("--write needs package names, e.g. np foo --write=dev");
 
 	// 首个网络请求与子进程启动之前写入, 安装脚本, node-gyp 与 git 通过环境变量继承
@@ -392,7 +426,7 @@ async function main(
 
 	const pkgs = [];
 
-	if (ignorePkgNames) {
+	if (update) {
 		// ignore all package names on update
 		argv._ = [];
 	}
@@ -421,6 +455,7 @@ async function main(
 	if (
 		!argv.global &&
 		mode === "install" &&
+		!cleanOnly &&
 		pkgs.length === 0 &&
 		!(await utils.exists(path.join(root, "package.json")))
 	) {
@@ -457,6 +492,16 @@ async function main(
 		process.env.npm_registry ||
 		npConfig.get("registry") ||
 		foreignConfig.registry();
+	if (registry && !cleanOnly) {
+		let address;
+		try {
+			address = new URL(registry);
+		} catch {
+			throw utils.userError("The registry must be an HTTP or HTTPS URL");
+		}
+		if (address.protocol !== "http:" && address.protocol !== "https:")
+			throw utils.userError("The registry must be an HTTP or HTTPS URL");
+	}
 	const offline = !!argv.offline;
 	// rebuild 优先用磁盘缓存中的 manifest 与 tgz, 缓存缺失时才联网
 	const preferOffline = (mode === "rebuild" || !!argv["prefer-offline"]) && !offline;
@@ -505,15 +550,9 @@ async function main(
 	const { workspaceRoots, workspacesMap } = await utils.readWorkspaces(root);
 	// don't enable workspace on global install
 	const enableWorkspace = !argv.global && workspacesMap.size > 0;
-	if (enableWorkspace) {
-		// 全局安装不能进入这里: forceSymlink 会先删除 root/node_modules 下同名的已有目录
-		for (const info of workspacesMap.values()) {
-			// link to root/node_modules
-			const linkDir = path.join(root, "node_modules", info.package.name);
-			await utils.forceSymlink(info.root, linkDir);
-			debug("add workspace %s on %s", info.package.name, info.root);
-		}
-	} else {
+	if (!enableWorkspace) {
+		if (update && installOnAllWorkspaces)
+			throw utils.userError("np-x update --workspaces requires a workspace project");
 		installOnAllWorkspaces = false;
 		installWorkspaceNames = [];
 	}
@@ -521,7 +560,7 @@ async function main(
 	let binaryMirrors = {};
 	let mirrorState;
 
-	if (autoMirror) {
+	if (autoMirror && !cleanOnly) {
 		// offline 与 rebuild 优先离线时不测速, 但仍按公共源处理, 使缓存键与在线时一致
 		const probed =
 			offline || preferOffline
@@ -581,6 +620,7 @@ async function main(
 		mirror: mirrorState,
 		env,
 		binaryMirrors,
+		archiveClaims: new Map(),
 		forbiddenLicenses,
 		publicHoistPattern: argv["shamefully-hoist"] ? ".*" : argv["public-hoist-pattern"],
 		workspacesMap,
@@ -621,6 +661,7 @@ async function main(
 
 	const lockfilePath = argv["from-package-lock"];
 	if (lockfilePath) {
+		config.importedLockfile = true;
 		// 加载失败必须中止: 回退到联网解析会装出与 lockfile 不一致的版本且退出码为 0
 		try {
 			const lockfileData = await fs.readFile(lockfilePath, "utf8");
@@ -683,7 +724,7 @@ async function main(
 		if (lockExists || foreign.length === 0) {
 			const previous = lockExists ? await npLock.read(root) : {};
 			// np-x update 要升级到范围内的最新版本, 不复用已锁定的版本
-			config.dependenciesTree = ignoreLockfile ? {} : { ...previous };
+			config.dependenciesTree = update ? {} : { ...previous };
 			for (const pkg of pkgs) {
 				if (isFloating(pkg))
 					delete config.dependenciesTree[npLock.keyOf(pkg.name, pkg.version)];
@@ -881,23 +922,49 @@ async function main(
 		// normal: npm i <name>
 		installRootConfigs.push({ ...config, root, isWorkspacePackage: false });
 	}
+	if (update) {
+		if (config.forbiddenLicenses?.length) new RegExp(config.forbiddenLicenses.join("|"), "i");
+		if (config.publicHoistPattern) new RegExp(config.publicHoistPattern, "i");
+		for (const config of installRootConfigs) {
+			const nodeModules = path.join(config.root, "node_modules");
+			console.log("[np-x update] removing %s", nodeModules);
+			await utils.rimraf(nodeModules);
+		}
+		if (cleanOnly) return;
+		console.log("[np-x update] reinstall on %s", root);
+	}
+	if (enableWorkspace) {
+		for (const info of workspacesMap.values()) {
+			const linkDir = path.join(root, "node_modules", info.package.name);
+			await utils.forceSymlink(info.root, linkDir);
+			debug("add workspace %s on %s", info.package.name, info.root);
+		}
+	}
 
-	// 只有不带包名, 也不限定 workspace 的完整安装会重装根目录与全部 workspace, 此时才迁移旧的 node_modules/.store
-	if (
+	const migrateLegacyStore =
 		!argv.global &&
 		pkgs.length === 0 &&
 		!installOnAllWorkspaces &&
-		installWorkspaceNames.length === 0
-	) {
-		await removeLegacyStore(root, config.enableWorkspace ? workspaceRoots : []);
-	}
+		installWorkspaceNames.length === 0 &&
+		only.length === 0 &&
+		omitted.size === 0 &&
+		skippedDepFields.length === 0 &&
+		(await lstatIfPresent(path.join(root, "node_modules", ".store")))?.isDirectory() &&
+		(await lstatIfPresent(path.join(root, "node_modules")))?.isDirectory();
 
 	// main installation logic
 	// 一个 workspace 有包失败时继续安装其余 workspace, 最后统一汇总
 	const failures = [];
 	for (const installConfig of installRootConfigs) {
-		installConfig.env.npm_rootpath = process.env.npm_rootpath || installConfig.root;
-		installConfig.env.INIT_CWD = process.env.INIT_CWD || installConfig.root;
+		installConfig.deferBuild = installRootConfigs.length > 1 && pkgs.length === 0;
+		installConfig.legacyStore = migrateLegacyStore
+			? path.join(root, "node_modules", ".store")
+			: null;
+		installConfig.env = {
+			...installConfig.env,
+			npm_rootpath: process.env.npm_rootpath || installConfig.root,
+			INIT_CWD: process.env.INIT_CWD || installConfig.root,
+		};
 		try {
 			await installLocal(installConfig, context);
 		} catch (err) {
@@ -923,6 +990,7 @@ async function main(
 			if (lockState) relockRequested(lockState, config.lockPackages, pkgs, saved);
 		}
 	}
+	failures.push(...(await installLocal.runPendingBuilds(context)));
 	await validatePendingPeerDependencies(context);
 	if (failures.length > 0) throw utils.installFailuresError(failures);
 	await writeLockfile(root, lockState, config, {
@@ -934,6 +1002,7 @@ async function main(
 			omitted.size === 0 &&
 			skippedDepFields.length === 0,
 	});
+	if (migrateLegacyStore) await removeLegacyStore(root, workspaceRoots);
 }
 
 // package.json 中声明了但本次不安装的非标准依赖字段, 如未传 --include=client 时的 clientDependencies

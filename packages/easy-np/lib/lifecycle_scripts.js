@@ -1,6 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const os = require("node:os");
+const Module = require("node:module");
 const chalk = require("chalk");
 const npa = require("npm-package-arg");
 const ms = require("ms");
@@ -10,6 +11,8 @@ const { BINARY_ATTEMPTS } = require("./get");
 const { useBinarySource } = require("./download/npm");
 const allowScripts = require("./allow_scripts");
 const scriptProgress = require("./script_progress");
+const LIFECYCLE_TIMEOUT_MS = 30 * 60 * 1000;
+const AWAITING_APPROVAL = Symbol("awaiting approval");
 
 // scripts that should run in root package and linked package
 exports.DEFAULT_ROOT_SCRIPTS = [
@@ -37,6 +40,7 @@ exports.runLifecycleScripts = async function runLifecycleScripts(
 	stage,
 	source
 ) {
+	if (globalOptions.ignoreScripts) return;
 	const scripts = pkg.scripts || {};
 
 	// https://docs.npmjs.com/misc/scripts#default-values
@@ -72,7 +76,8 @@ exports.runLifecycleScripts = async function runLifecycleScripts(
 				scripts: pending,
 			})
 		) {
-			return undefined;
+			const { skipped } = allowScripts.ensure(globalOptions);
+			return skipped[skipped.length - 1]?.denied ? undefined : AWAITING_APPROVAL;
 		}
 	}
 
@@ -141,14 +146,51 @@ exports.queueDependencyScripts = (options, task) => {
 const SCRIPT_CONCURRENCY = 10;
 
 // 子依赖的脚本先于依赖它的包运行, 互不依赖的包并发运行; 依赖成环时按入队顺序先运行一个解开
-exports.runDependencyScripts = async options => {
-	const tasks = [...options.scriptTasks.values()];
-	options.scriptTasks.clear();
+exports.runDependencyScripts = async installs => {
+	const projects = [].concat(installs);
+	const scriptNeeds = new Map();
+	const optionalLinks = new Map();
+	const skippedOptionalDirs = new Set();
+	const byDir = new Map();
+	for (const options of projects) {
+		for (const task of options.scriptTasks.values()) {
+			const earlier = byDir.get(task.dir);
+			if (earlier) {
+				earlier.deps.push(...task.deps);
+				earlier.projects.add(options);
+			} else {
+				byDir.set(task.dir, { ...task, projects: new Set([options]), options });
+			}
+		}
+		options.scriptTasks.clear();
+		for (const [dir, need] of options.scriptNeeds) {
+			const previous = scriptNeeds.get(dir);
+			scriptNeeds.set(dir, {
+				required: need.required || previous?.required,
+				roots: new Map([...(previous?.roots || []), ...need.roots]),
+			});
+		}
+		for (const [dir, links] of options.optionalLinks) {
+			optionalLinks.set(dir, [...(optionalLinks.get(dir) || []), ...links]);
+		}
+		for (const dir of options.skippedOptionalDirs) skippedOptionalDirs.add(dir);
+	}
+	const tasks = [...byDir.values()];
 	if (tasks.length === 0) return;
-	const byDir = new Map(tasks.map(task => [task.dir, task]));
 	const waiting = new Map();
 	const dependents = new Map();
 	for (const task of tasks) {
+		if (projects.length > 1) {
+			const lookups = Module._nodeModulePaths(task.dir);
+			for (const name of Object.keys(task.pkg.peerDependencies || {})) {
+				for (const lookup of lookups) {
+					const dir = await fs.realpath(path.join(lookup, name)).catch(() => null);
+					if (!dir) continue;
+					task.deps.push(dir);
+					break;
+				}
+			}
+		}
 		const deps = new Set(task.deps.filter(dir => dir !== task.dir && byDir.has(dir)));
 		waiting.set(task, deps.size);
 		for (const dir of deps) {
@@ -158,17 +200,19 @@ exports.runDependencyScripts = async options => {
 	}
 	const ready = tasks.filter(task => waiting.get(task) === 0);
 	const started = new Set();
-	const skippedOptionals = new Set(options.skippedOptionalDirs);
+	const skippedOptionals = new Set(skippedOptionalDirs);
+	const group = { scriptNeeds, optionalLinks, skippedOptionalDirs, projects };
 	let running = 0;
 	let cursor = 0;
 
 	// 运行期间展示后台脚本的耗时与下载进度
-	options.scriptProgress = scriptProgress.start(options);
+	const progress = scriptProgress.start(projects[0]);
+	for (const options of projects) options.scriptProgress = progress;
 	const queue = new Promise((resolve, reject) => {
 		const start = task => {
 			started.add(task);
 			running++;
-			runDependencyScript(task, options, skippedOptionals).then(() => {
+			runDependencyScript(task, group, skippedOptionals).then(() => {
 				running--;
 				for (const dependent of dependents.get(task.dir) || []) {
 					waiting.set(dependent, waiting.get(dependent) - 1);
@@ -192,8 +236,8 @@ exports.runDependencyScripts = async options => {
 	try {
 		await queue;
 	} finally {
-		options.scriptProgress.stop();
-		options.scriptProgress = null;
+		progress.stop();
+		for (const options of projects) options.scriptProgress = null;
 	}
 };
 
@@ -214,7 +258,7 @@ function requiredDir(options, dir, seen = new Set()) {
 // 回退目录, public-hoist-pattern 提升到根目录与 workspace 根目录的链接按包名统一创建, 只撤掉指向被跳过目录的那些
 async function removeHoistedLinks(name, dir, options) {
 	const nodeModulesDirs = [
-		path.join(options.storeDir, utils.STORE_DIR, "node_modules"),
+		path.join(utils.packageStoreDir(options), utils.STORE_DIR, "node_modules"),
 		options.storeDir,
 	];
 	if (options.enableWorkspace && options.isWorkspacePackage) {
@@ -228,15 +272,16 @@ async function removeHoistedLinks(name, dir, options) {
 	}
 }
 
-async function runDependencyScript(task, options, skippedOptionals) {
+async function runDependencyScript(task, group, skippedOptionals) {
+	const options = task.options;
 	// 不执行脚本(--ignore-scripts, 上次已完成自身步骤)的包只为保持依赖顺序而排队
 	if (task.skip) {
 		await utils.setInstallStage(task.dir, utils.FINISH_INSTALL_STAGE);
 		options.stagedDirs.add(task.dir);
 		return;
 	}
-	const required = requiredDir(options, task.dir);
-	const roots = required ? [] : [...options.scriptNeeds.get(task.dir).roots];
+	const required = requiredDir(group, task.dir);
+	const roots = required ? [] : [...(group.scriptNeeds.get(task.dir)?.roots || [])];
 	// 需要它的可选依赖都已因其中某个包的脚本失败被跳过
 	if (roots.length > 0 && roots.every(([dir]) => skippedOptionals.has(dir))) return;
 	// 包自身是可选依赖时脚本失败只记下失败的脚本, 包保留, 可用 np-x rebuild 重跑
@@ -265,16 +310,17 @@ async function runDependencyScript(task, options, skippedOptionals) {
 					chalk.yellow(`[${displayName}] optional install error: ${err.stack}`)
 				);
 				options.optionalFailures.push({ displayName, error: err });
-				for (const { linkDir, binDir } of options.optionalLinks.get(dir) || []) {
+				for (const { linkDir, binDir } of group.optionalLinks.get(dir) || []) {
 					await utils.removeStaleBins(linkDir, {}, binDir);
 					await utils.rimraf(linkDir);
 				}
-				await removeHoistedLinks(name, dir, options);
+				for (const project of group.projects) await removeHoistedLinks(name, dir, project);
 			}
 			return;
 		}
 		// 不中止其余脚本: 阶段停在失败的脚本, 安装结束时汇总并以失败退出
-		options.failures.push({ displayName: task.failureName, error: err });
+		const failure = { displayName: task.failureName, error: err };
+		for (const project of task.projects) project.failures.push(failure);
 		options.console.error(
 			chalk.red("[np:install:error] %s: %s"),
 			task.failureName,
@@ -283,6 +329,7 @@ async function runDependencyScript(task, options, skippedOptionals) {
 		return;
 	}
 	// 可选依赖的脚本失败时阶段停在失败的脚本, 不随本次运行清除, 下次运行重试
+	if (failedScript === AWAITING_APPROVAL) return;
 	await utils.setInstallStage(task.dir, failedScript || utils.FINISH_INSTALL_STAGE);
 	if (failedScript) {
 		options.optionalFailures.push({
@@ -313,16 +360,28 @@ async function runScriptWithMirrors(
 ) {
 	const mirrorState = binarySource.current && globalOptions.mirror;
 	if (!mirrorState) {
-		return await utils.runScript(root, cmd, globalOptions, runInForeground);
+		return await utils.runScript(
+			root,
+			cmd,
+			globalOptions,
+			runInForeground,
+			LIFECYCLE_TIMEOUT_MS
+		);
 	}
 	for (let attempt = 1; ; attempt++) {
 		const env = { ...globalOptions.env };
 		for (const key in mirrorState.binaryEnvs) delete env[key];
 		if (binarySource.current === "mirror") Object.assign(env, mirrorState.binaryEnvs);
 		try {
-			return await utils.runScript(root, cmd, { ...globalOptions, env }, runInForeground);
+			return await utils.runScript(
+				root,
+				cmd,
+				{ ...globalOptions, env },
+				runInForeground,
+				LIFECYCLE_TIMEOUT_MS
+			);
 		} catch (err) {
-			if (attempt >= BINARY_ATTEMPTS) throw err;
+			if (attempt >= BINARY_ATTEMPTS || !binaryDownloadFailed(cmd, err)) throw err;
 			binarySource.current = mirrorState.binaryOrder.find(
 				name => name !== binarySource.current
 			);
@@ -340,4 +399,13 @@ async function runScriptWithMirrors(
 			await useBinarySource(root, binarySource.current, globalOptions);
 		}
 	}
+}
+
+function binaryDownloadFailed(command, error) {
+	const downloader = /^\s*(?:prebuild-install\b|node-pre-gyp\s+install\b)/.test(command);
+	const output = error.all || error.stderr || "";
+	return (
+		downloader &&
+		/\b(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH)\b/.test(output)
+	);
 }

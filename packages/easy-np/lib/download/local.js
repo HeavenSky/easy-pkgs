@@ -37,7 +37,7 @@ async function localFolder(filepath, pkg, options, meta, suffix) {
 	debug(`install ${pkg.name}@${pkg.rawSpec} from local folder ${filepath}`);
 	// npm 8 的 npm pack --ignore-scripts 仍会执行 prepack, 不能执行脚本时不能交给 npm pack
 	if (pkg.untrustedLocal || options.ignoreScripts || !(await supportsPackDestination())) {
-		return await copyFolder(filepath, options, meta, suffix);
+		return await copyFolder(filepath, pkg, options, meta, suffix);
 	}
 	// everytime pack to a different directory to avoid parallel install
 	const tmpDir = path.join(options.storeDir, ".tmp", randomUUID());
@@ -56,7 +56,7 @@ async function localFolder(filepath, pkg, options, meta, suffix) {
 			options.console.warn(
 				`[np:download:local] install ${pkg.displayName} from local folder ${filepath} with npm pack failed(${err.message}), use copy${stderrTail(err)}`
 			);
-			return await copyFolder(filepath, options, meta, suffix);
+			return await copyFolder(filepath, pkg, options, meta, suffix);
 		}
 		return await localTarball(tarball, pkg, options, meta, suffix);
 	} finally {
@@ -90,7 +90,7 @@ async function supportsPackDestination() {
 }
 
 // 按 npm pack 的文件规则复制, 不执行本地目录的任何脚本
-async function copyFolder(filepath, options, meta, suffix) {
+async function copyFolder(filepath, pkg, options, meta, suffix) {
 	const tmpDir = path.join(options.storeDir, ".tmp", randomUUID());
 	try {
 		await utils.copyPackFiles(filepath, tmpDir);
@@ -101,7 +101,7 @@ async function copyFolder(filepath, options, meta, suffix) {
 				_contentHash: await utils.hashDir(tmpDir),
 			});
 		}
-		return await utils.copyInstall(tmpDir, options, suffix);
+		return await utils.copyInstall(tmpDir, options, suffix, pkg.instanceSuffix);
 	} finally {
 		await utils.rimraf(tmpDir);
 	}
@@ -109,12 +109,11 @@ async function copyFolder(filepath, options, meta, suffix) {
 
 async function localTarball(filepath, pkg, options, meta, suffix) {
 	debug(`install ${pkg.name}@${pkg.rawSpec} from local tarball ${filepath}`);
-	const readstream = createReadStream(filepath);
 	// everytime unpack to a different directory
 	const ungzipDir = path.join(options.storeDir, ".tmp", randomUUID());
 	await utils.mkdirp(ungzipDir);
 	try {
-		await utils.unpack(readstream, ungzipDir, pkg);
+		await utils.unpack(createReadStream(filepath), ungzipDir);
 		const pkgFile = path.join(ungzipDir, "package.json");
 		if (await utils.exists(pkgFile)) {
 			await utils.addMetaToJSONFile(pkgFile, {
@@ -122,7 +121,7 @@ async function localTarball(filepath, pkg, options, meta, suffix) {
 				_contentHash: await utils.hashDir(ungzipDir),
 			});
 		}
-		return await utils.copyInstall(ungzipDir, options, suffix);
+		return await utils.copyInstall(ungzipDir, options, suffix, pkg.instanceSuffix);
 	} finally {
 		// clean up
 		try {

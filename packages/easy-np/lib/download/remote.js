@@ -11,19 +11,24 @@ module.exports = async (pkg, options) => {
 	const lockedIntegrity = locked && locked.dist && locked.dist.integrity;
 	const installed =
 		lockedIntegrity &&
-		(await utils.getLockedInstall(locked, options, utils.sourceSuffix("url", lockedIntegrity)));
+		(await utils.getLockedInstall(
+			locked,
+			options,
+			utils.sourceSuffix("url", lockedIntegrity),
+			pkg.instanceSuffix
+		));
 	if (installed) {
 		options.remoteNames[raw] = installed.package.name;
 		if (options.lockPackages) options.lockPackages[raw] = locked;
 		return installed;
 	}
+	if (!locked && (options.frozenLockfile || options.importedLockfile)) {
+		throw utils.notLockedError(utils.redactUrl(raw), options.importedLockfile);
+	}
 	if (options.offline) {
 		throw new Error(
 			`Can't install ${utils.redactUrl(pkg.raw)} in offline mode: remote packages are always fetched from the network`
 		);
-	}
-	if (!locked && options.frozenLockfile) {
-		throw utils.notLockedError(utils.redactUrl(raw));
 	}
 	options.remotePackages++;
 	const remoteUrl = fetchSpec;
@@ -32,22 +37,25 @@ module.exports = async (pkg, options) => {
 			`[${displayName}] install ${name || "-"} from remote ${remoteUrl}, may be very slow, please be patient`
 		)
 	);
-	const response = await utils.getTarballStream(remoteUrl, options);
-	// 经 Transform 计算 integrity: unpack 会摘下并重发首个 data 事件, 直接在响应流上监听会重复计算且可能卡住
-	const hash = createHash("sha512");
-	const readstream = response.pipe(
-		new Transform({
-			transform(chunk, encoding, callback) {
-				hash.update(chunk);
-				callback(null, chunk);
-			},
-		})
-	);
-	response.on("error", err => readstream.destroy(err));
 	const ungzipDir = path.join(options.storeDir, ".tmp", randomUUID());
 	await utils.mkdirp(ungzipDir);
 	try {
-		await utils.unpack(readstream, ungzipDir, pkg);
+		const response = await utils.getTarballStream(remoteUrl, options);
+		const hash = createHash("sha512");
+		const readstream = response.pipe(
+			new Transform({
+				transform(chunk, encoding, callback) {
+					hash.update(chunk);
+					callback(null, chunk);
+				},
+			})
+		);
+		response.on("error", err => readstream.destroy(err));
+		response.on("close", () => {
+			if (!response.readableEnded && !readstream.destroyed)
+				readstream.destroy(new Error("Incomplete tarball response"));
+		});
+		await utils.unpack(readstream, ungzipDir);
 		// 同一个 url 的内容被替换时报错, 不静默装上与锁定时不同的代码
 		const integrity = `sha512-${hash.digest("base64")}`;
 		if (lockedIntegrity && lockedIntegrity !== integrity) {
@@ -63,7 +71,8 @@ module.exports = async (pkg, options) => {
 		const res = await utils.copyInstall(
 			ungzipDir,
 			options,
-			utils.sourceSuffix("url", integrity)
+			utils.sourceSuffix("url", integrity),
+			pkg.instanceSuffix
 		);
 		if (name && name !== res.package.name) {
 			throw new Error(`Invalid Package, expected ${name} but found ${res.package.name}`);

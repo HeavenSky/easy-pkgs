@@ -6,6 +6,7 @@ const debug = require("node:util").debuglog("np:local_install");
 const path = require("node:path");
 const os = require("node:os");
 const Module = require("node:module");
+const fs = require("node:fs/promises");
 const { writeFileSync } = require("node:fs");
 const util = require("node:util");
 const chalk = require("chalk");
@@ -16,6 +17,7 @@ const bytes = require("bytes");
 const dayjs = require("dayjs");
 const utils = require("./utils");
 const installPackage = require("./install_package");
+const { matchesRegistry } = require("./download/npm");
 const dependencies = require("./dependencies");
 const createResolution = require("./resolution");
 const formatInstallOptions = require("./format_install_options");
@@ -92,7 +94,13 @@ module.exports = async (options, context = new Context()) => {
 	}
 
 	try {
-		await _install(options, context);
+		const finish = await _install(options, context);
+		if (options.deferBuild) {
+			context.pendingBuilds.push({ options, finish });
+		} else {
+			await runDependencyScripts(options);
+			await finish();
+		}
 	} catch (err) {
 		// 失败汇总由调用方输出, 这里只给一行结论
 		const message =
@@ -157,11 +165,13 @@ async function _install(options, context) {
 	const nodeModulesDir = path.join(options.targetDir, "node_modules");
 	await utils.mkdirp(nodeModulesDir);
 	const rootPkgsMap = new Map();
+	const installed = new Map();
 	const mapper = async childPkg => {
 		childPkg.name = childPkg.name || "";
 		rootPkgsMap.set(childPkg.name, true);
 		options.progresses.installTasks++;
-		await _installOne(options.targetDir, childPkg, options, context);
+		const result = await _installOne(options.targetDir, childPkg, options, context);
+		if (result) installed.set(childPkg, result);
 	};
 
 	// multi-thread installation
@@ -183,8 +193,7 @@ async function _install(options, context) {
 		const workspaceRootNodeModules = path.join(options.workspaceRoot, "node_modules");
 		const workspaceRootDepNames = await getWorkspaceRootDepNames(options, context);
 		for (const pkg of pkgs) {
-			const key = `install:${pkg.name}@${pkg.version}`;
-			const c = options.cache[key];
+			const c = installed.get(pkg);
 			if (c && !workspaceRootDepNames.has(c.package.name)) {
 				await linkHoistedPackage(
 					{ name: c.package.name, version: c.package.version, dir: c.dir },
@@ -196,9 +205,25 @@ async function _install(options, context) {
 		}
 	}
 
-	// 依赖脚本在整棵树(含回退目录, 提升到根目录与 workspace 根目录的链接)就位后运行
-	await runDependencyScripts(options);
+	return () => finishProject(options, context, rootPkg, displayName, pkgs);
+}
 
+module.exports.runPendingBuilds = async context => {
+	const pending = context.pendingBuilds.splice(0);
+	await runDependencyScripts(pending.map(item => item.options));
+	const failures = [];
+	for (const { finish } of pending) {
+		try {
+			await finish();
+		} catch (err) {
+			if (err.code !== utils.INSTALL_FAILURES_CODE) throw err;
+			failures.push(...err.failures);
+		}
+	}
+	return [...new Set(failures)];
+};
+
+async function finishProject(options, context, rootPkg, displayName, pkgs) {
 	if (options.installRoot && !options.ignoreScripts) {
 		if (options.failures.length > 0) {
 			// 根包脚本通常依赖已安装的依赖, 有依赖失败时跳过, 下次运行成功后再执行
@@ -315,6 +340,7 @@ async function _installOne(parentDir, childPkg, options, context) {
 			path.relative(parentDir, res.dir)
 		);
 	}
+	return res;
 }
 
 async function needInstall(parentDir, childPkg, options) {
@@ -351,6 +377,22 @@ async function needInstall(parentDir, childPkg, options) {
 	// alias 依赖装在别名目录下, 按真实包名检查与清理会误删同名的另一个根依赖
 	const pkgDir = path.join(parentDir, "node_modules", childPkg.alias || childPkg.name);
 	const pkg = await utils.readJSON(path.join(pkgDir, "package.json"));
+	if (options.legacyStore) {
+		const target = await fs.realpath(pkgDir).catch(() => null);
+		const legacy = await fs.realpath(options.legacyStore);
+		if (target?.startsWith(legacy + path.sep)) return true;
+	}
+	if (
+		options.lockPackages ||
+		options.importedLockfile ||
+		options.registryOnly ||
+		options.engineStrict ||
+		options.forbiddenLicensesRegex ||
+		options.refreshCache ||
+		allowScripts.ensure(options).strict ||
+		options.resolution.hasNestedOverrides
+	)
+		return true;
 	try {
 		if (
 			pkg.name &&
@@ -358,39 +400,22 @@ async function needInstall(parentDir, childPkg, options) {
 			childPkg.version &&
 			!(await utils.isInstallUnfinished(pkgDir))
 		) {
-			// 启用锁文件时已装的依赖也要安装一遍, 遍历子树才能把它们记进 np-lock.json; 已装的等于锁定版本时只是不删除
-			const locked =
-				options.lockPackages &&
-				utils.lockedEntry(
-					options.cache.dependenciesTree,
-					`${childPkg.name}@${childPkg.version}`
-				);
 			// 声明从 git / url / 本地路径改回 registry 版本时, 版本满足范围的旧包也要换成 registry 包
 			if (
 				semver.validRange(childPkg.version, true) &&
 				utils.fastSemverSatisfies(pkg.version, childPkg.version) &&
-				!utils.isNonRegistryInstall(pkg)
+				!utils.isNonRegistryInstall(pkg) &&
+				(!(await utils.isStoreLink(pkgDir)) ||
+					(await matchesRegistry(pkgDir, pkg, options)))
 			) {
-				if (!options.lockPackages) return false;
-				if (locked && locked.version === pkg.version) return true;
-			}
-			// git 与 tarball url 依赖: 已装的就是锁定的 commit 或 url 时不删除, 下载时直接复用 store 中已完成的包
-			if (
-				locked &&
-				locked._resolved &&
-				utils.stripUrlAuth(pkg._resolved) === utils.stripUrlAuth(locked._resolved)
-			) {
-				return true;
+				return false;
 			}
 		}
 	} catch (err) {
 		// ignore, maybe pkg.version invalid
 		debug("[%s@%s] version invalid: %s", pkg.name, pkg.version, err);
 	}
-	// clean up
-	if (childPkg.name) {
-		await utils.rimraf(pkgDir);
-	}
+	// 保留旧链接, 由 linkModule 按其真实目标清理旧 bin 后再替换
 	return true;
 }
 
@@ -442,15 +467,16 @@ async function validatePeerDependencies(params, options) {
 
 async function linkAllLatestVersionToFallbackDir(rootPkgsMap, options) {
 	if (options.latestVersions.size > 0) {
+		const storeDir = utils.packageStoreDir(options);
 		const mapper = async ([name, version]) => {
 			if (!rootPkgsMap.has(name)) {
 				options.progresses.linkTasks++;
 				// link latest package to `<root>/node_modules/.np/node_modules`
-				await linkLatestVersion({ name, version }, options.storeDir, options, true);
+				await linkLatestVersion({ name, version }, storeDir, options, true);
 			}
 		};
 		await pMap(options.latestVersions, mapper, 20);
-		const fallbackStoreDir = path.join(options.storeDir, utils.STORE_DIR, "node_modules");
+		const fallbackStoreDir = path.join(storeDir, utils.STORE_DIR, "node_modules");
 		options.spinner?.succeed(
 			`Linked ${options.latestVersions.size} latest versions as fallback to ${fallbackStoreDir}`
 		);

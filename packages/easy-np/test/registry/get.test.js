@@ -20,6 +20,41 @@ const get = require("../../lib/get");
 mm.restore();
 
 describe("test/registry/get.test.js", () => {
+	it("should use the longest matching registry auth path and recheck it after redirect", async () => {
+		const http = require("node:http");
+		const { npmrc } = require("../../lib/config");
+		const checks = [];
+		const server = http.createServer((req, res) => {
+			if (req.url === "/registry/private/package") {
+				checks.push(req.headers.authorization === "Bearer test-nested");
+				res.writeHead(302, { location: "/registry/shared/package" });
+				res.end("Redirecting");
+			} else {
+				checks.push(req.headers.authorization === "Bearer test-parent");
+				res.setHeader("content-type", "application/json");
+				res.end('{"ok":true}');
+			}
+		});
+		await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+		const host = `127.0.0.1:${server.address().port}`;
+		const keys = [`//${host}/registry/:_authToken`, `//${host}/registry/private/:_authToken`];
+		npmrc[keys[0]] = "test-parent";
+		npmrc[keys[1]] = "test-nested";
+		try {
+			const response = await get(`http://${host}/registry/private/package`, {
+				dataType: "json",
+				followRedirect: true,
+				retry: 0,
+				timeout: 3000,
+			});
+			assert.deepEqual(response.data, { ok: true });
+			assert.deepEqual(checks, [true, true]);
+		} finally {
+			for (const key of keys) delete npmrc[key];
+			server.close();
+		}
+	});
+
 	it("should retry on JSON parse error", async () => {
 		const logger = {
 			warn(msg) {

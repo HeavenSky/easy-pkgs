@@ -12,6 +12,7 @@ const Context = require("./context");
 
 module.exports = async (options, context = new Context()) => {
 	options = formatInstallOptions(options);
+	options.ignoreScripts = true;
 	const fetched = await pMap(options.pkgs, pkg => fetchOne(pkg, options, context), 10);
 	for (const { realPkg, dir } of fetched) {
 		options.console.info(
@@ -30,6 +31,7 @@ async function fetchOne(pkg, options, context) {
 		where: options.root,
 		nested: context.nested,
 	});
+	download.checkSource(p, options);
 	if (p.type === "git") {
 		throw utils.userError(
 			`np-x fetch does not support git package "${p.raw}": fetching it runs its prepare script`

@@ -192,7 +192,7 @@ describe("test/cli/install-global.test.js", () => {
 			"mocha.cmd",
 			"mocha.ps1",
 		]) {
-			await fs.writeFile(path.join(binDir, name), "");
+			await fs.copyFile(path.join(binDir, "mocha"), path.join(binDir, name));
 		}
 
 		await coffee

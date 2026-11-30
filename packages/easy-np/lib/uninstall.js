@@ -1,7 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const chalk = require("chalk");
-const normalize = require("npm-normalize-package-bin");
 const utils = require("./utils");
 
 module.exports = async options => {
@@ -43,7 +42,8 @@ module.exports.cleanupHoistedLinks = async (root, names, logger = console) => {
 	let storeEntries = [];
 	try {
 		storeEntries = await fs.readdir(storeDir);
-	} catch {
+	} catch (err) {
+		if (err.code !== "ENOENT") throw err;
 		return;
 	}
 	for (const name of names) {
@@ -51,10 +51,31 @@ module.exports.cleanupHoistedLinks = async (root, names, logger = console) => {
 		const selfPrefix = `${name.replace("/", "+")}@`;
 		let required = false;
 		for (const entry of storeEntries) {
-			if (entry === "node_modules" || entry.startsWith(selfPrefix)) continue;
+			if (entry === "node_modules" || entry.startsWith(".") || entry.startsWith(selfPrefix))
+				continue;
 			if (await utils.exists(path.join(storeDir, entry, "node_modules", name))) {
 				required = true;
 				break;
+			}
+			const at = entry.lastIndexOf("@");
+			if (at <= 0) continue;
+			const pkgName = entry.slice(0, at).replace("+", "/");
+			const file = path.join(storeDir, entry, "node_modules", pkgName, "package.json");
+			const data = await fs.readFile(file, "utf8").catch(err => {
+				if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
+			});
+			if (data) {
+				const manifest = JSON.parse(data);
+				if (
+					[
+						manifest.dependencies,
+						manifest.optionalDependencies,
+						manifest.peerDependencies,
+					].some(deps => deps && Object.prototype.hasOwnProperty.call(deps, name))
+				) {
+					required = true;
+					break;
+				}
 			}
 		}
 		if (required) continue;
@@ -77,7 +98,7 @@ module.exports.cleanupHoistedLinks = async (root, names, logger = console) => {
 
 async function uninstall(pkg, options) {
 	const pkgRoot = path.join(options.targetDir, "node_modules", pkg.name);
-	const pkgInfo = await utils.readJSON(path.join(pkgRoot, "package.json"));
+	const binPaths = await utils.packageBins(pkgRoot, options.binDir);
 	await utils.rimraf(pkgRoot);
 	const pkgFile = path.resolve(options.targetDir, "package.json");
 	if (await utils.exists(pkgFile)) {
@@ -91,19 +112,14 @@ async function uninstall(pkg, options) {
 		chalk.gray(pkgRoot.replace(rootPrefix, "."))
 	);
 
-	// 与 lib/bin.js 一致先规范化, 字符串形式的 bin 也能按包名删除
-	normalize(pkgInfo);
-	for (const file of Object.keys(pkgInfo.bin || {})) {
-		const binPath = path.join(options.binDir, file);
-		for (const target of await utils.listBinShims(binPath)) {
-			await utils.rimraf(target);
-			options.console.log(
-				"%s %s %s",
-				chalk.red("-"),
-				chalk.yellow(pkg.name),
-				chalk.gray(target.replace(rootPrefix, "."))
-			);
-		}
+	for (const target of binPaths) {
+		await utils.rimraf(target);
+		options.console.log(
+			"%s %s %s",
+			chalk.red("-"),
+			chalk.yellow(pkg.name),
+			chalk.gray(target.replace(rootPrefix, "."))
+		);
 	}
 	return true;
 }

@@ -7,7 +7,7 @@ const crypto = require("node:crypto");
 const cp = require("node:child_process");
 const { promisify } = require("node:util");
 const querystring = require("node:querystring");
-const zlib = require("node:zlib");
+const { pipeline } = require("node:stream");
 const chalk = require("chalk");
 const globby = require("globby");
 // 不能删: 加载时为 tar 补齐 Node < 16.6 缺少的内置方法
@@ -51,15 +51,25 @@ exports.listBinShims = async binPath => {
 
 // 删除 pkgDir 中已安装包在 binDir 下的全部入口, 用于覆盖旧包前清掉新版本不再声明的命令与遗留的 shim
 exports.removePackageBins = async (pkgDir, binDir) => {
+	for (const target of await exports.packageBins(pkgDir, binDir)) {
+		await exports.rimraf(target);
+		debug("remove old bin %s", target);
+	}
+};
+
+exports.packageBins = async (pkgDir, binDir) => {
 	const pkgFile = path.join(pkgDir, "package.json");
-	if (!binDir || !(await exports.exists(pkgFile))) return;
+	if (!binDir || !(await exports.exists(pkgFile))) return [];
 	const { bin: bins = {} } = normalizeBin(await exports.readJSON(pkgFile));
+	const dirs = [pkgDir, await fs.realpath(pkgDir)];
+	const tokens = binPathTokens(binDir, dirs);
+	const owned = [];
 	for (const name of Object.keys(bins)) {
 		for (const target of await exports.listBinShims(path.join(binDir, name))) {
-			await exports.rimraf(target);
-			debug("remove old bin %s", target);
+			if (await binPointsTo(target, dirs, tokens)) owned.push(target);
 		}
 	}
+	return owned;
 };
 
 // 根依赖换版本时, 删除旧版本声明而新版本不再声明, 且确实指向旧版本目录的 bin 入口; 其他包的同名入口不动
@@ -73,7 +83,6 @@ exports.removeStaleBins = async (linkDir, newPkg, binDir) => {
 	const pkgFile = path.join(oldDir, "package.json");
 	if (!(await exports.exists(pkgFile))) return;
 	const oldPkg = await exports.readJSON(pkgFile);
-	if (oldPkg.name === newPkg.name && oldPkg.version === newPkg.version) return;
 	const { bin: oldBins = {} } = normalizeBin(oldPkg);
 	const { bin: newBins = {} } = normalizeBin({ ...newPkg });
 	const oldDirs = [oldDir];
@@ -213,8 +222,8 @@ async function updateInstallState(pkgRoot, patch) {
 }
 
 // 设置 pkg 解压完成的标记, 同一次写入记下起始阶段, 避免中断在两次写入之间时包被当作已完成
-exports.setInstallDone = async (pkgRoot, stage) => {
-	await updateInstallState(pkgRoot, { done: true, stage });
+exports.setInstallDone = async (pkgRoot, stage, metadata) => {
+	await updateInstallState(pkgRoot, { done: true, stage, ...metadata });
 };
 
 // stage 为 undefined 时删除阶段标记
@@ -795,15 +804,19 @@ exports.storeVersion = (version, suffix) => {
 	return `${version}${version.includes("+") ? "." : "+"}${suffix}`;
 };
 
-const SOURCE_SUFFIX_RE = /[+.](?:git|url|file)\.[0-9a-f]{8}$/;
+const STORE_SUFFIX_RE =
+	/[+.](?:(?:git|url|file)\.[0-9a-f]{8}(?:\.override\.[0-9a-f]{16})?|override\.[0-9a-f]{16})$/;
 // store 目录名中的版本 -> { version, suffix }; registry 包的 suffix 为 null
 exports.parseStoreVersion = storeVersion => {
-	const match = SOURCE_SUFFIX_RE.exec(storeVersion);
+	const match = STORE_SUFFIX_RE.exec(storeVersion);
 	if (!match) return { version: storeVersion, suffix: null };
 	return { version: storeVersion.slice(0, match.index), suffix: match[0].slice(1) };
 };
 
 exports.STORE_DIR = installState.STORE_DIR;
+
+exports.packageStoreDir = options =>
+	options.enableWorkspace ? path.join(options.workspaceRoot, "node_modules") : options.storeDir;
 
 exports.getPackageStorePath = (storeDir, pkg, globalOptions, suffix) => {
 	// if workspace enable, install packages to `<workspaceRoot>/node_modules`
@@ -822,59 +835,21 @@ exports.getPackageStorePath = (storeDir, pkg, globalOptions, suffix) => {
 	);
 };
 
-exports.unpack = (readstream, target, pkg) => {
-	return new Promise((resolve, reject) => {
-		const extracter = tar.extract({
-			cwd: target,
-			strip: 1,
-			onentry(entry) {
-				if (entry.type.toLowerCase() === "file") {
-					entry.mode = (entry.mode || 0) | 0o644;
-				}
-				if (entry.type.toLowerCase() === "directory") {
-					entry.mode = (entry.mode || 0) | 0o755;
-				}
-			},
-		});
-		const gunzip = zlib.createGunzip();
-		const name = pkg.name || pkg.displayName || "unknown package";
-
-		// just support gzip tarball and nacked tarball
-		readstream.on("data", function ondata(data) {
-			// detect what it is.
-			// Then, depending on that, we'll figure out whether it's
-			// gzipped tarball or naked tarball.
-			// gzipped files all start with 1f8b08
-			if (data[0] === 0x1f && data[1] === 0x8b && data[2] === 0x08) {
-				readstream.pipe(gunzip).pipe(extracter);
-			} else {
-				readstream.pipe(extracter);
+exports.unpack = async (readstream, target) => {
+	const extracter = tar.extract({
+		cwd: target,
+		strict: true,
+		strip: 1,
+		onentry(entry) {
+			if (entry.type.toLowerCase() === "file") {
+				entry.mode = (entry.mode || 0) | 0o644;
 			}
-			// re-emit
-			readstream.removeListener("data", ondata);
-			readstream.emit("data", data);
-		});
-
-		extracter.on("end", handleCallback);
-		readstream.on("error", handleCallback);
-		gunzip.on("error", handleCallback);
-		extracter.on("error", handleCallback);
-
-		let ended = false;
-		function handleCallback(err) {
-			if (ended) {
-				return;
+			if (entry.type.toLowerCase() === "directory") {
+				entry.mode = (entry.mode || 0) | 0o755;
 			}
-			ended = true;
-			if (err) {
-				debug(`failed to unpack ${name}: ${err}`);
-				reject(err);
-			} else {
-				debug(`unpacked ${name}`);
-				resolve();
-			}
-		}
+		},
 	});
+	await promisify(pipeline)(readstream, extracter);
 };
 
 const NON_REGISTRY_SPEC_TYPES = new Set(["git", "remote", "file", "directory"]);
@@ -909,7 +884,7 @@ exports.hashDir = async dir => {
 	return hash.digest("hex");
 };
 
-exports.copyInstall = async (src, options, suffix) => {
+exports.copyInstall = async (src, options, suffix, instanceSuffix) => {
 	// 1. make sure source folder has package.json, and package.json contains name
 	// 2. get the target directory: $storeDir/${pkg.name}/${pkg.version}
 	// 3. check if this package has been installed, and make sure only copy once.
@@ -923,6 +898,7 @@ exports.copyInstall = async (src, options, suffix) => {
 	if (!realPkg.name || !realPkg.version) {
 		throw new Error(`package.json must contain name and version (${pkgpath})`);
 	}
+	if (instanceSuffix) suffix = [suffix, instanceSuffix(realPkg)].filter(Boolean).join(".");
 
 	const targetdir =
 		options.ungzipDir ||
@@ -936,37 +912,34 @@ exports.copyInstall = async (src, options, suffix) => {
 	};
 
 	if (options.cache[key]) {
-		options.console.log("exist cache: %j %j", key, options.cache[key]);
-		if (options.cache[key].done) {
-			return result;
-		}
-		// wait copy finish
-		await options.events.await(key);
+		await options.cache[key];
 		return result;
 	}
 
-	options.cache[key] = { done: false };
-
-	// 本地包的版本号与路径不变时内容也可能变了, 已安装的目录要按内容摘要判断能否复用
-	const outdated = async () =>
-		!!realPkg._contentHash &&
-		(await exports.readJSON(path.join(targetdir, "package.json")))._contentHash !==
-			realPkg._contentHash;
-	if (!(await exports.isInstallDone(targetdir)) || (await outdated())) {
-		await exports.mkdirp(targetdir);
-		await installState.reset(targetdir);
-		await fse.emptyDir(targetdir);
-		await fse.copy(src, targetdir);
-		await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE);
-		result.exists = false;
-	} else {
-		// 只有本次运行第一个到达的调用方带回阶段, 由它继续安装; 其余调用方只做链接
-		result.stage = await exports.getResumeStage(targetdir, options);
+	const pending = (async () => {
+		const outdated = async () =>
+			!!realPkg._contentHash &&
+			(await exports.readJSON(path.join(targetdir, "package.json")))._contentHash !==
+				realPkg._contentHash;
+		if (!(await exports.isInstallDone(targetdir)) || (await outdated())) {
+			await exports.mkdirp(targetdir);
+			await installState.reset(targetdir);
+			await fse.emptyDir(targetdir);
+			await fse.copy(src, targetdir);
+			await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE);
+			result.exists = false;
+		} else {
+			result.stage = await exports.getResumeStage(targetdir, options);
+		}
+		return result;
+	})();
+	options.cache[key] = pending;
+	try {
+		return await pending;
+	} catch (err) {
+		delete options.cache[key];
+		throw err;
 	}
-
-	options.cache[key].done = true;
-	options.events.emit(key);
-	return result;
 };
 
 // 按 npm pack 的规则(files, .npmignore/.gitignore, 必含与必排文件)把要发布的文件复制到 dest, 不执行任何脚本
@@ -980,7 +953,7 @@ exports.copyPackFiles = async (src, dest) => {
 };
 
 // np-lock.json 锁定的 git / tarball url 包已在 store 中完整安装时返回 copyInstall 同形的结果, 调用方据此不再联网
-exports.getLockedInstall = async (locked, options, suffix) => {
+exports.getLockedInstall = async (locked, options, suffix, instanceSuffix) => {
 	if (
 		!locked ||
 		!locked.name ||
@@ -990,6 +963,7 @@ exports.getLockedInstall = async (locked, options, suffix) => {
 		options.rebuild
 	)
 		return null;
+	if (instanceSuffix) suffix = [suffix, instanceSuffix(locked)].filter(Boolean).join(".");
 	const dir =
 		options.ungzipDir || exports.getPackageStorePath(options.storeDir, locked, options, suffix);
 	if (!(await exports.isInstallDone(dir)) || (await installState.get(dir))?.stage) return null;
@@ -1363,14 +1337,19 @@ exports.getWorkspaceInfos = async (root, workspaceNameOrPaths, workspacesMap = n
 // --frozen-lockfile 下有依赖不在锁文件中时, 重跑同一命令不会成功, 默认提示改为用 np-x install 更新锁文件
 exports.installFailuresError = (failures, hint) => {
 	if (!hint) {
+		const importedLock = failures.some(
+			({ error }) => error?.code === exports.NOT_LOCKED_CODE && error.importedLockfile
+		);
 		const notLocked = failures.some(
 			({ error }) =>
 				error?.code === exports.NOT_LOCKED_CODE ||
 				/is not in np-lock\.json/.test(error?.message)
 		);
-		hint = notLocked
-			? "run np-x install to update np-lock.json"
-			: "run np again to continue from where they stopped";
+		hint = importedLock
+			? "regenerate the imported package lockfile for this project"
+			: notLocked
+				? "run np-x install to update np-lock.json"
+				: "run np again to continue from where they stopped";
 	}
 	const lines = failures.map(
 		({ displayName, error }) =>
@@ -1386,7 +1365,7 @@ exports.INSTALL_FAILURES_CODE = INSTALL_FAILURES_CODE;
 
 // 本次运行写过阶段标记且没有失败的包, 在整次运行没有失败时统一清除标记
 exports.clearInstallStages = async options => {
-	for (const dir of options.stagedDirs) {
+	for (const dir of await installState.clearStages(options.stagedDirs)) {
 		await exports.setInstallStage(dir);
 	}
 	options.stagedDirs.clear();
@@ -1401,11 +1380,38 @@ exports.userError = (message, options) => {
 
 // --frozen-lockfile 时依赖不在 np-lock.json 中; np 不写锁文件, 只能提示用 np-x install 更新
 exports.NOT_LOCKED_CODE = "NP_NOT_LOCKED";
-exports.notLockedError = what =>
+exports.notLockedError = (what, importedLockfile) =>
 	Object.assign(
-		exports.userError(`${what} is not in np-lock.json, run np-x install to update it`),
-		{ code: exports.NOT_LOCKED_CODE }
+		exports.userError(
+			importedLockfile
+				? `${what} is not in the imported package lockfile`
+				: `${what} is not in np-lock.json, run np-x install to update it`
+		),
+		{ code: exports.NOT_LOCKED_CODE, importedLockfile }
 	);
+
+exports.checkPackageRestrictions = (pkg, options, displayName) => {
+	if (pkg.license && options.forbiddenLicensesRegex?.test(pkg.license)) {
+		const err = exports.userError(
+			`package ${pkg.name}'s license(${pkg.license}) is not allowed`
+		);
+		err.code = exports.FORBIDDEN_LICENSE_CODE;
+		throw err;
+	}
+	const nodeVersion = pkg.engines?.node;
+	if (
+		options.engineStrict &&
+		nodeVersion &&
+		!exports.fastSemverSatisfies(process.version, nodeVersion)
+	) {
+		const err = new Error(
+			`"node@${process.version}" is incompatible with ${displayName}, expected node@${nodeVersion}`
+		);
+		err.name = "UnSupportedNodeError";
+		throw err;
+	}
+};
+exports.FORBIDDEN_LICENSE_CODE = "NP_FORBIDDEN_LICENSE";
 
 // npm-package-arg 对无效包名, tag 与协议的报错也是用户输入错误
 const USER_ERROR_CODES = new Set([
@@ -1482,7 +1488,8 @@ exports.omitPackage = pkg => {
 // 遮住 URL 中的用户名密码与 npmrc 风格的凭据值, 用于打印到终端与写入日志的文本; 传给子进程的配置不能经过它
 const URL_USERINFO_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/'"]+@/gi;
 const AUTH_VALUE_RE = /(_authToken|_auth|_password)(["']?\s*[=:]\s*["']?)[^\s'",;}&]+/g;
-const QUERY_SECRET_RE = /([?&](?:token|access_token|auth|_authToken|password)=)[^&#\s]+/gi;
+const QUERY_SECRET_RE =
+	/([?&](?:token|access_token|auth|_authToken|password|api[_-]?key|signature|sig|x-amz-credential|x-amz-security-token|x-amz-signature|x-goog-credential|x-goog-signature)=)[^&#\s]+/gi;
 exports.redactUrl = str =>
 	String(str)
 		.replace(URL_USERINFO_RE, "$1***@")

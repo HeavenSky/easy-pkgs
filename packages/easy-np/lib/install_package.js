@@ -22,6 +22,18 @@ async function install(parentDir, pkg, ancestors, options, context) {
 	try {
 		return await _install(parentDir, pkg, ancestors, options, context, state);
 	} catch (err) {
+		if (
+			err.code === utils.NOT_LOCKED_CODE ||
+			err.code === download.SOURCE_NOT_ALLOWED ||
+			err.code === utils.FORBIDDEN_LICENSE_CODE
+		) {
+			if (ancestors.length > 0) throw err;
+			options.failures.push({
+				displayName: utils.getDisplayName(pkg, ancestors),
+				error: err,
+			});
+			return;
+		}
 		if (pkg.optional) {
 			// 子树中已排队的脚本不再运行, 见 lib/lifecycle_scripts.js runDependencyScripts
 			if (state.dir) options.skippedOptionalDirs.add(state.dir);
@@ -64,6 +76,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	const requested = pkg;
 
 	pkg = options.resolution(pkg, ancestors, context.nested);
+	const instance = options.resolution.instanceSuffix(ancestors);
 
 	debug(
 		"[%s/%s] install %s@%s in %s",
@@ -96,11 +109,22 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	}
 	const displayName = (p.displayName = utils.getDisplayName(pkg, ancestors));
 
-	if (options.registryOnly && REGISTRY_TYPES.includes(p.type)) {
-		throw new Error(`Only registry packages are allowed, but "${displayName}" is ${p.type}`);
-	}
+	download.checkSource(p, options);
 
-	if (options.flatten || forceFlatten(pkg)) {
+	const lockTree = options.dependenciesTree || {};
+	const lockArg = p.subSpec || p;
+	const locked = utils.lockedEntry(lockTree, lockArg.raw);
+	const requireLock = options.frozenLockfile || options.importedLockfile;
+	if (requireLock && !isLocal && !locked) {
+		// package-lock 导入时主动略过可选依赖的映射
+		if (
+			options.importedLockfile &&
+			(pkg.optional || ancestors.some(ancestor => ancestor.optional))
+		)
+			return;
+		throw utils.notLockedError(lockArg.raw, options.importedLockfile);
+	}
+	if (!locked && !requireLock && (options.flatten || (!instance && forceFlatten(pkg)))) {
 		const res = await matchAncestorDependencies(p, ancestorsWithRoot, options, context);
 		if (res) {
 			// output anti semver info if not the same version
@@ -135,17 +159,18 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	const key = scriptOwner
 		? `install:${pkg.name}@${p.fetchSpec}#untrusted`
 		: `install:${pkg.name}@${pkg.version}`;
-	const c = options.cache[key]; // {package: packageInfo, dir: realDir}
+	const instanceKey = instance ? `${key}#${instance}` : key;
+	const c = options.cache[instanceKey];
 	if (c) {
 		const realPkg = c.package;
 		const realPkgDir = c.dir;
 		await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
-		return { exists: true, dir: realPkgDir };
+		return { exists: true, dir: realPkgDir, package: realPkg };
 	}
 
 	// cache if two ranges have the same max bound
 	let rangeKey;
-	if (p.type === "range") {
+	if (!locked && !requireLock && !instance && p.type === "range") {
 		const max = utils.getMaxRange(semver.validRange(p.fetchSpec, true));
 		if (max) {
 			rangeKey = `install:${pkg.name}:range:${max}`;
@@ -166,12 +191,14 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 						displayName,
 						ancestors
 					);
-					return { exists: true, dir: realPkgDir };
+					return { exists: true, dir: realPkgDir, package: realPkg };
 				}
 			}
 		}
 	}
 
+	if (instance)
+		p.instanceSuffix = candidate => options.resolution.instanceSuffix(ancestors, candidate);
 	const info = await download(p, options);
 
 	const realPkg = info.package;
@@ -181,6 +208,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		return;
 	}
 	state.dir = realPkgDir;
+	utils.checkPackageRestrictions(realPkg, options, displayName);
 
 	// record version
 	options.packageVersions[realPkg.name] = options.packageVersions[realPkg.name] || new Set();
@@ -192,7 +220,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		pkg.name = realPkg.name;
 	}
 
-	options.cache[key] = { package: realPkg, dir: realPkgDir };
+	options.cache[instanceKey] = { package: realPkg, dir: realPkgDir };
 
 	if (rangeKey) {
 		options.cache[rangeKey] = { package: realPkg, dir: realPkgDir };
@@ -212,15 +240,36 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	const revisit =
 		info.exists &&
 		!info.stage &&
-		!!options.lockPackages &&
+		!!(
+			options.lockPackages ||
+			options.importedLockfile ||
+			options.engineStrict ||
+			options.forbiddenLicensesRegex ||
+			options.registryOnly ||
+			allowScripts.ensure(options).strict
+		) &&
 		!options.visitedStoreDirs.has(realPkgDir);
 	if (info.exists && !info.stage && !revisit) {
 		// make sure bins will be links to ${parentDir}/node_modules/.bin
 		await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
-		return { exists: true, dir: realPkgDir };
+		return { exists: true, dir: realPkgDir, package: realPkg };
 	}
 	options.visitedStoreDirs.add(realPkgDir);
 	const stage = revisit ? utils.FINISH_INSTALL_STAGE : info.stage || utils.FIRST_INSTALL_STAGE;
+	if (
+		!options.ignoreScripts &&
+		stage === utils.FINISH_INSTALL_STAGE &&
+		allowScripts.ensure(options).strict
+	) {
+		await allowScripts.allowPackage(
+			realPkg,
+			realPkgDir,
+			scriptOwner ? undefined : p.type,
+			p.fetchSpec,
+			displayName,
+			options
+		);
+	}
 	// 逐包明细只在 --detail 时显示, 默认在安装阶段结束后汇总成一行(lib/local_install.js)
 	if (info.stage) {
 		options.progresses.resumedPackages++;
@@ -256,20 +305,6 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 			]);
 		}
 
-		if (
-			realPkg.license &&
-			options.forbiddenLicensesRegex &&
-			options.forbiddenLicensesRegex.test(realPkg.license)
-		) {
-			options.pendingMessages.push([
-				"warn",
-				"%s %s %s",
-				chalk.magenta("license forbidden"),
-				chalk.gray(displayName),
-				`package ${realPkg.name}'s license(${realPkg.license}) is not allowed`,
-			]);
-		}
-
 		// https://docs.npmjs.com/files/package.json#engines
 		const nodeVersion = realPkg.engines && realPkg.engines.node;
 		if (nodeVersion && !utils.fastSemverSatisfies(process.version, nodeVersion)) {
@@ -277,15 +312,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 				`"node@${process.version}" is incompatible with ${displayName}, expected node@${nodeVersion}`
 			);
 			err.name = "UnSupportedNodeError";
-			if (options.engineStrict) {
-				throw err;
-			} else {
-				options.console.warn(
-					"\n%s %s",
-					chalk.magenta("WARN node unsupported"),
-					err.message
-				);
-			}
+			options.console.warn("\n%s %s", chalk.magenta("WARN node unsupported"), err.message);
 		}
 	}
 
@@ -306,7 +333,8 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 
 	const peerDependencies = realPkg.peerDependencies || {};
 	const peerDependenciesMeta = realPkg.peerDependenciesMeta || {};
-	const needLinkPeerDependencies = [];
+	const peersToLink = new Set();
+	const installedChildren = new Map();
 	if (Object.keys(peerDependencies).length > 0) {
 		const unmatched = {};
 		const reverseAncestors = ancestorsWithRoot.slice().reverse();
@@ -329,7 +357,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 			);
 			if (res) {
 				pkgs.push({ name, version: res.ancestorSpec });
-				needLinkPeerDependencies.push({ name, version: res.ancestorSpec });
+				peersToLink.add(name);
 			} else if (peerDependenciesMeta[name]?.optional !== true) {
 				// 安装结束时仍按实际解析结果校验, 自动安装失败或被跳过时照旧告警
 				unmatched[name] = version;
@@ -387,7 +415,10 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 				options,
 				context
 			);
-			if (res && res.dir) childDirs.push(res.dir);
+			if (res?.dir) {
+				childDirs.push(res.dir);
+				if (peersToLink.has(childPkg.name)) installedChildren.set(childPkg.name, res);
+			}
 		};
 		// NOTE: any chance that the installation will speed up slightly if we use
 		// a global queue?
@@ -403,29 +434,21 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		);
 		if (installError) throw installError;
 	}
-	if (needLinkPeerDependencies.length > 0) {
-		for (const peer of needLinkPeerDependencies) {
-			const key = `install:${peer.name}@${peer.version}`;
-			const c = options.cache[key];
-			if (c) {
-				// scoped package
-				const relativePath =
-					pkg.name && pkg.name.startsWith("@")
-						? `../../${c.package.name}`
-						: `../${c.package.name}`;
-				const linkDir = path.join(realPkgDir, relativePath);
-				const relative = await utils.forceSymlink(c.dir, linkDir);
-				debug(
-					"%s link peer package(%s@%s) %s => %s, parentDir: %s",
-					displayName,
-					c.package.name,
-					c.package.version,
-					linkDir,
-					relative,
-					realPkgDir
-				);
-			}
-		}
+	for (const c of installedChildren.values()) {
+		const relativePath = pkg.name?.startsWith("@")
+			? `../../${c.package.name}`
+			: `../${c.package.name}`;
+		const linkDir = path.join(realPkgDir, relativePath);
+		const relative = await utils.forceSymlink(c.dir, linkDir);
+		debug(
+			"%s link peer package(%s@%s) %s => %s, parentDir: %s",
+			displayName,
+			c.package.name,
+			c.package.version,
+			linkDir,
+			relative,
+			realPkgDir
+		);
 	}
 
 	// from here, a package is already downloaded and unpacked into
@@ -443,7 +466,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		realPkgDir
 	);
 	if (revisit) {
-		return { exists: true, dir: realPkgDir };
+		return { exists: true, dir: realPkgDir, package: realPkg };
 	}
 
 	// 阶段标记保持不变直到脚本运行完: 中断后下次运行仍经由本包遍历子依赖并重新排队;
@@ -460,7 +483,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		deps: childDirs,
 	});
 
-	return { exists: !!info.exists, dir: realPkgDir };
+	return { exists: !!info.exists, dir: realPkgDir, package: realPkg };
 }
 
 async function getBundleDependencies(pkg, parentDir) {

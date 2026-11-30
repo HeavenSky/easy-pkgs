@@ -1,13 +1,12 @@
 const debug = require("node:util").debuglog("np:download:npm");
 const { randomUUID } = require("node:crypto");
-const { createWriteStream, createReadStream, rmSync } = require("node:fs");
+const { createWriteStream, createReadStream } = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const zlib = require("node:zlib");
+const { Transform } = require("node:stream");
 const os = require("node:os");
 const bytes = require("bytes");
-const tar = require("tar");
 const destroy = require("destroy");
 const chalk = require("chalk");
 const dayjs = require("dayjs");
@@ -24,7 +23,8 @@ const foreignConfig = require("../foreign_config");
 module.exports = async (pkg, options) => {
 	const realPkg = await resolve(pkg.subSpec || pkg, options);
 	// download tarball and unzip
-	const info = await download(realPkg, options);
+	const suffix = pkg.instanceSuffix?.(realPkg);
+	const info = await download(realPkg, options, suffix);
 	info.package = realPkg;
 	return info;
 };
@@ -39,8 +39,8 @@ async function resolve(pkg, options) {
 		if (options.lockPackages) options.lockPackages[pkg.raw] = dependenciesTree[pkg.raw];
 		return dependenciesTree[pkg.raw];
 	}
-	if (options.frozenLockfile) {
-		throw utils.notLockedError(`[${pkg.displayName}] ${pkg.raw}`);
+	if (options.frozenLockfile || options.importedLockfile) {
+		throw utils.notLockedError(pkg.raw, options.importedLockfile);
 	}
 
 	const packageMetaKey = `npm:resolve:package:${pkg.name}`;
@@ -206,6 +206,26 @@ function scopeRegistryOf(scope) {
 }
 
 // scope 单独指定 registry 时该 scope 不换源
+function registryFor(name, options) {
+	const scope = _getScope(name);
+	return (
+		(scope && scopeRegistryOf(scope)) || options.mirror?.officialRegistry || options.registry
+	);
+}
+
+function registryIdentity(name, options) {
+	return crypto
+		.createHash("sha256")
+		.update(utils.stripUrlAuth(registryFor(name, options)))
+		.digest("hex");
+}
+
+module.exports.matchesRegistry = async (dir, pkg, options) => {
+	if (pkg._npRegistry !== registryIdentity(pkg.name, options)) return false;
+	const entry = installState.entryDirectory(await fs.realpath(dir));
+	return !/\.override\.[0-9a-f]{16}$|\+override\.[0-9a-f]{16}$/.test(entry || "");
+};
+
 function _getMirror(name, options) {
 	const scope = _getScope(name);
 	if (scope && scopeRegistryOf(scope)) return null;
@@ -404,7 +424,7 @@ async function _fetchFullPackageMeta(
 	return result;
 }
 
-async function download(pkg, options) {
+async function download(pkg, options, suffix) {
 	// don't download pkg in not matched os
 	if (!utils.matchPlatform(process.platform, pkg.os)) {
 		const errMsg = `[${pkg.name}@${pkg.version}] skip download because ${pkg.os.join(", ")} does not include your platform ${process.platform}`;
@@ -431,128 +451,157 @@ async function download(pkg, options) {
 	}
 
 	const ungzipDir =
-		options.ungzipDir || utils.getPackageStorePath(options.storeDir, pkg, options);
+		options.ungzipDir || utils.getPackageStorePath(options.storeDir, pkg, options, suffix);
 
-	// 复用下载结果, 状态写入等步骤失败时也会唤醒所有等待方
-	const key = `download:${pkg.name}@${pkg.version}`;
+	if (!pkg.dist?.tarball)
+		throw utils.userError(`Missing registry archive URL for ${pkg.name}@${pkg.version}`);
+	const registry = registryIdentity(pkg.name, options);
+	const hash = getExpectedDigest(pkg.dist);
+	const archive = crypto
+		.createHash("sha256")
+		.update(JSON.stringify([registry, utils.stripUrlAuth(pkg.dist.tarball), hash]))
+		.digest("hex");
+	const claims = options.archiveClaims;
+	const otherArchive = claims?.get(ungzipDir);
+	if (otherArchive && otherArchive !== archive) {
+		throw utils.userError(`Conflicting archives for ${pkg.name}@${pkg.version}`);
+	}
+	claims?.set(ungzipDir, archive);
+
+	const key = `download:${ungzipDir}`;
 	if (options.cache[key]) {
 		await options.cache[key];
-		return { exists: true, dir: ungzipDir };
+		await mergePackageMeta(pkg, ungzipDir, options);
+		return {
+			exists: true,
+			dir: ungzipDir,
+			storeVersion: utils.storeVersion(pkg.version, suffix),
+		};
 	}
-	const pending = downloadToStore(pkg, options, ungzipDir);
+	const pending = downloadToStore(pkg, options, ungzipDir, archive, registry);
 	options.cache[key] = pending;
-	return pending;
+	try {
+		return { ...(await pending), storeVersion: utils.storeVersion(pkg.version, suffix) };
+	} catch (err) {
+		delete options.cache[key];
+		throw err;
+	}
 }
 
-async function downloadToStore(pkg, options, ungzipDir) {
-	const done = await utils.isInstallDone(ungzipDir);
-	// 来源后缀出现之前, git / url / 本地包装在不带后缀的同一目录里, 不能当作 registry 包复用
+async function downloadToStore(pkg, options, ungzipDir, archive, registry) {
+	const installed = await installState.get(ungzipDir);
+	const installedPkg = await utils.readJSON(path.join(ungzipDir, "package.json"));
 	if (
-		done &&
-		utils.isNonRegistryInstall(await utils.readJSON(path.join(ungzipDir, "package.json")))
+		installed?.done &&
+		installed.archive === archive &&
+		installedPkg._npArchive === archive &&
+		!utils.isNonRegistryInstall(installedPkg)
 	) {
-		await utils.rimraf(ungzipDir);
-	} else if (done) {
-		// 上次安装中断或失败的包带回阶段, 由本次运行第一个到达的调用方继续安装; 继续执行脚本需要解压出的 scripts
 		const stage = await utils.getResumeStage(ungzipDir, options);
-		if (stage) await mergePackageMeta(pkg, ungzipDir, options);
+		await mergePackageMeta(pkg, ungzipDir, options);
 		return { exists: true, dir: ungzipDir, stage };
 	}
 
-	await utils.mkdirp(ungzipDir);
-	await installState.reset(ungzipDir);
-
-	// download tar and unzip
-	let lastErr;
-	let count = 0;
+	const stagingRoot = path.join(utils.packageStoreDir(options), utils.STORE_DIR, ".tmp");
+	await utils.mkdirp(stagingRoot);
 	const pkgMirror = _getMirror(pkg.name, options);
 	const mirrorUrls = pkgMirror && pkgMirror.expand(pkg.dist.tarball);
-	const tarballUrls = mirrorUrls || utils.parseTarballUrls(pkg.dist.tarball);
+	const urls = mirrorUrls || utils.parseTarballUrls(pkg.dist.tarball);
 	const maxCount = mirrorUrls ? MIRROR_ATTEMPTS : 3;
-	let tarballUrlIndex = 0;
-	let tarballUrl;
-	while (count < maxCount) {
-		tarballUrl = tarballUrls[tarballUrlIndex++];
-		if (!tarballUrl) {
-			tarballUrlIndex = 1;
-			tarballUrl = tarballUrls[0];
-		}
+	for (let count = 1; ; count++) {
+		const url = urls[(count - 1) % urls.length];
+		const stage = await fs.mkdtemp(path.join(stagingRoot, "archive-"));
+		const unpacked = path.join(stage, "package");
 		let stream;
 		try {
-			stream = await getTarballStream(tarballUrl, pkg, options, !!mirrorUrls);
-			let useTarFormat = false;
-			if (count === 1 && lastErr && lastErr.code === "Z_DATA_ERROR") {
-				options.console.warn(
-					`[${pkg.name}@${pkg.version}] format ungzip error, try to use tar format`
-				);
-				useTarFormat = true;
-			}
-			await checkShasumAndUngzip(ungzipDir, stream, pkg, useTarFormat);
-			lastErr = null;
-			break;
+			await fs.mkdir(unpacked);
+			stream = await getTarballStream(url, pkg, options, !!mirrorUrls);
+			const size = await checkShasumAndUngzip(unpacked, stream, pkg);
+			if (!stream.tarballFile) options.totalTarballSize += size;
 		} catch (err) {
-			lastErr = err;
-			// 离线时缓存缺失不会因重试而改变, 直接失败
-			if (err.code === "EOFFLINE") break;
-			count++;
+			await utils.rimraf(stage);
+			if (stream?.tarballFile) {
+				await closeStream(stream);
+				await fs.rm(stream.tarballFile, { force: true });
+			}
+			if (err.code === "EOFFLINE" || count === maxCount) throw err;
 			options.console.warn(
 				`[${pkg.name}@${pkg.version}] download %s %s: %s, fail count: %s`,
-				utils.redactUrl(tarballUrl),
+				utils.redactUrl(url),
 				err.name,
 				utils.redactUrl(err.message),
 				count
 			);
-			// 缓存中的 tgz 校验或解压失败时删除, 否则之后每次重试都读到同一个损坏文件
-			if (stream && stream.tarballFile) {
-				// Windows 上删除仍被打开的文件会留下待删除状态, 之后访问该路径都报 EPERM, 必须先关闭读取流
-				await closeStream(stream);
-				await fs.rm(stream.tarballFile, { force: true });
-			}
-			// retry download on any error
-			// 换到下一个地址时直接重试, 所有地址都试过一轮才等待
-			if (count < maxCount && tarballUrlIndex >= tarballUrls.length) {
-				await utils.sleep(count * 500);
-			}
+			if (count % urls.length === 0) await utils.sleep(count * 500);
+			continue;
 		}
-	}
-	if (lastErr) throw lastErr;
 
-	await mergePackageMeta(pkg, ungzipDir, options);
-
-	await utils.setInstallDone(ungzipDir, utils.FIRST_INSTALL_STAGE);
-
-	const pkgMeta = { _from: `${pkg.name}@${pkg.version}`, _resolved: pkg.dist.tarball };
-	const binaryMirror = options.binaryMirrors[pkg.name];
-	if (binaryMirror) {
-		if (options.mirror) {
-			// 记下改写前的内容, 安装脚本失败换源重试时据此在镜像与官方地址之间切换
-			const snapshot = await snapshotBinaryFiles(pkg, ungzipDir, binaryMirror);
-			options.mirror.binaryPackages.set(ungzipDir, snapshot);
-			await saveBinarySnapshot(ungzipDir, snapshot);
-		}
-		if (!options.mirror || options.mirror.binaryOrder[0] === "mirror") {
-			await applyBinaryMirror(pkg, ungzipDir, binaryMirror, pkgMeta, options);
-		}
-	}
-
-	if (pkg.name === "node-pre-gyp") {
-		// ignore https protocol check on: lib/util/versioning.js
-		const versioningFile = path.join(ungzipDir, "lib/util/versioning.js");
-		if (await utils.exists(versioningFile)) {
-			let content = await fs.readFile(versioningFile, "utf-8");
-			content = content.replace(
-				"if (protocol === 'http:') {",
-				"if (false && protocol === 'http:') { // hack by np"
+		let preserveBackup = false;
+		try {
+			await mergePackageMeta(pkg, unpacked, options);
+			const snapshot = await preparePackage(pkg, unpacked, archive, registry, options);
+			await utils.mkdirp(path.dirname(ungzipDir));
+			await installState.reset(ungzipDir);
+			const backup = path.join(stage, "previous");
+			const hadPrevious = await fs.rename(ungzipDir, backup).then(
+				() => true,
+				err => {
+					if (err.code !== "ENOENT") throw err;
+					return false;
+				}
 			);
-			await fs.writeFile(versioningFile, content);
+			try {
+				await fs.rename(unpacked, ungzipDir);
+			} catch (err) {
+				if (hadPrevious) {
+					preserveBackup = true;
+					await fs.rename(backup, ungzipDir);
+					preserveBackup = false;
+				}
+				throw err;
+			}
+			if (snapshot) await saveBinarySnapshot(ungzipDir, archive, snapshot, options);
+			else options.mirror?.binaryPackages.delete(ungzipDir);
+			await utils.setInstallDone(ungzipDir, utils.FIRST_INSTALL_STAGE, { archive });
+		} finally {
+			if (!preserveBackup) await utils.rimraf(stage);
+		}
+		options.registryPackages++;
+		return { exists: false, dir: ungzipDir };
+	}
+}
+
+async function preparePackage(pkg, dir, archive, registry, options) {
+	const pkgMeta = {
+		_from: `${pkg.name}@${pkg.version}`,
+		_resolved: utils.stripUrlAuth(pkg.dist.tarball),
+		_npRegistry: registry,
+		_npArchive: archive,
+	};
+	const binaryMirror = options.binaryMirrors[pkg.name];
+	const snapshot =
+		binaryMirror && options.mirror ? await snapshotBinaryFiles(pkg, dir, binaryMirror) : null;
+	if (binaryMirror && (!options.mirror || options.mirror.binaryOrder[0] === "mirror")) {
+		await applyBinaryMirror(pkg, dir, binaryMirror, pkgMeta, options);
+	}
+	if (pkg.name === "node-pre-gyp") {
+		const file = "lib/util/versioning.js";
+		const content = await readPackageFile(dir, file);
+		if (content) {
+			await writePackageFile(
+				dir,
+				file,
+				content
+					.toString()
+					.replace(
+						"if (protocol === 'http:') {",
+						"if (false && protocol === 'http:') { // hack by np"
+					)
+			);
 		}
 	}
-
-	await utils.addMetaToJSONFile(path.join(ungzipDir, "package.json"), pkgMeta);
-
-	options.registryPackages++;
-
-	return { exists: false, dir: ungzipDir };
+	await writePackageMetadata(dir, pkgMeta);
+	return snapshot;
 }
 
 async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
@@ -587,6 +636,7 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 
 		if (result.status !== 200) {
 			try {
+				result.res.on("error", () => {});
 				destroy(result.res);
 			} catch (err) {
 				options.console.warn(
@@ -599,10 +649,6 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 			);
 		}
 
-		// record size
-		result.res.on("data", chunk => {
-			options.totalTarballSize += chunk.length;
-		});
 		result.res.tarballUrl = tarballUrl;
 		return result.res;
 	}
@@ -707,78 +753,39 @@ function getExpectedDigest(dist) {
 	return { algorithm: "sha1", encoding: "hex", digest: dist.shasum };
 }
 
-function checkShasumAndUngzip(ungzipDir, readstream, pkg, useTarFormat) {
-	return new Promise((resolve, reject) => {
-		const expected = getExpectedDigest(pkg.dist);
-		const hash = crypto.createHash(expected.algorithm);
-		let tarballSize = 0;
-		const opts = {
-			cwd: ungzipDir,
-			strip: 1,
-			onentry(entry) {
-				if (entry.type.toLowerCase() === "file") {
-					entry.mode = (entry.mode || 0) | 0o644;
-				}
-				if (entry.type.toLowerCase() === "directory") {
-					entry.mode = (entry.mode || 0) | 0o755;
-				}
-			},
-		};
-		const extracter = tar.extract(opts);
-
-		let isEnd = false;
-		function handleCallback(err) {
-			if (isEnd) return;
-			isEnd = true;
-			if (err) {
-				// make sure readstream will be destroy
-				destroy(readstream);
-				err.message += ` (${pkg.name}@${pkg.version})`;
-				if (readstream.tarballFile && utils.existsSync(readstream.tarballFile)) {
-					err.message += ` (${readstream.tarballFile})`;
-					debug(
-						"[%s@%s] remove tarball file: %s, because %s",
-						pkg.name,
-						pkg.version,
-						readstream.tarballFile,
-						err
-					);
-					// remove tarball cache file
-					rmSync(readstream.tarballFile, { force: true });
-				}
-				return reject(err);
-			}
-			resolve();
-		}
-
-		readstream.on("data", buf => {
-			tarballSize += buf.length;
-			hash.update(buf);
-		});
-		readstream.on("end", () => {
-			// this will be fire before extracter `env` event fire.
-			const hashResult = hash.digest(expected.encoding);
-			if (hashResult !== expected.digest) {
-				const err = new Error(
-					`real ${expected.algorithm}:${hashResult} not equal to remote:${expected.digest}, download url ${utils.redactUrl(readstream.tarballUrl || "")}, download size ${tarballSize}`
-				);
-				err.name = "ShasumNotMatchError";
-				handleCallback(err);
-			}
-		});
-
-		extracter.on("end", handleCallback);
-		readstream.on("error", handleCallback);
-		extracter.on("error", handleCallback);
-
-		if (useTarFormat) {
-			readstream.pipe(extracter);
-		} else {
-			const gunzip = zlib.createGunzip();
-			gunzip.on("error", handleCallback);
-			readstream.pipe(gunzip).pipe(extracter);
-		}
+async function checkShasumAndUngzip(dir, stream, pkg) {
+	const expected = getExpectedDigest(pkg.dist);
+	const hash = crypto.createHash(expected.algorithm);
+	let size = 0;
+	const input = new Transform({
+		transform(chunk, encoding, callback) {
+			hash.update(chunk);
+			size += chunk.length;
+			callback(null, chunk);
+		},
 	});
+	stream.on("error", error => input.destroy(error));
+	stream.on("close", () => {
+		if (!stream.readableEnded && !input.destroyed)
+			input.destroy(new Error("Incomplete tarball stream"));
+	});
+	try {
+		const extracting = utils.unpack(input, dir);
+		stream.pipe(input);
+		await extracting;
+		const digest = hash.digest(expected.encoding);
+		if (!expected.digest || digest !== expected.digest) {
+			const url = utils.redactUrl(stream.tarballUrl || pkg.dist.tarball);
+			const err = new Error(
+				`real ${expected.algorithm}:${digest} not equal to remote:${expected.digest}, download url ${url}, download size ${size} (${pkg.name}@${pkg.version})`
+			);
+			err.name = "ShasumNotMatchError";
+			throw err;
+		}
+		return size;
+	} finally {
+		if (!stream.readableEnded) stream.destroy();
+	}
 }
 
 // 把包内的二进制下载地址改写为镜像: node-pre-gyp 类写入 pkgMeta.binary, 其余直接改写包内文件
@@ -803,17 +810,16 @@ async function applyBinaryMirror(pkg, ungzipDir, binaryMirror, pkgMeta, options)
 			pkgMeta.binary = newBinary;
 			// ignore https protocol check on: node_modules/node-pre-gyp/lib/util/versioning.js
 			if (/node-pre-gyp install/.test(pkg.scripts.install)) {
-				const versioningFile = path.join(
-					ungzipDir,
-					"node_modules/node-pre-gyp/lib/util/versioning.js"
-				);
-				if (await utils.exists(versioningFile)) {
-					let content = await fs.readFile(versioningFile, "utf-8");
-					content = content.replace(
-						"if (protocol === 'http:') {",
-						"if (false && protocol === 'http:') { // hack by np"
-					);
-					await fs.writeFile(versioningFile, content);
+				const versioningFile = "node_modules/node-pre-gyp/lib/util/versioning.js";
+				const original = await readPackageFile(ungzipDir, versioningFile);
+				if (original) {
+					const content = original
+						.toString()
+						.replace(
+							"if (protocol === 'http:') {",
+							"if (false && protocol === 'http:') { // hack by np"
+						);
+					await writePackageFile(ungzipDir, versioningFile, content);
 				}
 			}
 			options.console.info(
@@ -835,8 +841,7 @@ async function applyBinaryMirror(pkg, ungzipDir, binaryMirror, pkgMeta, options)
 			"lib/install.js",
 		];
 		for (const replaceHostFile of replaceHostFiles) {
-			const replaceHostFilePath = path.join(ungzipDir, replaceHostFile);
-			await replaceHostInFile(pkg, replaceHostFilePath, binaryMirror, options);
+			await replaceHostInFile(pkg, ungzipDir, replaceHostFile, binaryMirror, options);
 		}
 	}
 
@@ -857,9 +862,9 @@ async function applyBinaryMirror(pkg, ungzipDir, binaryMirror, pkgMeta, options)
 				binaryMirror,
 				targetPlatform
 			);
-			const downloadFile = path.join(ungzipDir, "lib/tasks/download.js");
-			if (await utils.exists(downloadFile)) {
-				let content = await fs.readFile(downloadFile, "utf-8");
+			const downloadFile = "lib/tasks/download.js";
+			const original = await readPackageFile(ungzipDir, downloadFile);
+			if (original) {
 				// return version ? prepend('desktop/' + version) : prepend('desktop');
 				const afterContent =
 					'return "' +
@@ -867,7 +872,8 @@ async function applyBinaryMirror(pkg, ungzipDir, binaryMirror, pkgMeta, options)
 					'/" + version + "/' +
 					targetPlatform +
 					'/cypress.zip"; // hack by np\n';
-				content = content
+				const content = original
+					.toString()
 					.replace(
 						"return version ? prepend(`desktop/${version}`) : prepend('desktop')",
 						afterContent
@@ -876,18 +882,19 @@ async function applyBinaryMirror(pkg, ungzipDir, binaryMirror, pkgMeta, options)
 						"return version ? prepend('desktop/' + version) : prepend('desktop');",
 						afterContent
 					);
-				await fs.writeFile(downloadFile, content);
+				await writePackageFile(ungzipDir, downloadFile, content);
 			}
 		}
 	} else if (pkg.name === "vscode") {
 		// https://github.com/Microsoft/vscode-extension-vscode/blob/master/bin/install#L64
-		const indexFilepath = path.join(ungzipDir, "bin/install");
-		await replaceHostInFile(pkg, indexFilepath, binaryMirror, options);
+		await replaceHostInFile(pkg, ungzipDir, "bin/install", binaryMirror, options);
 	}
 }
 
 function binaryMirrorFiles(pkg, binaryMirror) {
 	const files = [...(binaryMirror.replaceHostFiles || ["lib/index.js", "lib/install.js"])];
+	if (/node-pre-gyp install/.test(pkg.scripts?.install || ""))
+		files.push("node_modules/node-pre-gyp/lib/util/versioning.js");
 	if (pkg.name === "cypress") files.push("lib/tasks/download.js");
 	if (pkg.name === "vscode") files.push("bin/install");
 	return files;
@@ -898,6 +905,7 @@ function binaryMirrorFiles(pkg, binaryMirror) {
 async function mergePackageMeta(pkg, ungzipDir, options) {
 	const trusted = { name: pkg.name, version: pkg.version, dist: pkg.dist };
 	const fullMeta = await utils.readPackageJSON(ungzipDir);
+	delete fullMeta._resolved;
 	if (fullMeta.name !== pkg.name || fullMeta.version !== pkg.version) {
 		options.pendingMessages.push([
 			"warn",
@@ -916,66 +924,99 @@ async function mergePackageMeta(pkg, ungzipDir, options) {
 	}
 }
 
-async function snapshotBinaryFiles(pkg, ungzipDir, binaryMirror) {
+async function snapshotBinaryFiles(pkg, dir, binaryMirror) {
 	const files = {};
 	for (const file of binaryMirrorFiles(pkg, binaryMirror)) {
-		const filepath = path.join(ungzipDir, file);
-		if (await utils.exists(filepath)) files[filepath] = await fs.readFile(filepath);
+		const content = await readPackageFile(dir, file);
+		if (content) files[file] = content.toString("base64");
 	}
-	return {
-		pkg,
-		binaryMirror,
-		binary: pkg.binary && JSON.parse(JSON.stringify(pkg.binary)),
-		files,
-	};
+	const { name, version, scripts, binary } = pkg;
+	return { pkg: { name, version, scripts, binary }, binary, files };
 }
 
-// 快照随包目录保存, 中断后继续安装或 rebuild 时进程内已没有解压时的快照; 文件路径存相对路径, 全局安装移动目录后仍可用
 const BINARY_SNAPSHOT_FILE = ".np-binary-snapshot.json";
 
-async function saveBinarySnapshot(ungzipDir, snapshot) {
-	const files = {};
-	for (const filepath in snapshot.files) {
-		files[path.relative(ungzipDir, filepath)] = snapshot.files[filepath].toString("base64");
+async function saveBinarySnapshot(dir, archive, snapshot, options) {
+	options.mirror.binaryPackages.set(dir, snapshot);
+	const entry = installState.entryDirectory(dir);
+	if (entry) {
+		await fs.writeFile(
+			path.join(entry, BINARY_SNAPSHOT_FILE),
+			JSON.stringify({ archive, ...snapshot })
+		);
 	}
-	const { name, version, scripts, binary } = snapshot.pkg;
-	const data = {
-		pkg: { name, version, scripts, binary },
-		binaryMirror: snapshot.binaryMirror,
-		binary: snapshot.binary,
-		files,
-	};
-	await fs.writeFile(path.join(ungzipDir, BINARY_SNAPSHOT_FILE), JSON.stringify(data));
 }
 
-async function loadBinarySnapshot(ungzipDir) {
-	const data = await utils.readJSON(path.join(ungzipDir, BINARY_SNAPSHOT_FILE));
-	if (!data.files) return null;
-	const files = {};
-	for (const file in data.files) {
-		files[path.join(ungzipDir, file)] = Buffer.from(data.files[file], "base64");
-	}
-	return { ...data, files };
+async function loadBinarySnapshot(dir) {
+	const entry = installState.entryDirectory(dir);
+	if (!entry) return null;
+	const installed = await installState.get(dir);
+	if (!installed?.archive) return null;
+	const file = path.join(entry, BINARY_SNAPSHOT_FILE);
+	if (!(await fs.lstat(file).catch(() => null))?.isFile()) return null;
+	const data = await utils.readJSON(file);
+	return data.archive === installed.archive && data.pkg && data.files ? data : null;
 }
 
-// 安装脚本换源重试前调用: official 还原改写前的文件与 binary 字段, mirror 在还原后重新改写
-module.exports.useBinarySource = async (ungzipDir, source, options) => {
+module.exports.useBinarySource = async (dir, source, options) => {
 	if (!options.mirror) return;
-	let snapshot = options.mirror.binaryPackages.get(ungzipDir);
-	if (!snapshot) {
-		snapshot = await loadBinarySnapshot(ungzipDir);
-		if (!snapshot) return;
-		options.mirror.binaryPackages.set(ungzipDir, snapshot);
-	}
-	for (const filepath in snapshot.files) {
-		await fs.writeFile(filepath, snapshot.files[filepath]);
+	const snapshots = options.mirror.binaryPackages;
+	const snapshot = snapshots.get(dir) || (await loadBinarySnapshot(dir));
+	if (!snapshot) return;
+	const binaryMirror = options.binaryMirrors?.[snapshot.pkg.name];
+	if (!binaryMirror) return;
+	snapshots.set(dir, snapshot);
+	for (const file of binaryMirrorFiles(snapshot.pkg, binaryMirror)) {
+		if (!Object.prototype.hasOwnProperty.call(snapshot.files, file)) continue;
+		await writePackageFile(dir, file, Buffer.from(snapshot.files[file], "base64"));
 	}
 	const pkgMeta = { binary: snapshot.binary };
 	if (source === "mirror") {
-		await applyBinaryMirror(snapshot.pkg, ungzipDir, snapshot.binaryMirror, pkgMeta, options);
+		await applyBinaryMirror(snapshot.pkg, dir, binaryMirror, pkgMeta, options);
 	}
-	await utils.addMetaToJSONFile(path.join(ungzipDir, "package.json"), pkgMeta);
+	await writePackageMetadata(dir, pkgMeta);
 };
+
+async function packageFile(dir, file) {
+	const root = await fs.realpath(dir);
+	const absolute = path.resolve(root, file);
+	if (!absolute.startsWith(root + path.sep)) return null;
+	const stat = await fs.lstat(absolute).catch(err => {
+		if (err.code !== "ENOENT" && err.code !== "ENOTDIR") throw err;
+	});
+	if (!stat?.isFile()) return null;
+	const physical = await fs.realpath(absolute);
+	if (!physical.startsWith(root + path.sep)) return null;
+	return { physical, mode: stat.mode };
+}
+
+async function readPackageFile(dir, file) {
+	const target = await packageFile(dir, file);
+	return target && fs.readFile(target.physical);
+}
+
+async function writePackageFile(dir, file, content) {
+	const target = await packageFile(dir, file);
+	if (!target) return;
+	const temporary = path.join(path.dirname(target.physical), `.np-${randomUUID()}.tmp`);
+	try {
+		await fs.writeFile(temporary, content, { flag: "wx", mode: target.mode & 0o777 });
+		await fs.rename(temporary, target.physical);
+	} finally {
+		await fs.rm(temporary, { force: true });
+	}
+}
+
+async function writePackageMetadata(dir, metadata) {
+	const data = await readPackageFile(dir, "package.json");
+	if (!data) throw new Error("Package metadata file is missing");
+	const pkg = JSON.parse(data.toString());
+	await writePackageFile(
+		dir,
+		"package.json",
+		JSON.stringify({ ...pkg, ...metadata }, null, 2) + "\n"
+	);
+}
 
 function closeStream(stream) {
 	return new Promise(resolve => {
@@ -993,13 +1034,10 @@ function offlineError(message) {
 	return err;
 }
 
-async function replaceHostInFile(pkg, filepath, binaryMirror, globalOptions) {
-	const exists = await utils.exists(filepath);
-	if (!exists) {
-		return;
-	}
-
-	let content = await fs.readFile(filepath, "utf8");
+async function replaceHostInFile(pkg, dir, file, binaryMirror, globalOptions) {
+	const original = await readPackageFile(dir, file);
+	if (!original) return;
+	let content = original.toString();
 	let replaceHostMap;
 	// support RegExp string
 	if (binaryMirror.replaceHostRegExpMap) {
@@ -1026,12 +1064,11 @@ async function replaceHostInFile(pkg, filepath, binaryMirror, globalOptions) {
 			content = content.replace(replaceHost, replaceHostMap[replaceHost]);
 		}
 	}
-	debug("%s: \n%s", filepath, content);
-	await fs.writeFile(filepath, content);
+	await writePackageFile(dir, file, content);
 	globalOptions.console.info(
 		"%s download from mirrors: %j, changed file: %s",
 		chalk.gray(`${pkg.name}@${pkg.version}`),
 		replaceHostMap,
-		filepath
+		file
 	);
 }

@@ -70,7 +70,7 @@ describe("test/cli/uninstall-global.test.js", () => {
 		}
 		// 模拟旧版本在非 Windows 上遗留的 shim
 		for (const name of ["mocha.cmd", "mocha.ps1", "_mocha.cmd", "_mocha.ps1"]) {
-			await fs.writeFile(path.join(binDir, name), "");
+			await fs.copyFile(path.join(binDir, "mocha"), path.join(binDir, name));
 		}
 
 		await coffee

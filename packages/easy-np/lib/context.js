@@ -8,6 +8,7 @@ class Context {
 		this.workspaceRootDepNames = null;
 		// 推迟到全部安装完成后执行 peer 校验的各次安装 options
 		this.pendingPeerChecks = [];
+		this.pendingBuilds = [];
 	}
 }
 

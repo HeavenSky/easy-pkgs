@@ -26,6 +26,7 @@ module.exports = async options => {
 	}
 
 	// 一个包失败不影响其余包, 结束时汇总; 失败的包阶段停在失败的脚本
+	if (options.ignoreScripts) return targets;
 	for (const { pkg, dir, name, version } of await sortByDependencies(targets)) {
 		const owner = allowScripts.ownerOfInstalled(pkg);
 		const displayName = owner

@@ -55,18 +55,14 @@ describe("test/workspaces/edge-cases.test.js", () => {
 		);
 	});
 
-	// workspace 按 lockfile 还原版本的用例在 install-with-lockfile.test.js; 这里确认不再拒绝 workspace
-	it("should accept --from-package-lock in workspaces", async () => {
+	it("should reject missing entries from --from-package-lock in workspaces", async () => {
 		await workspace({ "packages/a": { name: "pkg-a", dependencies: { ms: "^2.0.0" } } });
 		await writeJSON(path.join(tmp, "package-lock.json"), { lockfileVersion: 3, packages: {} });
 		await run(helper.npminstall, [`--from-package-lock=${path.join(tmp, "package-lock.json")}`])
-			.expect("code", 0)
+			.expect("code", 1)
+			.expect("stderr", /ms@\^2\.0\.0 is not in the imported package lockfile/)
 			.end();
-		assert(
-			require(path.join(tmp, "packages/a/node_modules/ms/package.json")).version.startsWith(
-				"2."
-			)
-		);
+		assert(!(await exists(path.join(tmp, "packages/a/node_modules/ms"))));
 	});
 
 	it("should keep other workspaces working after np-x update in one workspace", async () => {

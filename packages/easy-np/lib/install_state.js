@@ -2,6 +2,7 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
+const { lock } = require("proper-lockfile");
 
 const STATE_FILE = ".np-state.json";
 // 包版本目录集中放在 node_modules/.np 下
@@ -27,6 +28,11 @@ function locate(realRoot) {
 		dir = parent;
 	}
 }
+
+exports.entryDirectory = dir => {
+	const location = locate(path.resolve(dir));
+	return location && path.join(path.dirname(location.file), location.key.split("/")[0]);
+};
 
 async function readEntries(file) {
 	try {
@@ -89,6 +95,18 @@ class StateFile {
 		await this.flush();
 	}
 
+	async clearStages(keys) {
+		await this.sync();
+		for (const key of keys) {
+			if (!this.entries[key]?.stage) continue;
+			const entry = { ...this.entries[key] };
+			delete entry.stage;
+			this.entries[key] = entry;
+			this.touched.add(key);
+		}
+		if (this.touched.size) await this.flush();
+	}
+
 	// 合并并发的写入: 已排队但未开始的写入会带上之后的修改, 调用方都等到包含自己修改的那次写盘完成
 	flush() {
 		if (!this.queued) {
@@ -103,8 +121,21 @@ class StateFile {
 	}
 
 	async write() {
-		const keys = [...this.touched];
 		await fs.mkdir(path.dirname(this.file), { recursive: true });
+		const unlock = await lock(this.file, {
+			realpath: false,
+			stale: 30000,
+			retries: { retries: 75, factor: 1.1, minTimeout: 20, maxTimeout: 500, randomize: true },
+		});
+		try {
+			await this.writeLocked();
+		} finally {
+			await unlock();
+		}
+	}
+
+	async writeLocked() {
+		const keys = [...this.touched];
 		// 先写临时文件再改名, 中断或并发读取时不会看到写了一半的 JSON
 		const tmpFile = `${this.file}.${randomUUID()}.tmp`;
 		let entries;
@@ -210,4 +241,21 @@ exports.removeEntries = async (stateDir, shouldDrop) => {
 	await stateFileOf(path.join(realDir, STATE_FILE)).removeWhere(key =>
 		shouldDrop(key.split("/")[0])
 	);
+};
+
+exports.clearStages = async pkgRoots => {
+	const grouped = new Map();
+	const unmanaged = [];
+	for (const dir of pkgRoots) {
+		const opened = await open(dir);
+		if (!opened) {
+			unmanaged.push(dir);
+			continue;
+		}
+		const { stateFile, key } = opened;
+		if (!grouped.has(stateFile)) grouped.set(stateFile, []);
+		grouped.get(stateFile).push(key);
+	}
+	for (const [stateFile, keys] of grouped) await stateFile.clearStages(keys);
+	return unmanaged;
 };

@@ -2857,7 +2857,23 @@ class GitGraphView {
 	public showRebaseTodoEditor(msg: GG.ResponseGetRebaseTodoList) {
 		const ctx = this.pendingRebaseTodo;
 		if (ctx === null || msg.repo !== this.currentRepo || msg.repo !== ctx.repo || msg.obj !== ctx.obj) return;
-		const { items, preview } = msg;
+		const { items, preview, nativeRebaseTarget } = msg;
+		if (msg.error === null && nativeRebaseTarget !== undefined) {
+			this.pendingRebaseTodo = null;
+			dialog.showConfirmation(
+				'This range contains merge commits. Open Git’s interactive rebase in a new terminal to preserve the merge topology?',
+				'Open Git Rebase in Terminal',
+				() => {
+					if (this.currentRepo !== ctx.repo) return;
+					runAction({
+						command: 'rebase', repo: ctx.repo, obj: ctx.obj, actionOn: ctx.actionOn, interactive: true,
+						ignoreDate: false, signoff: ctx.signoff, updateRefs: ctx.updateRefs, autosquash: ctx.autosquash, nativeRebaseTarget: nativeRebaseTarget
+					}, 'Launching Interactive Rebase');
+				},
+				null
+			);
+			return;
+		}
 		if (msg.error !== null || items === null || preview === undefined) {
 			this.pendingRebaseTodo = null;
 			dialog.showError('Unable to get Rebase Todo List', msg.error, null, null);

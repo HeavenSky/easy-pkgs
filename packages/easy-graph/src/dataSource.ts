@@ -8,7 +8,7 @@ import { AskpassEnvironment, AskpassManager } from './askpass/askpassManager';
 import { getConfig, getGitProcessEnvironment } from './config';
 import { Logger } from './logger';
 import { redactRemoteUrls } from './utils/remoteUrl';
-import { ActionedUser, ApplyPatchMode, CommitOrdering, DateType, DeepWriteable, ErrorInfo, ErrorInfoExtensionPrefix, GitBuiltinState, GitCommit, GitCommitDetails, GitCommitStash, GitConfigLocation, GitFileChange, GitFileStatus, GitOperation, GitOperationAction, GitPushBranchMode, GitRepoConfig, GitRepoConfigBranches, GitResetMode, GitSignature, GitSignatureStatus, GitStash, GitTagDetails, LogFilter, MergeActionOn, RebaseActionOn, RepoScope, RebaseTodoEntry, RebaseTodoItem, RebaseTodoPreview, SquashMessageFormat, TagType, UncommittedGroup, Writeable } from './types';
+import { ActionedUser, ApplyPatchMode, CommitOrdering, DateType, DeepWriteable, ErrorInfo, ErrorInfoExtensionPrefix, GitBuiltinState, GitCommit, GitCommitDetails, GitCommitStash, GitConfigLocation, GitFileChange, GitFileStatus, GitOperation, GitOperationAction, GitPushBranchMode, GitRepoConfig, GitRepoConfigBranches, GitResetMode, GitSignature, GitSignatureStatus, GitStash, GitTagDetails, LogFilter, MergeActionOn, RebaseActionOn, RepoScope, RebaseTodoEntry, RebaseTodoItem, RebaseTodoPreview, RebaseTodoTarget, SquashMessageFormat, TagType, UncommittedGroup, Writeable } from './types';
 import { DEFAULT_ABBREV_LENGTH, GitExecutable, GitVersionRequirement, UNABLE_TO_FIND_GIT_MSG, UNCOMMITTED, abbrevCommit, constructIncompatibleGitVersionMessage, doesVersionMeetRequirement, evalPromises, getCommitWebUrl, getPathFromStr, getPathFromUri, openGitTerminal, pathWithTrailingSlash, realpath, resolveSpawnOutput, showErrorMessage } from './utils';
 import { Disposable } from './utils/disposable';
 import { Event } from './utils/event';
@@ -1847,21 +1847,33 @@ export class DataSource extends Disposable {
 	 * @param interactive Should the rebase be performed interactively.
 	 * @returns The ErrorInfo from the executed command.
 	 */
-	public async rebase(repo: string, obj: string, actionOn: RebaseActionOn, ignoreDate: boolean, interactive: boolean, signoff: boolean = false, updateRefs: boolean = false, ignoreWhitespace: boolean = false, autosquash: boolean = false): Promise<ErrorInfo> {
+	public async rebase(repo: string, obj: string, actionOn: RebaseActionOn, ignoreDate: boolean, interactive: boolean, signoff: boolean = false, updateRefs: boolean = false, ignoreWhitespace: boolean = false, autosquash: boolean = false, nativeRebaseTarget?: RebaseTodoTarget): Promise<ErrorInfo> {
 		const targetRef = rebaseTargetRef(obj, actionOn);
-		if (getConfig().backupBeforeDangerousActions) await this.backupBeforeDangerousAction(repo, 'HEAD', 'rebase');
+		if (nativeRebaseTarget !== undefined && (!interactive || !FULL_COMMIT_HASH_REGEXP.test(nativeRebaseTarget.head) || !FULL_COMMIT_HASH_REGEXP.test(nativeRebaseTarget.onto))) {
+			return 'The merge-topology preview is invalid. Open it again before rebasing.';
+		}
+		const backup = getConfig().backupBeforeDangerousActions;
+		if (backup && nativeRebaseTarget === undefined) await this.backupBeforeDangerousAction(repo, 'HEAD', 'rebase');
 		if (interactive) {
 			// The command is typed into a terminal, so only a commit hash is included in it. Branch names can contain
 			// characters that the terminal's shell would interpret (e.g. "$(...)", ";"), allowing command injection.
 			const target = actionOn === RebaseActionOn.Branch
 				? await this.resolveCommit(repo, targetRef)
-				: /^[0-9a-f]{40,64}$/.test(obj) ? obj : null;
+				: FULL_COMMIT_HASH_REGEXP.test(obj) ? obj : null;
 			if (target === null) {
 				return 'Unable to resolve "' + obj + '" to a commit.';
 			}
+			if (nativeRebaseTarget !== undefined) {
+				const inProgressError = await this.getOperationInProgressError(repo).catch(String);
+				if (inProgressError !== null) return inProgressError;
+				if (target !== nativeRebaseTarget.onto || await this.resolveCommit(repo, 'HEAD') !== nativeRebaseTarget.head) {
+					return 'HEAD or the rebase target changed. Open the preview again before rebasing.';
+				}
+				if (backup) await this.backupBeforeDangerousAction(repo, nativeRebaseTarget.head, 'rebase');
+			}
 			return this.openGitTerminal(
 				repo,
-				'rebase --interactive ' + (signoff ? '--signoff ' : '') + (updateRefs ? '--update-refs ' : '') + (autosquash ? '--autosquash ' : '') + getSignArgs(repo).map((arg) => arg + ' ').join('') + target,
+				'rebase --interactive ' + (nativeRebaseTarget !== undefined ? '--rebase-merges ' : '') + (signoff ? '--signoff ' : '') + (updateRefs ? '--update-refs ' : '') + (autosquash ? '--autosquash ' : '') + getSignArgs(repo).map((arg) => arg + ' ').join('') + target,
 				'Rebase on "' + (actionOn === RebaseActionOn.Branch ? obj : abbrevCommit(obj)) + '"'
 			);
 		} else {
@@ -1935,7 +1947,7 @@ export class DataSource extends Disposable {
 	 * @param actionOn Is the rebase on a branch or commit.
 	 * @returns The list of commits and any error info.
 	 */
-	public async getRebaseTodoList(repo: string, obj: string, actionOn: RebaseActionOn): Promise<{ items: RebaseTodoItem[] | null, preview?: RebaseTodoPreview, error: ErrorInfo }> {
+	public async getRebaseTodoList(repo: string, obj: string, actionOn: RebaseActionOn): Promise<{ items: RebaseTodoItem[] | null, preview?: RebaseTodoPreview, nativeRebaseTarget?: RebaseTodoTarget, error: ErrorInfo }> {
 		try {
 			const inProgressError = await this.getOperationInProgressError(repo);
 			if (inProgressError !== null) return { items: null, error: inProgressError };
@@ -1945,6 +1957,9 @@ export class DataSource extends Disposable {
 			}
 			const [head, onto] = await Promise.all([this.resolveCommit(repo, 'HEAD'), this.resolveCommit(repo, rebaseTargetRef(obj, actionOn))]);
 			if (head === null || onto === null) return { items: null, error: 'Unable to resolve HEAD or the rebase target.' };
+			if (await this.hasRebaseMergeCommits(repo, { head, onto })) {
+				return { items: null, nativeRebaseTarget: { head, onto }, error: null };
+			}
 			const items = await this.spawnGit(
 				['-c', 'log.showSignature=false', 'log', '--format=%H%x00%s', '--reverse', '--no-merges', '--cherry-pick', '--right-only', onto + '...' + head, '--'],
 				repo,
@@ -1957,6 +1972,10 @@ export class DataSource extends Disposable {
 		} catch (error) {
 			return { items: null, error: String(error) };
 		}
+	}
+
+	private hasRebaseMergeCommits(repo: string, { head, onto }: RebaseTodoTarget): Promise<boolean> {
+		return this.spawnGit(['rev-list', '--max-count=1', '--min-parents=2', onto + '..' + head, '--'], repo, (stdout) => stdout.trim() !== '');
 	}
 
 	/**
@@ -1983,12 +2002,21 @@ export class DataSource extends Disposable {
 		const inProgressError = await this.getOperationInProgressError(repo).catch(String);
 		if (inProgressError !== null) return inProgressError;
 
+		try {
+			if (await this.hasRebaseMergeCommits(repo, preview)) {
+				return 'This range contains merge commits. Open a new rebase preview to continue in Git’s terminal editor.';
+			}
+		} catch (error) {
+			return String(error);
+		}
+
 		const sequenceEditor = checkedRebaseTodoEditor(this.gitExecutable.path, preview, entries);
 		if (sequenceEditor.length > 30000) {
 			return 'The rebase todo is too large for the graph editor. Use Git’s interactive rebase in the terminal.';
 		}
 		if (getConfig().backupBeforeDangerousActions) await this.backupBeforeDangerousAction(repo, head, 'rebase');
-		const args = ['-c', 'rebase.abbreviateCommands=false', '-c', 'core.abbrev=' + head.length, 'rebase', '-i', '--no-autosquash'];
+		// 已校验为线性范围, Git 的 rebase.rebaseMerges 配置会额外生成图谱编辑器无法处理的 label/reset。
+		const args = ['-c', 'rebase.rebaseMerges=false', '-c', 'rebase.abbreviateCommands=false', '-c', 'core.abbrev=' + head.length, 'rebase', '-i', '--no-autosquash'];
 		if (signoff) args.push('--signoff');
 		if (updateRefs) args.push('--update-refs');
 		args.push(...getSignArgs(repo), onto);

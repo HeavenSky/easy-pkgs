@@ -860,7 +860,7 @@ export abstract class BaseGitGraphView extends Disposable {
 					command: 'rebase',
 					actionOn: msg.actionOn,
 					interactive: msg.interactive,
-					error: await this.dataSource.rebase(msg.repo, msg.obj, msg.actionOn, msg.ignoreDate, msg.interactive, msg.signoff, msg.updateRefs === true, msg.ignoreWhitespace === true, msg.autosquash === true)
+					error: await this.dataSource.rebase(msg.repo, msg.obj, msg.actionOn, msg.ignoreDate, msg.interactive, msg.signoff, msg.updateRefs === true, msg.ignoreWhitespace === true, msg.autosquash === true, msg.nativeRebaseTarget)
 				});
 				break;
 			case 'getRebaseTodoList': {

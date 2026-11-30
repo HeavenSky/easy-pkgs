@@ -1,12 +1,16 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as date from './mocks/date';
-import { mockSpyOnSpawn } from './mocks/spawn';
+import { clearInheritedGitEditors, mockChildProcess, mockSpyOnSpawn } from './mocks/spawn';
 import * as vscode from './mocks/vscode';
 vi.mock('vscode', () => import('./mocks/vscode'));
 vi.mock('../src/dataSource');
 vi.mock('../src/extensionState');
 vi.mock('../src/logger');
-vi.mock('child_process', { spy: true });
+const { spyOnSpawn, spyOnExec } = vi.hoisted(() => ({
+	spyOnSpawn: vi.fn<(...args: any[]) => any>(),
+	spyOnExec: vi.fn<(...args: any[]) => any>()
+}));
+vi.mock('child_process', async (importOriginal) => mockChildProcess(await importOriginal<typeof import('child_process')>(), spyOnSpawn, spyOnExec));
 
 import * as fs from 'fs';
 const mockedFileSystemModule: any = vi.hoisted(() => {
@@ -42,14 +46,12 @@ let onDidChangeConfiguration: EventEmitter<ConfigurationChangeEvent>;
 let onDidChangeGitExecutable: EventEmitter<GitExecutable>;
 let logger: Logger;
 let dataSource: DataSource;
-let spyOnSpawn: MockInstance;
 
 beforeAll(() => {
 	onDidChangeConfiguration = new EventEmitter<ConfigurationChangeEvent>();
 	onDidChangeGitExecutable = new EventEmitter<GitExecutable>();
 	logger = new Logger();
 	dataSource = new DataSource(null, onDidChangeConfiguration.subscribe, onDidChangeGitExecutable.subscribe, logger);
-	spyOnSpawn = vi.spyOn(cp, 'spawn');
 });
 
 afterAll(() => {
@@ -58,6 +60,14 @@ afterAll(() => {
 	onDidChangeConfiguration.dispose();
 	onDidChangeGitExecutable.dispose();
 });
+
+beforeEach(() => {
+	spyOnSpawn.mockReset();
+	clearInheritedGitEditors();
+	spyOnExec.mockReset();
+});
+
+afterEach(() => vi.unstubAllEnvs());
 
 const mockSpawnGitVersionSuccessOnce = () => {
 	mockSpyOnSpawn(spyOnSpawn, (onCallbacks, stderrOnCallbacks, stdoutOnCallbacks) => {
@@ -2522,12 +2532,10 @@ describe('findGit', () => {
 	});
 
 	describe('process.platform === \'darwin\'', () => {
-		let spyOnExec: MockInstance;
 		beforeEach(() => {
 			vi.spyOn(extensionState, 'getLastKnownGitPath').mockReturnValueOnce(null);
 			vscode.mockExtensionSettingReturnValue('path', null);
 			Object.defineProperty(process, 'platform', { value: 'darwin' });
-			spyOnExec = vi.spyOn(cp, 'exec');
 		});
 
 		it('Should find and return the Git executable using "which git"', async () => {

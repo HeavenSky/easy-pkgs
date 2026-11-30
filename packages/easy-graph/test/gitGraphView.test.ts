@@ -3564,7 +3564,7 @@ describe('GitGraphView', () => {
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnRebase).toHaveBeenCalledWith('/path/to/repo', 'feature', RebaseActionOn.Branch, true, false, false, false, false, false);
+					expect(spyOnRebase).toHaveBeenCalledWith('/path/to/repo', 'feature', RebaseActionOn.Branch, true, false, false, false, false, false, undefined);
 					expect(messages).toStrictEqual([
 						{
 							command: 'rebase',

@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { useFakeTimers, useRealTimers } from './helpers/timers';
 import * as date from './mocks/date';
-import { mockSpyOnSpawn } from './mocks/spawn';
+import { clearInheritedGitEditors, mockChildProcess, mockSpyOnSpawn } from './mocks/spawn';
 import * as vscode from './mocks/vscode';
 vi.mock('vscode', () => import('./mocks/vscode'));
 vi.mock('../src/askpass/askpassManager');
 vi.mock('../src/logger');
-vi.mock('child_process', { spy: true });
+const spyOnSpawn = vi.hoisted(() => vi.fn<(...args: any[]) => any>());
+vi.mock('child_process', async (importOriginal) => mockChildProcess(await importOriginal<typeof import('child_process')>(), spyOnSpawn));
 vi.mock('fs', { spy: true });
 vi.mock('iconv-lite', async (importOriginal) => {
 	// iconv-lite 是 CJS 模块, 原生 ESM 命名空间不可 spy; 这里展开成普通对象, 让 vi.spyOn(iconv, 'decode') 可用
@@ -34,14 +35,13 @@ const workspaceConfiguration = vscode.mocks.workspaceConfiguration;
 let onDidChangeConfiguration: EventEmitter<ConfigurationChangeEvent>;
 let onDidChangeGitExecutable: EventEmitter<utils.GitExecutable>;
 let logger: Logger;
-let spyOnSpawn: MockInstance, spyOnLog: MockInstance, spyOnLogError: MockInstance;
+let spyOnLog: MockInstance, spyOnLogError: MockInstance;
 
 beforeAll(() => {
 	onDidChangeConfiguration = new EventEmitter<ConfigurationChangeEvent>();
 	onDidChangeGitExecutable = new EventEmitter<utils.GitExecutable>();
 	logger = new Logger();
 	vi.spyOn(path, 'normalize').mockImplementation((p) => p);
-	spyOnSpawn = vi.spyOn(cp, 'spawn');
 	spyOnLog = vi.spyOn(logger, 'log');
 	spyOnLogError = vi.spyOn(logger, 'logError');
 });
@@ -55,6 +55,8 @@ afterAll(() => {
 describe('DataSource', () => {
 	let dataSource: DataSource;
 	beforeEach(() => {
+		spyOnSpawn.mockReset();
+		clearInheritedGitEditors();
 		dataSource = new DataSource({ path: '/path/to/git', version: '2.25.0' }, onDidChangeConfiguration.subscribe, onDidChangeGitExecutable.subscribe, logger);
 		vi.spyOn(dataSource as any, 'getRemoteFetchSpecs').mockResolvedValue(new Map(
 			['origin', 'upstream', 'other-remote'].map((remote) => [remote, ['+refs/heads/*:refs/remotes/' + remote + '/*']])
@@ -65,6 +67,7 @@ describe('DataSource', () => {
 	});
 	afterEach(() => {
 		dataSource.dispose();
+		vi.unstubAllEnvs();
 		if (vi.isFakeTimers()) useRealTimers();
 	});
 
@@ -103,6 +106,27 @@ describe('DataSource', () => {
 	describe('防御性边界', () => {
 		const repo = '/path/to/repo';
 		const hash = 'a'.repeat(40);
+
+		it('Git 参数断言失败时只显示所需的诊断字段', async () => {
+			const marker = 'synthetic-credential-for-test';
+			vi.stubEnv('EASY_GRAPH_TEST_CREDENTIAL', marker);
+			vi.stubEnv('GIT_EDITOR', marker);
+			try {
+				mockGitSuccessOnce();
+				expect(await dataSource.checkoutCommit(repo, hash)).toBeNull();
+
+				let diagnostic = '';
+				try {
+					expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/git', ['checkout', 'different-ref'], expect.objectContaining({ cwd: repo }));
+				} catch (error) {
+					diagnostic = error instanceof Error ? error.message : '';
+				}
+				expect(diagnostic.includes('different-ref') && diagnostic.includes('checkout')).toBe(true);
+				expect(diagnostic.includes(marker) || diagnostic.includes('EASY_GRAPH_TEST_CREDENTIAL') || diagnostic.includes('GIT_EDITOR')).toBe(false);
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
 
 		it('按 fetch refspec 解析源分支并拒绝歧义', () => {
 			const ref = 'refs/remotes/team/qa/build';
@@ -178,7 +202,7 @@ describe('DataSource', () => {
 		});
 
 		it.skipIf(process.platform === 'win32')('顺序编辑器完整核对 Git 清单并保留关联引用', () => {
-			const head = cp.execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 3000 }).trim();
+			const head = cp.execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 3000, env: { PATH: process.env.PATH } }).trim();
 			const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'easy-graph-checked-todo-'));
 			const todo = path.join(dir, 'todo');
 			const other = 'b'.repeat(40);
@@ -187,13 +211,13 @@ describe('DataSource', () => {
 			]);
 			try {
 				fs.writeFileSync(todo, 'pick ' + hash + ' Subject\nupdate-ref refs/heads/feature\npick ' + other + ' Other\n');
-				const ok = cp.spawnSync('sh', ['-c', editor + ' "$@"', 'sh', todo], { timeout: 3000, encoding: 'utf8' });
+				const ok = cp.spawnSync('sh', ['-c', editor + ' "$@"', 'sh', todo], { timeout: 3000, encoding: 'utf8', env: { PATH: process.env.PATH } });
 				expect(ok.status, ok.stderr).toBe(0);
 				expect(fs.readFileSync(todo, 'utf8')).toBe('pick ' + other + '\nreword ' + hash + '\nupdate-ref refs/heads/feature\n');
 
 				const topology = 'label base\npick ' + hash + ' Subject\npick ' + other + ' Other\n';
 				fs.writeFileSync(todo, topology);
-				const rejected = cp.spawnSync('sh', ['-c', editor + ' "$@"', 'sh', todo], { timeout: 3000, encoding: 'utf8' });
+				const rejected = cp.spawnSync('sh', ['-c', editor + ' "$@"', 'sh', todo], { timeout: 3000, encoding: 'utf8', env: { PATH: process.env.PATH } });
 				expect(rejected.status).toBe(1);
 				expect(fs.readFileSync(todo, 'utf8')).toBe(topology);
 			} finally {
@@ -6801,6 +6825,73 @@ describe('DataSource', () => {
 	});
 
 	describe('rebase', () => {
+		const nativeRange = { head: 'a'.repeat(40), onto: 'b'.repeat(40) };
+		const nativeRepo = '/path/to/repo';
+
+		it('合并范围只提供原生终端入口和已解析的引用', async () => {
+			mockGitSuccessOnce();
+			mockGitSuccessOnce();
+			mockGitSuccessOnce(nativeRange.head + '\n');
+			mockGitSuccessOnce(nativeRange.onto + '\n');
+			mockGitSuccessOnce(nativeRange.head + '\n');
+
+			expect(await dataSource.getRebaseTodoList(nativeRepo, 'develop', RebaseActionOn.Branch)).toEqual({
+				items: null, nativeRebaseTarget: nativeRange, error: null
+			});
+			expect(spyOnSpawn).toHaveBeenLastCalledWith('/path/to/git',
+				['rev-list', '--max-count=1', '--min-parents=2', nativeRange.onto + '..' + nativeRange.head, '--'], expect.anything());
+		});
+
+		it('线性范围沿用图谱编辑器清单', async () => {
+			mockGitSuccessOnce();
+			mockGitSuccessOnce();
+			mockGitSuccessOnce(nativeRange.head + '\n');
+			mockGitSuccessOnce(nativeRange.onto + '\n');
+			mockGitSuccessOnce();
+			mockGitSuccessOnce(nativeRange.head + '\0Linear commit\n');
+
+			expect(await dataSource.getRebaseTodoList(nativeRepo, 'develop', RebaseActionOn.Branch)).toEqual({
+				items: [{ hash: nativeRange.head, subject: 'Linear commit' }],
+				preview: { ...nativeRange, commits: [nativeRange.head] },
+				error: null
+			});
+		});
+
+		it('确认后在终端用 Git 原生编辑器保留合并拓扑', async () => {
+			mockGitSuccessOnce(nativeRange.onto + '\n');
+			mockGitSuccessOnce();
+			mockGitSuccessOnce(nativeRange.head + '\n');
+			const terminal = vi.spyOn(dataSource, 'openGitTerminal').mockResolvedValueOnce(null);
+
+			expect(await dataSource.rebase(nativeRepo, 'develop', RebaseActionOn.Branch, false, true, true, true, false, true, nativeRange)).toBeNull();
+			expect(terminal).toHaveBeenCalledExactlyOnceWith(nativeRepo,
+				'rebase --interactive --rebase-merges --signoff --update-refs --autosquash ' + nativeRange.onto, 'Rebase on "develop"');
+		});
+
+		it('原生终端启动前拒绝已变化的 HEAD', async () => {
+			mockGitSuccessOnce(nativeRange.onto + '\n');
+			mockGitSuccessOnce();
+			mockGitSuccessOnce('c'.repeat(40) + '\n');
+			const terminal = vi.spyOn(dataSource, 'openGitTerminal');
+
+			const error = await dataSource.rebase(nativeRepo, 'develop', RebaseActionOn.Branch, false, true, false, false, false, false, nativeRange);
+			expect(error).toContain('HEAD or the rebase target changed');
+			expect(terminal).not.toHaveBeenCalled();
+		});
+
+		it('宿主拒绝通过图谱清单重放合并范围', async () => {
+			mockGitSuccessOnce(nativeRange.head + '\n');
+			mockGitSuccessOnce(nativeRange.onto + '\n');
+			mockGitSuccessOnce();
+			mockGitSuccessOnce(nativeRange.head + '\n');
+
+			const error = await dataSource.rebaseInteractiveWithTodo(nativeRepo, 'develop', RebaseActionOn.Branch,
+				[{ action: RebaseTodoAction.Pick, hash: nativeRange.head }], false, false, { ...nativeRange, commits: [nativeRange.head] });
+			expect(error).toContain('range contains merge commits');
+			expect(spyOnSpawn).toHaveBeenLastCalledWith('/path/to/git',
+				['rev-list', '--max-count=1', '--min-parents=2', nativeRange.onto + '..' + nativeRange.head, '--'], expect.anything());
+		});
+
 		it('Should rebase the current branch on a branch with autosquash', async () => {
 			// Setup
 			mockGitSuccessOnce();
@@ -7667,7 +7758,7 @@ describe('DataSource', () => {
 				const file = path.join(dir, 'git-rebase-todo');
 				fs.writeFileSync(file, todo);
 				// Git runs the editor command as `sh -c '<editor> "$@"' <editor> <file>`
-				const status = cp.spawnSync('sh', ['-c', editor + ' "$@"', editor, file]).status;
+				const status = cp.spawnSync('sh', ['-c', editor + ' "$@"', editor, file], { timeout: 3000, env: { PATH: process.env.PATH } }).status;
 				const content = fs.readFileSync(file, 'utf8');
 				fs.rmSync(dir, { recursive: true, force: true });
 				return { status, content };
@@ -8533,13 +8624,14 @@ describe('DataSource', () => {
 			mockGitSuccessOnce(HASH2 + '\n');
 			mockGitSuccessOnce('.git/rebase-merge\n.git/rebase-apply\n.git/MERGE_HEAD\n.git/CHERRY_PICK_HEAD\n.git/REVERT_HEAD\n');
 			mockGitSuccessOnce();
+			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.rebaseInteractiveWithTodo('/path/to/repo', HASH2, RebaseActionOn.Commit, [{ hash: HASH, action: 'pick' as any }], false, true, { head: HASH, onto: HASH2, commits: [HASH] });
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'rebase.abbreviateCommands=false', '-c', 'core.abbrev=40', 'rebase', '-i', '--no-autosquash', '--update-refs', HASH2], expect.objectContaining({
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'rebase.rebaseMerges=false', '-c', 'rebase.abbreviateCommands=false', '-c', 'core.abbrev=40', 'rebase', '-i', '--no-autosquash', '--update-refs', HASH2], expect.objectContaining({
 				cwd: '/path/to/repo',
 				env: expect.objectContaining({ GIT_SEQUENCE_EDITOR: expect.stringContaining('awk -v expected=') })
 			}));

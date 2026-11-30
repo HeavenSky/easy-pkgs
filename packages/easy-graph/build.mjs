@@ -20,8 +20,9 @@
  *    扩展 bundle 里的 `fs` 优先取 `original-fs` (Git Graph 原先在编译后替换 require 达到同样效果)。
  *
  * 用法: node build.mjs [--production] [--watch]
+ * 生产构建清理本脚本生成的 JavaScript source map。
  */
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 
@@ -129,4 +130,8 @@ if (watch) {
 } else {
 	await Promise.all(builds.map(options => esbuild.build(options)));
 	await buildAssets();
+}
+
+if (production) {
+	for (const { outfile } of builds) rmSync(outfile + ".map", { force: true });
 }

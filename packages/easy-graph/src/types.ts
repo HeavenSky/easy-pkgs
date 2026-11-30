@@ -1356,15 +1356,18 @@ export interface RequestRebase extends RepoRequest {
 	readonly updateRefs?: boolean;
 	readonly ignoreWhitespace?: boolean;
 	readonly autosquash?: boolean;
+	readonly nativeRebaseTarget?: RebaseTodoTarget;
 }
 export interface ResponseRebase extends ResponseWithErrorInfo {
 	readonly command: 'rebase';
 	readonly actionOn: RebaseActionOn;
 	readonly interactive: boolean;
 }
-export interface RebaseTodoPreview {
+export interface RebaseTodoTarget {
 	readonly head: string;
 	readonly onto: string;
+}
+export interface RebaseTodoPreview extends RebaseTodoTarget {
 	readonly commits: readonly string[];
 }
 export interface RequestGetRebaseTodoList extends RepoRequest {
@@ -1376,6 +1379,7 @@ export interface ResponseGetRebaseTodoList extends BaseMessage {
 	readonly command: 'getRebaseTodoList';
 	readonly items: ReadonlyArray<RebaseTodoItem> | null;
 	readonly preview?: RebaseTodoPreview;
+	readonly nativeRebaseTarget?: RebaseTodoTarget;
 	readonly repo: string;
 	readonly obj: string;
 	readonly error: ErrorInfo;

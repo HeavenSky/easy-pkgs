@@ -2,7 +2,7 @@
 # npm 包: 登录走 Trusted Publishing(OIDC), 不需要 NPM_TOKEN; 需先在 npmjs.com 的包设置里登记本仓库与 release.yml
 # VS Code 插件(package.json 有 engines.vscode): 打包 vsix, 用仓库 Secrets 的 VSCE_PAT 发布到 VS Code Marketplace(必需),
 # 配了 OVSX_PAT 时同时发布到 Open VSX, 两个市场发布的是同一个 vsix, 并附到 GitHub Release
-# 各 job 拿最小权限: build 执行依赖代码但只有只读权限, 发布 job 不执行依赖代码, release 只写 GitHub Release
+# build 以只读权限执行构建代码, 市场发布 job 复用构建产物, release 负责写入 GitHub Release
 # 包内任何文件含 RELEASE-BLOCKER 标记时拒绝发布(例: 许可证文件在取得发布授权前留着该标记)
 # 已发布的版本或已存在的 Release 会跳过, 因此补推已手动发布版本的 tag 或重跑失败的运行都安全
 name: Release
@@ -33,6 +33,7 @@ jobs:
             prerelease: ${{ steps.pkg.outputs.prerelease }}
             kind: ${{ steps.pkg.outputs.kind }}
             ext_id: ${{ steps.pkg.outputs.ext_id }}
+            has_ovsx_pat: ${{ steps.open-vsx-secret.outputs.enabled }}
         env:
             TAG: ${{ github.ref_name }}
         steps:
@@ -83,6 +84,13 @@ jobs:
                     echo "kind=$kind"
                     echo "ext_id=$ext_id"
                   } >> "$GITHUB_OUTPUT"
+
+            - name: Check Open VSX credentials
+              id: open-vsx-secret
+              if: steps.pkg.outputs.kind == 'vscode'
+              env:
+                  HAS_OVSX_PAT: ${{ secrets.OVSX_PAT != '' }}
+              run: printf 'enabled=%s\n' "$HAS_OVSX_PAT" >> "$GITHUB_OUTPUT"
 
             # 发布前必须处理的事项用 RELEASE-BLOCKER 标记写在包内文件里, 标记还在就不发布
             - name: Check release blockers
@@ -199,7 +207,7 @@ jobs:
                   # 必须带 ./: 写成 pack/x.tgz 会被 npm 当成 GitHub 简写 <用户>/<仓库> 去 git 拉取
                   npm publish ./pack/*.tgz --provenance --access public --tag "${{ needs.build.outputs.dist_tag }}"
 
-    # 只发布 build 产出的 vsix, 不安装依赖也不执行任何脚本; vsce 与 ovsx 钉死版本, 升级时改这里
+    # VS Code Marketplace 直接上传 build 产出的 VSIX, 发布命令固定了 vsce 版本.
     # 两个市场都先查询是否已有该版本, 已有就跳过: 两个工具对已存在的版本都直接报错, 不查就无法重跑只失败了一半的发布
     marketplace:
         needs: build
@@ -236,39 +244,52 @@ jobs:
     # Open VSX(VSCodium, Cursor 等使用的市场)可选: 没配 OVSX_PAT 时跳过; 只有 404 按未发布处理, 查询失败让 job 失败
     open-vsx:
         needs: build
-        if: needs.build.outputs.kind == 'vscode'
+        if: needs.build.outputs.kind == 'vscode' && needs.build.outputs.has_ovsx_pat == 'true'
         runs-on: ubuntu-latest
         timeout-minutes: 15
-        env:
-            EXT_ID: ${{ needs.build.outputs.ext_id }}
-            VERSION: ${{ needs.build.outputs.version }}
-            OVSX_PAT: ${{ secrets.OVSX_PAT }}
         steps:
-            - uses: actions/download-artifact@v8
+            - uses: actions/checkout@v7
               with:
-                  name: package
-                  path: pack
+                  ref: ${{ github.workflow_sha }}
+                  persist-credentials: false
+
             - uses: actions/setup-node@v7
               with:
                   node-version: 24.x
                   package-manager-cache: false
-            - name: Publish to Open VSX
+
+            - name: Check published Open VSX version
+              id: published
+              timeout-minutes: 2
+              env:
+                  EXT_ID: ${{ needs.build.outputs.ext_id }}
+                  VERSION: ${{ needs.build.outputs.version }}
               run: |
-                  if [ -z "$OVSX_PAT" ]; then
-                    echo "::notice::没有配置 OVSX_PAT, 跳过 Open VSX"
-                    exit 0
-                  fi
-                  path="${EXT_ID/./\/}"
-                  if ! status="$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://open-vsx.org/api/$path/$VERSION")"; then
-                    echo "::error::查询 Open VSX 失败, 无法判断 $EXT_ID@$VERSION 是否已发布"
-                    exit 1
-                  fi
+                  path="${EXT_ID%%.*}/${EXT_ID#*.}"
+                  status="$(curl -sS --retry 3 --max-time 15 --retry-max-time 60 -o /dev/null -w '%{http_code}' "https://open-vsx.org/api/$path/$VERSION")"
                   case "$status" in
-                    200) echo "$EXT_ID@$VERSION 已在 Open VSX 上, 跳过发布"; exit 0 ;;
-                    404) ;;
-                    *) echo "::error::查询 Open VSX 返回 HTTP $status"; exit 1 ;;
+                    200) echo "$EXT_ID@$VERSION 已在 Open VSX 上, 跳过发布"; echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+                    404) echo "skip=false" >> "$GITHUB_OUTPUT" ;;
+                    *) echo "::error::查询 Open VSX 返回 HTTP $status, 无法核对 $EXT_ID@$VERSION"; exit 1 ;;
                   esac
-                  npx --yes ovsx@1.3.0 publish pack/*.vsix
+
+            - name: Install locked Open VSX CLI
+              if: steps.published.outputs.skip == 'false'
+              timeout-minutes: 3
+              run: npm ci --prefix .github/open-vsx --ignore-scripts
+
+            - uses: actions/download-artifact@v8
+              if: steps.published.outputs.skip == 'false'
+              with:
+                  name: package
+                  path: pack
+
+            - name: Publish to Open VSX
+              if: steps.published.outputs.skip == 'false'
+              timeout-minutes: 5
+              env:
+                  OVSX_PAT: ${{ secrets.OVSX_PAT }}
+              run: .github/open-vsx/node_modules/.bin/ovsx publish pack/*.vsix
 
     # npm 包只等 publish, VS Code 插件只等两个市场; 不相关的 job 是 skipped, 不能让它们拖住 Release
     release:

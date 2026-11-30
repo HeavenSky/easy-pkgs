@@ -1,0 +1,7 @@
+{
+	"name": "vsc-ext-open-vsx-release",
+	"private": true,
+	"dependencies": {
+		"ovsx": "1.4.0"
+	}
+}

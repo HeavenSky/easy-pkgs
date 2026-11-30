@@ -47,8 +47,10 @@ export default defineOption({
 			if (!node.is("block") && !node.is("atrulers")) return;
 			if (node.syntax === "css" && parent && parent.is("value")) return;
 
-			if (node.first()!.is("space")) {
-				detected.push(text(node.first()!));
+			const first = node.first();
+			if (!first) return;
+			if (first.is("space")) {
+				detected.push(text(first));
 			} else {
 				detected.push("");
 			}

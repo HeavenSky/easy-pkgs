@@ -1,12 +1,13 @@
 // easy-gonz 结构对照: 把 easy-gonz 与参考解析器(postcss / postcss-scss / postcss-less)的结果各自归一成大纲后比较.
 // 大纲每行一个条目: 缩进 + 种类(R 规则, A at-rule, D 声明, M Less mixin 调用) + 去掉空白与注释的文本; 只比较两边都能无损解析的用例.
 // gonz.mjs 用 compareOutline 作第 3 级判定; 直接运行本文件按分歧种类汇总, 用于调试归一规则: node outline.mjs [语料名...], 明细写入 .cache/official/outline-report.json.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cacheRoot } from "./fetch.mjs";
-import { loadCases } from "./extract.mjs";
+import { isCaseSuite, loadCases } from "./extract.mjs";
+import { postcssReference } from "./postcss.mjs";
 import { runPool } from "./pool.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -199,18 +200,12 @@ function gonzOutline(ast) {
 	return out;
 }
 
-const refSyntaxes = { css: "postcss", scss: "postcss-scss", less: "postcss-less" };
-
 // ast 须是 c.src 的无损解析结果; 返回 pass / ref-error(参考解析器失败, 无从比较) / diff(附首个不同条目)
-export function compareOutline(ast, c) {
+export function compareOutline(ast, c, reference = postcssReference(c)) {
 	lineComments = c.syntax !== "css";
 	isLess = c.syntax === "less";
-	let ref;
-	try {
-		ref = require(refSyntaxes[c.syntax]).parse(c.src, { from: undefined });
-	} catch {
-		return { level: "ref-error" };
-	}
+	if (!reference?.lossless) return { level: "ref-error" };
+	const ref = reference.root;
 	const a = gonzOutline(ast);
 	const b = postcssOutline(ref);
 	if (a.join("\n") === b.join("\n")) return { level: "pass" };
@@ -240,6 +235,22 @@ export function setup({ gonzPkg }) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const only = process.argv.slice(2);
+	if (only.includes("-h") || only.includes("--help")) {
+		console.log(
+			readFileSync(fileURLToPath(import.meta.url), "utf8")
+				.split("\n")
+				.slice(0, 3)
+				.map(line => line.replace(/^\/\/ /, ""))
+				.join("\n")
+		);
+		process.exit(0);
+	}
+	for (const name of only) {
+		if (name === "sass-spec-sass" || !isCaseSuite(name)) {
+			console.error("结构对照不支持语料 " + name);
+			process.exit(1);
+		}
+	}
 	const cases = loadCases().filter(
 		c => c.valid !== false && c.syntax !== "sass" && (!only.length || only.includes(c.suite))
 	);

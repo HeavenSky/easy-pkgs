@@ -86,11 +86,13 @@ declare namespace gonzales {
 		// 保留字面量提示的同时接受任意字符串.
 		| (string & {});
 
-	/** 1 起算的行列号. 空输入返回的 stylesheet 节点的 start/end 是 [0, 0]. */
-	interface Position {
+	/** 1 起算的行列号. */
+	interface SourcePosition {
 		line: number;
 		column: number;
 	}
+	/** 空输入返回的 stylesheet 节点的 start/end 是 [0, 0]. */
+	type Position = SourcePosition | [0, 0];
 
 	/**
 	 * forEach / eachFor 的回调; 返回 null 时停止循环, 方法本身也返回 null.
@@ -101,9 +103,17 @@ declare namespace gonzales {
 	 * traverse / traverseByType / traverseByTypes 的回调.
 	 * index 与 parent 对调用方法的根节点分别是 undefined 与 null;
 	 * level 是从该根节点(level 1)起算的绝对深度. 返回值被忽略.
-	 * traverseByType / traverseByTypes 中 this 指向匹配的节点.
 	 */
 	type TraverseCallback = (
+		this: void,
+		node: Node,
+		index: number | undefined,
+		parent: Node | null,
+		level: number
+	) => unknown;
+
+	/** traverseByType / traverseByTypes 中 this 指向匹配的节点. */
+	type FilteredTraverseCallback = (
 		this: Node,
 		node: Node,
 		index: number | undefined,
@@ -142,10 +152,10 @@ declare namespace gonzales {
 		/** 2 空格缩进的 JSON 字符串. */
 		toJson(): string;
 		/** 按 syntax 还原源码; syntax 不受支持时打印错误并返回 undefined. */
-		toString(): string;
+		toString(): string | undefined;
 		traverse(callback: TraverseCallback): void;
-		traverseByType(type: NodeType, callback: TraverseCallback): void;
-		traverseByTypes(types: NodeType[], callback: TraverseCallback): void;
+		traverseByType(type: NodeType, callback: FilteredTraverseCallback): void;
+		traverseByTypes(types: NodeType[], callback: FilteredTraverseCallback): void;
 	}
 
 	interface CreateNodeOptions {

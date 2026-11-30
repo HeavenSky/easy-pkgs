@@ -1,5 +1,6 @@
 // 插件调度核心: 配置插件, 解析样式并按插件顺序处理或检查.
 import fs from "node:fs";
+import type { Stats } from "node:fs";
 import fsp from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -7,6 +8,7 @@ import path from "node:path";
 import gonzales from "easy-gonz";
 import type { Node, Syntax } from "easy-gonz";
 import { escapePath, globSync } from "tinyglobby";
+import { isConfigObject } from "./config.ts";
 import type { Config } from "./config.ts";
 import Errors from "./errors.ts";
 import type { LintError, OptionDefinition } from "./option.ts";
@@ -18,6 +20,15 @@ export interface StringOptions {
 	context?: string;
 	filename?: string;
 	syntax?: string;
+}
+
+export class DirectoryProcessError extends AggregateError {
+	readonly completed: number[];
+
+	constructor(errors: unknown[], completed: number[]) {
+		super(errors, "Failed to process files.");
+		this.completed = completed;
+	}
 }
 
 // 由 Comb/CLI 自身消费, 不对应任何选项插件的配置键.
@@ -32,7 +43,7 @@ export default class Comb {
 	lint = false;
 	// List of used plugins.
 	plugins: Plugin[] = [];
-	pluginsDependencies: Record<string, string[]> = {};
+	private registeredPlugins: Plugin[] = [];
 	// List of supported syntaxes.
 	supportedSyntaxes = new Set<string>();
 	// Mapping file extensions to syntax
@@ -45,10 +56,22 @@ export default class Comb {
 	 * Loads configuration from JSON.
 	 */
 	configure(config: Config | Record<string, unknown>): this {
-		if (typeof config !== "object" || config === null)
-			throw new Error("Config must be an object.");
+		if (!isConfigObject(config)) throw new Error("Config must be an object.");
 
 		const conf = config as Record<string, any>;
+		if (conf.syntax !== undefined && !isConfigObject(conf.syntax))
+			throw new Error('Config option "syntax" must be an object.');
+		const syntaxEntries = Object.entries(conf.syntax ?? {});
+		for (const [extension, syntax] of syntaxEntries) {
+			if (typeof syntax !== "string" || !this.supportedSyntaxes.has(syntax))
+				throw new Error(
+					"Unsupported syntax " +
+						JSON.stringify(syntax) +
+						" for extension " +
+						extension +
+						"."
+				);
+		}
 		this.lint = Boolean(conf.lint);
 		this.verbose = Boolean(conf.verbose);
 		if (conf.exclude) {
@@ -56,11 +79,8 @@ export default class Comb {
 			this._excludeBase = undefined;
 		}
 
-		if (conf.syntax) {
-			for (let key in conf.syntax) {
-				this.syntaxMap.set(key, conf.syntax[key]);
-			}
-		}
+		for (const [extension, syntax] of syntaxEntries)
+			this.syntaxMap.set(extension, syntax as string);
 
 		for (let i = 0, l = this.plugins.length; i < l; i++) {
 			let plugin = this.plugins[i];
@@ -110,9 +130,11 @@ export default class Comb {
 	/**
 	 * Lints a file or a directory.
 	 */
-	lintPath(path: string): Promise<LintError[] | LintError[][]> {
+	async lintPath(path: string): Promise<LintError[] | LintError[][]> {
 		path = path.replace(/\/$/, "");
-		return fs.statSync(path).isDirectory() ? this.lintDirectory(path) : this.lintFile(path);
+		return (await fsp.stat(path)).isDirectory()
+			? this.lintDirectory(path)
+			: this.lintFile(path);
 	}
 
 	/**
@@ -124,22 +146,26 @@ export default class Comb {
 		// 与 processString 一致按 `\n` 处理, 行号不受影响.
 		if (typeof text === "string") text = text.replace(/\r\n/g, "\n");
 		return this._parseString(text, options)
-			.then(ast => (ast ? this._lintTree(ast, undefined, text, options) : []))
+			.then(ast =>
+				ast && ast.toString() === text
+					? this._lintTree(ast, options?.filename, text, options)
+					: []
+			)
 			.then(errors => {
+				const lines = text.split(/\r\n|\r|\n/);
 				errors.forEach(error => {
-					error.context = this._getContext(text, error.line);
+					error.context = this._getContext(lines, error.line);
 				});
 
 				return errors;
 			});
 	}
 
-	_getContext(text: string, currentLineNumber: number): string {
+	_getContext(lines: string[], currentLineNumber: number): string {
 		var LINES_AROUND = 2;
 		var result: string[] = [];
 		var start = currentLineNumber - 1 - LINES_AROUND;
 		var end = currentLineNumber + LINES_AROUND;
-		var lines = text.split(/\r\n|\r|\n/);
 
 		for (var i = start; i < end; i++) {
 			var line = lines[i];
@@ -157,9 +183,19 @@ export default class Comb {
 	/**
 	 * Processes directory recursively.
 	 */
-	processDirectory(path: string): Promise<number[]> {
+	async processDirectory(path: string): Promise<number[]> {
 		let files = this._getAcceptableFilesFromDirectory(path);
-		return Promise.all(files.map(file => this._processAcceptedFile(file)));
+		const results = await Promise.allSettled(
+			files.map(file => this._processAcceptedFile(file))
+		);
+		const errors = results.flatMap(result =>
+			result.status === "rejected" ? [result.reason] : []
+		);
+		const completed = results.flatMap(result =>
+			result.status === "fulfilled" ? [result.value] : []
+		);
+		if (errors.length) throw new DirectoryProcessError(errors, completed);
+		return completed;
 	}
 
 	/**
@@ -171,7 +207,16 @@ export default class Comb {
 	}
 
 	async _processAcceptedFile(path: string): Promise<number> {
-		let data = await fsp.readFile(path, "utf8");
+		const target = await fsp.realpath(path);
+		const handle = await fsp.open(target, "r");
+		let stat: Stats;
+		let data: string;
+		try {
+			stat = await handle.stat();
+			data = await handle.readFile("utf8");
+		} finally {
+			await handle.close();
+		}
 		let processedData = await this.processString(data, {
 			syntax: this._extractSyntax(path),
 			filename: path,
@@ -182,7 +227,7 @@ export default class Comb {
 			return 0;
 		}
 
-		if (!this.lint) await fsp.writeFile(path, processedData, "utf8");
+		if (!this.lint) await replaceFile(target, stat, processedData);
 		if (this.verbose) console.log(this.lint ? "!" : "✓", path);
 		return 1;
 	}
@@ -204,12 +249,14 @@ export default class Comb {
 	 */
 	async processString(text: string, options?: StringOptions): Promise<string> {
 		// 各选项只按 `\n` 处理空白, CRLF 输入不先归一会被插入混合换行.
+		const original = text;
 		let crlf = typeof text === "string" && text.includes("\r\n");
 		if (crlf) text = text.replace(/\r\n/g, "\n");
 
 		let ast = await this._parseString(text, options);
-		if (!ast) return text;
-		let result = this._processTree(ast).toString();
+		if (!ast || ast.toString() !== text) return original;
+		const result = this._processTree(ast).toString();
+		if (result === undefined) return original;
 		return crlf ? result.replace(/\n/g, "\r\n") : result;
 	}
 
@@ -226,37 +273,10 @@ export default class Comb {
 
 		let plugin = new Plugin(options);
 
+		const registered = [...this.registeredPlugins, plugin];
+		this.plugins = orderPlugins(registered);
+		this.registeredPlugins = registered;
 		plugin.syntax.forEach(s => this.supportedSyntaxes.add(s));
-
-		// Sort plugins.
-		let pluginToRunBefore = plugin.runBefore;
-
-		if (!pluginToRunBefore) {
-			this.plugins.push(plugin);
-		} else {
-			if (this._pluginAlreadyUsed(pluginToRunBefore)) {
-				let i = this._pluginIndex(pluginToRunBefore);
-				this.plugins.splice(i, 0, plugin);
-			} else {
-				this.plugins.push(plugin);
-				if (!this.pluginsDependencies[pluginToRunBefore])
-					this.pluginsDependencies[pluginToRunBefore] = [];
-				this.pluginsDependencies[pluginToRunBefore].push(pluginName);
-			}
-		}
-
-		let dependents = this.pluginsDependencies[pluginName];
-		if (!dependents) return this;
-
-		for (let i = 0, l = dependents.length; i < l; i++) {
-			let name = dependents[i];
-			let x = this._pluginIndex(name);
-			let plugin = this.plugins[x];
-			this.plugins.splice(x, 1);
-			this.plugins.splice(-1, 0, plugin);
-		}
-
-		// Chaining.
 		return this;
 	}
 
@@ -320,7 +340,7 @@ export default class Comb {
 	): LintError[] {
 		let parse = () => gonzales.parse(text, { syntax, context: options && options.context });
 		let full = this._processTree(parse()).toString();
-		if (full === text) return [];
+		if (full === undefined || full === text) return [];
 
 		let lines = text.split("\n");
 		let fullChanged = changedLines(lines, full.split("\n"));
@@ -332,7 +352,7 @@ export default class Comb {
 			let ast = parse();
 			plugin.process(ast, this.config);
 			let result = ast.toString();
-			if (result === text) return;
+			if (result === undefined || result === text) return;
 
 			let line = changedLines(lines, result.split("\n")).find(i => fullChanged.has(i));
 			if (line === undefined || this._processTree(parse(), plugin).toString() === full)
@@ -518,26 +538,84 @@ function changedLines(a: string[], b: string[]): number[] & { has(i: number): bo
 						: Math.max(dp[i + 1][j], dp[i][j + 1]);
 			}
 		}
-		for (let i = 0, j = 0; i < n;) {
-			if (j < m && a[start + i] === b[start + j]) {
+		let firstRemoved = 0;
+		let firstInserted = 0;
+		let i = 0;
+		let j = 0;
+		function recordEdit() {
+			for (let k = firstRemoved; k < i; k++) changed.push(start + k);
+			if (i === firstRemoved && j > firstInserted)
+				changed.push(Math.min(start + i, a.length - 1));
+		}
+		while (i < n || j < m) {
+			if (i < n && j < m && a[start + i] === b[start + j]) {
+				recordEdit();
 				i++;
 				j++;
-			} else if (j < m && dp[i][j + 1] >= dp[i + 1][j]) j++;
-			else changed.push(start + i++);
+				firstRemoved = i;
+				firstInserted = j;
+			} else if (j < m && (i === n || dp[i][j + 1] >= dp[i + 1][j])) j++;
+			else i++;
 		}
+		recordEdit();
 	}
 	let set = new Set(changed);
 	return Object.assign(changed, { has: (i: number) => set.has(i) });
 }
 
 /**
- * exclude 是相对 `base`(缺省为 cwd)的 glob, 所以 `base` 内的路径以 `base` 为基准查询;
- * `base` 外的路径无法用相对 `base` 的 pattern 表达, 改以其所在目录为基准.
+ * exclude 始终相对配置目录(缺省为 cwd), 包括以 ../ 指向的目标.
  */
-function globScope(target: string, base: string = process.cwd()): { cwd: string; pattern: string } {
-	let cwd = base;
-	let relative = path.relative(cwd, target);
-	if (relative.startsWith("..") || path.isAbsolute(relative))
-		return { cwd: path.dirname(target), pattern: path.basename(target) };
-	return { cwd, pattern: relative.split(path.sep).join("/") };
+function globScope(target: string, base = process.cwd()): { cwd: string; pattern: string } {
+	return { cwd: base, pattern: path.relative(base, target).split(path.sep).join("/") || "." };
+}
+
+function orderPlugins(registered: Plugin[]): Plugin[] {
+	const prerequisites = new Map<string, Plugin[]>();
+	for (const plugin of registered) {
+		if (!plugin.runBefore) continue;
+		const before = prerequisites.get(plugin.runBefore) ?? [];
+		before.push(plugin);
+		prerequisites.set(plugin.runBefore, before);
+	}
+	const sorted: Plugin[] = [];
+	const visiting = new Set<Plugin>();
+	const visited = new Set<Plugin>();
+	function visit(plugin: Plugin) {
+		if (visited.has(plugin)) return;
+		if (visiting.has(plugin))
+			throw new Error("Cyclic plugin runBefore dependency: " + plugin.name);
+		visiting.add(plugin);
+		for (const before of prerequisites.get(plugin.name) ?? []) visit(before);
+		visiting.delete(plugin);
+		visited.add(plugin);
+		sorted.push(plugin);
+	}
+	for (const plugin of registered) visit(plugin);
+	return sorted;
+}
+
+async function replaceFile(target: string, stat: Stats, data: string) {
+	if (stat.nlink > 1)
+		throw new Error(
+			`Cannot format ${target} in place because it has multiple hard links. Use stdin and redirect the result to a separate file.`
+		);
+	await fsp.access(target, fs.constants.W_OK);
+	const directory = await fsp.mkdtemp(path.join(path.dirname(target), ".csscomb-"));
+	const staging = path.join(directory, "output");
+	try {
+		await fsp.writeFile(staging, data, { encoding: "utf8", mode: stat.mode & 0o7777 });
+		await fsp.chmod(staging, stat.mode & 0o7777);
+		const current = await fsp.lstat(target);
+		if (
+			current.dev !== stat.dev ||
+			current.ino !== stat.ino ||
+			current.ctimeMs !== stat.ctimeMs ||
+			current.nlink !== stat.nlink
+		)
+			throw new Error("File changed during formatting: " + target);
+		await fsp.rename(staging, target);
+	} finally {
+		await fsp.rm(directory, { recursive: true, force: true });
+	}
 }

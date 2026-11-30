@@ -44,12 +44,13 @@ export default defineOption({
 
 	syntax: ["css", "less", "sass", "scss"],
 
-	accepts: { boolean: [true] },
+	accepts: { boolean: [true, false] },
 
 	/**
 	 * Processes tree node.
 	 */
 	process(ast: Node) {
+		if (!this.value) return;
 		const lastChild = ast.last();
 		if (lastChild && lastChild.is("space")) {
 			lastChild.content = trim(text(lastChild))

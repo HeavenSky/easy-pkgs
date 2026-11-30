@@ -37,12 +37,11 @@ p {
 ```
 
 Property names match case-insensitively (`Z-INDEX` sorts like `z-index`), and the output keeps the original case.
+Declarations that can set the same longhand keep their source order. This also applies across nested rules and conditional blocks where the declarations can overlap.
 
 ## Place vendor-prefixed properties
 
-Prefixed properties don't need to be listed: `-webkit-transition` is placed right before `transition`.
-Several prefixes of the same property follow the order `-webkit-`, `-khtml-`, `-moz-`, `-ms-`, `-o-`.
-A prefixed property that you list explicitly uses its own position instead.
+Unlisted prefixed properties take the standard property's position. Independent vendor forms follow the order `-webkit-`, `-khtml-`, `-moz-`, `-ms-`, `-o-`. List a prefixed property explicitly to give it another position. Aliases that can affect the same declaration keep their relative source order.
 
 ## Place custom properties
 
@@ -59,6 +58,8 @@ To put them somewhere else, add `"..."` to the list where they belong:
 ```
 
 ## Order preprocessor declarations
+
+Mixins with unknown output keep their source order relative to declarations they could affect.
 
 In Less, Sass and SCSS, these keywords can be used in the list like property names:
 

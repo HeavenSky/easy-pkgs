@@ -1,158 +1,100 @@
 import gonzales from "easy-gonz";
 import type { Node } from "easy-gonz";
+import { sourcePosition } from "../node.ts";
 import { defineOption } from "../option.ts";
 import type { LintError } from "../option.ts";
 
+function eachMissingSemicolon(ast: Node, visit: (node: Node, index: number) => void) {
+	if (ast.syntax === "sass") return;
+
+	const rawBlocks = new Set<Node>();
+	ast.traverseByType("declaration", declaration => {
+		if (!declaration.first("customProperty")) return;
+		declaration.traverseByType("block", block => {
+			rawBlocks.add(block);
+		});
+	});
+
+	ast.traverseByType("block", block => {
+		if (rawBlocks.has(block)) return;
+		let lineComment = false;
+		block.eachFor(current => {
+			if (current.is("declarationDelimiter")) return null;
+			if (current.is("singlelineComment")) lineComment = true;
+
+			const custom = current.is("declaration") && current.first("customProperty");
+			// SCSS 将这里的行注释作为自定义属性的值保留.
+			if (custom && lineComment) return null;
+			const node = current.is("declaration")
+				? current.last("value")
+				: current.is("include") || current.is("extend")
+					? current
+					: null;
+			if (!node) return;
+
+			let index = node.length;
+			while (index > 0) {
+				const last = node.get(index - 1)!;
+				if (!custom && last.is("block") && ast.syntax !== "css") return null;
+				if (
+					!last.is("space") &&
+					!last.is("multilineComment") &&
+					!last.is("singlelineComment")
+				)
+					break;
+				index--;
+			}
+			visit(node, index);
+			return null;
+		});
+	});
+}
+
 export default defineOption({
-	/**
-	 * Option's name as it's used in config.
-	 */
 	name: "always-semicolon",
-
-	/**
-	 * List of syntaxes that are supported by this option.
-	 */
 	syntax: ["css", "less", "sass", "scss"],
+	accepts: { boolean: [true, false] },
 
-	/**
-	 * Types of values this option accepts in config.
-	 */
-	accepts: { boolean: [true] },
-
-	/**
-	 * Checks ast for code style errors.
-	 *
-	 * @returns List of found errors.
-	 */
 	lint(ast: Node) {
 		const errors: LintError[] = [];
-
-		ast.traverseByType("block", block => {
-			block.eachFor(currentNode => {
-				let nodeWithoutSemicolon: Node;
-				// Skip nodes that already have `;` at the end:
-				if (currentNode.is("declarationDelimiter")) return null;
-
-				// Add semicolon only after declarations and includes.
-				// If current node is include, insert semicolon right into it.
-				// If it's declaration, look for value node:
-				if (currentNode.is("include") || currentNode.is("extend")) {
-					nodeWithoutSemicolon = currentNode;
-				} else if (currentNode.is("declaration")) {
-					nodeWithoutSemicolon = currentNode.last("value")!;
-				} else {
-					return;
-				}
-
-				errors.push({
-					message: "Missing semicolon",
-					line: nodeWithoutSemicolon.end!.line,
-					column: nodeWithoutSemicolon.end!.column + 1,
-				});
-
-				// Stop looping through block's children:
-				return null;
-			});
+		if (!this.value) return errors;
+		eachMissingSemicolon(ast, node => {
+			const end = sourcePosition(node.end);
+			if (!end) return;
+			errors.push({ message: "Missing semicolon", line: end.line, column: end.column + 1 });
 		});
-
 		return errors;
 	},
 
-	/**
-	 * Processes ast and fixes found code style errors.
-	 */
 	process(ast: Node) {
-		let nodeWithoutSemicolon: Node;
-
-		// 缩进语法以换行结束语句, 不补分号; 文件末尾没有换行的最后一条声明也一样
-		if (ast.syntax === "sass") return;
-
-		// 自定义属性值里的 `{}` 是原样保留的记号, 不是规则块, 里面不补分号
-		const rawBlocks = new Set<Node>();
-		ast.traverseByType("declaration", declaration => {
-			if (!declaration.first("customProperty")) return;
-			declaration.traverseByType("block", block => {
-				rawBlocks.add(block);
-			});
-		});
-
-		ast.traverseByType("block", block => {
-			if (rawBlocks.has(block)) return;
-			let lineComment = false;
-			block.eachFor(currentNode => {
-				// Skip nodes that already have `;` at the end:
-				if (currentNode.is("declarationDelimiter")) return null;
-
-				// 自定义属性的值里 `//` 不是注释(scss / sass 编译时整段保留), 后面补分号会把它切出值外
-				if (currentNode.is("singlelineComment")) lineComment = true;
-				if (
-					lineComment &&
-					currentNode.is("declaration") &&
-					currentNode.first("customProperty")
-				)
-					return null;
-
-				// Add semicolon only after declarations and includes.
-				// If current node is include, insert semicolon right into it.
-				// If it's declaration, look for value node:
-				if (currentNode.is("include") || currentNode.is("extend")) {
-					nodeWithoutSemicolon = currentNode;
-				} else if (currentNode.is("declaration")) {
-					nodeWithoutSemicolon = currentNode.last("value")!;
-				} else {
-					return;
-				}
-
-				// Check if there are spaces and comments at the end of the node
-				let j: number;
-				for (j = nodeWithoutSemicolon.length; j--;) {
-					const lastNode = nodeWithoutSemicolon.get(j)!;
-
-					// If the node's last child is block (scss / less nested
-					// properties), do not add semicolon; a css value ending with `{}`
-					// still needs one:
-					if (lastNode.is("block") && lastNode.syntax !== "css") {
-						return null;
-					} else if (
-						!lastNode.is("space") &&
-						!lastNode.is("multilineComment") &&
-						!lastNode.is("singlelineComment")
-					) {
-						j++;
-						break;
-					}
-				}
-
-				const declDelim = gonzales.createNode({
+		if (!this.value) return;
+		eachMissingSemicolon(ast, (node, index) => {
+			node.insert(
+				index,
+				gonzales.createNode({
 					type: "declarationDelimiter",
 					content: ";",
-					syntax: nodeWithoutSemicolon.syntax,
-				});
-				nodeWithoutSemicolon.insert(j, declDelim);
-				return null;
-			});
+					syntax: node.syntax,
+				})
+			);
 		});
 	},
 
-	/**
-	 * Detects the value of this option in ast.
-	 * @returns List of detected values
-	 */
 	detect(ast: Node) {
 		const detected: boolean[] = [];
-
+		if (ast.syntax === "sass") return detected;
 		ast.traverseByType("block", block => {
 			block.eachFor(node => {
 				if (node.is("declarationDelimiter")) {
 					detected.push(true);
 					return null;
-				} else if (node.is("declaration")) {
+				}
+				if (node.is("declaration")) {
 					detected.push(false);
 					return null;
 				}
 			});
 		});
-
 		return detected;
 	},
 });

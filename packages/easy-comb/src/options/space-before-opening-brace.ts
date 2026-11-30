@@ -1,7 +1,7 @@
 import gonzales from "easy-gonz";
 import type { Node } from "easy-gonz";
 import { defineOption } from "../option.ts";
-import { text } from "../node.ts";
+import { children, endsWithLineComment, text } from "../node.ts";
 
 export default defineOption({
 	name: "space-before-opening-brace",
@@ -26,13 +26,7 @@ export default defineOption({
 			const previousNode = parent.get(i - 1);
 			if (!previousNode) return;
 
-			// `//` 注释后的换行是注释的结束符, 改成空格会让注释吞掉 `{`
-			if (
-				previousNode.is("space") &&
-				parent.get(i - 2) &&
-				parent.get(i - 2)!.is("singlelineComment")
-			)
-				return;
+			if (!value.includes("\n") && endsWithLineComment(children(parent).slice(0, i))) return;
 
 			// less 的 `when (...)` 守卫把 `{` 前的空白收进了 condition 节点, 改它而不是再补一个
 			const trailing = previousNode.is("condition") ? previousNode.last() : null;

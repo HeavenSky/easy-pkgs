@@ -1,7 +1,7 @@
 import gonzales from "easy-gonz";
 import type { Node } from "easy-gonz";
 import { defineOption } from "../option.ts";
-import { text, children } from "../node.ts";
+import { text, children, endsWithLineComment } from "../node.ts";
 
 let valueFromSettings: string;
 let blockIndent: string | undefined;
@@ -31,6 +31,10 @@ function processBlock(x: Node, level?: number) {
 		level!++;
 
 		let value = valueFromSettings;
+		if (!value.includes("\n") && endsWithLineComment(children(node))) {
+			processBlock(node, level);
+			return;
+		}
 		if (value.indexOf("\n") > -1) {
 			// block-indent 为 '' 或未设置时不补缩进, 右花括号贴行首
 			if (blockIndent) {

@@ -2,13 +2,42 @@
 // valid: true = 官方判定合法, false = 官方判定非法(不参与判定), null = 未经官方标注(WPT <style> 块).
 // 下载内容只当文本读取, 不执行其中任何 JS.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cacheRoot, fetchAll, suiteDir } from "./fetch.mjs";
+import { parse as parseJs } from "acorn";
+import { simple as walkJs } from "acorn-walk";
+import { parse as parseHtml } from "parse5";
+import { cacheRoot, fetchAll, suiteDir, suites } from "./fetch.mjs";
 
 // 颜色文件是生成的排列组合, 每个文件等距抽样; 改动会使用例 id 集合变化, 须同时更新各包基线
 const COLOR_SAMPLE = 100;
+const EXTRACT_VERSION = 2;
+const sources = new Map([
+	["css-parsing-tests", "css-parsing-tests"],
+	["less", "less"],
+	["sass-spec-sass", "sass-spec"],
+	["sass-spec-scss", "sass-spec"],
+	["wpt-parsing", "wpt"],
+	["wpt-style", "wpt"],
+]);
+
+export function isCaseSuite(name) {
+	return sources.has(name);
+}
+
+export function caseSuiteVersion(name) {
+	const repo = sources.get(name);
+	return repo ? { corpus: suites[repo].commit, extraction: EXTRACT_VERSION } : {};
+}
 
 function walk(dir, fn, rel = "") {
 	for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
@@ -16,7 +45,7 @@ function walk(dir, fn, rel = "") {
 	)) {
 		const r = rel ? `${rel}/${ent.name}` : ent.name;
 		if (ent.isDirectory()) walk(path.join(dir, ent.name), fn, r);
-		else fn(path.join(dir, ent.name), r);
+		else if (ent.isFile()) fn(path.join(dir, ent.name), r);
 	}
 }
 
@@ -59,72 +88,6 @@ function cssParsingTests(dir) {
 	return out;
 }
 
-// 只认参数全是普通字符串字面量的调用; 含变量, 拼接, 模板插值的调用跳过
-function readJsString(s, i) {
-	const q = s[i];
-	if (q !== '"' && q !== "'" && q !== "`") return null;
-	let out = "";
-	i++;
-	while (i < s.length) {
-		const ch = s[i];
-		if (ch === q) return [out, i + 1];
-		if (q === "`" && ch === "$" && s[i + 1] === "{") return null;
-		if (ch === "\\") {
-			const n = s[i + 1];
-			const map = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
-			if (n in map && !(n === "0" && /[0-9]/.test(s[i + 2]))) {
-				out += map[n];
-				i += 2;
-				continue;
-			}
-			if (n === "x") {
-				out += String.fromCharCode(parseInt(s.substr(i + 2, 2), 16));
-				i += 4;
-				continue;
-			}
-			if (n === "u") {
-				if (s[i + 2] === "{") {
-					const e = s.indexOf("}", i);
-					out += String.fromCodePoint(parseInt(s.slice(i + 3, e), 16));
-					i = e + 1;
-					continue;
-				}
-				out += String.fromCharCode(parseInt(s.substr(i + 2, 4), 16));
-				i += 6;
-				continue;
-			}
-			if (n === "\n") {
-				i += 2;
-				continue;
-			}
-			out += n;
-			i += 2;
-			continue;
-		}
-		if (ch === "\n" && q !== "`") return null;
-		out += ch;
-		i++;
-	}
-	return null;
-}
-
-function readArgs(s, i, n) {
-	const args = [];
-	for (let k = 0; k < n; k++) {
-		while (/\s/.test(s[i])) i++;
-		const r = readJsString(s, i);
-		if (!r) return null;
-		args.push(r[0]);
-		i = r[1];
-		while (/\s/.test(s[i])) i++;
-		if (k < n - 1) {
-			if (s[i] !== ",") return null;
-			i++;
-		}
-	}
-	return args;
-}
-
 const WPT_HELPERS = {
 	test_valid_value: { n: 2, mk: ([p, v]) => `a{${p}: ${v}}`, valid: true, kind: "value" },
 	test_invalid_value: { n: 2, mk: ([p, v]) => `a{${p}: ${v}}`, valid: false, kind: "value" },
@@ -146,62 +109,84 @@ const WPT_HELPERS = {
 	},
 };
 
-function wpt(dir) {
+function textOf(node, html) {
+	const { startTag, endTag } = node.sourceCodeLocation ?? {};
+	return startTag ? html.slice(startTag.endOffset, endTag?.startOffset) : "";
+}
+
+function literal(node) {
+	if (node.type === "Literal" && typeof node.value === "string") return node.value;
+	if (node.type === "TemplateLiteral" && !node.expressions.length)
+		return node.quasis[0].value.cooked;
+	return null;
+}
+
+export function extractWptPage(rel, html) {
 	const out = [];
 	const seen = new Set();
-	walk(path.join(dir, "css"), (full, rel) => {
-		if (!/\.html?$/.test(rel)) return;
-		rel = `css/${rel}`;
-		const text = readFileSync(full, "utf8");
-		const re = /\b(test_[a-z_]+)\(/g;
-		let m;
-		let n = 0;
-		while ((m = re.exec(text))) {
-			const h = WPT_HELPERS[m[1]];
-			if (!h) continue;
-			const args = readArgs(text, m.index + m[0].length, h.n);
-			if (!args) continue;
-			const src = h.mk(args);
-			// 同一输入在多个文件重复出现时只计一次
-			const key = `${h.kind}|${h.valid}|${src}`;
-			if (seen.has(key)) continue;
-			seen.add(key);
-			out.push({
-				id: `wpt-parsing:${rel}#${n++}`,
-				suite: "wpt-parsing",
-				syntax: "css",
-				valid: h.valid,
-				group: h.kind,
-				src,
-			});
-		}
-		// 非 parsing 目录中 reftest 等页面的 <style> 块: 多数合法但不保证, 部分页面专测错误恢复
-		if (
-			!rel.includes("/parsing/") &&
-			!rel.includes("crashtests") &&
-			/^css\/(css-nesting|css-syntax|mediaqueries|selectors)\//.test(rel)
-		) {
-			const sre = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
-			let k = 0;
-			while ((m = sre.exec(text))) {
-				if (!m[1].trim()) continue;
-				// 误收: `<style>` 写在 JS 字符串字面量里且内容含模板插值 `${` 或闭合引号(字符串拼接片段), 抽到的不是 CSS 原文
-				const q = text[m.index - 1];
-				if (
-					(q === "`" || q === '"' || q === "'") &&
-					(m[1].includes(q) || (q === "`" && m[1].includes("${")))
-				)
-					continue;
-				out.push({
-					id: `wpt-style:${rel}#${k++}`,
-					suite: "wpt-style",
-					syntax: "css",
-					valid: null,
-					group: rel.split("/")[1],
-					src: m[1],
+	const style =
+		!rel.includes("/parsing/") &&
+		!rel.includes("crashtests") &&
+		/^css\/(css-nesting|css-syntax|mediaqueries|selectors)\//.test(rel);
+	function add(suite, group, valid, src) {
+		const hash = createHash("sha256")
+			.update(JSON.stringify([valid, src]))
+			.digest("hex")
+			.slice(0, 32);
+		const id = suite + ":" + rel + "#" + group + ":" + hash;
+		if (seen.has(id)) return;
+		seen.add(id);
+		out.push({ id, suite, syntax: "css", valid, group, src });
+	}
+	function visit(node) {
+		if (node.tagName === "script" && node.namespaceURI === "http://www.w3.org/1999/xhtml") {
+			const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
+			const type = (attrs.get("type") ?? "").trim().toLowerCase();
+			if (
+				attrs.has("src") ||
+				(type &&
+					type !== "module" &&
+					!/^(?:text|application)\/(?:java|ecma)script$/.test(type))
+			)
+				return;
+			let script;
+			try {
+				script = parseJs(textOf(node, html), {
+					ecmaVersion: "latest",
+					sourceType: type === "module" ? "module" : "script",
 				});
+			} catch (error) {
+				if (error instanceof SyntaxError) return;
+				throw error;
 			}
+			walkJs(script, {
+				CallExpression(call) {
+					if (
+						call.callee.type !== "Identifier" ||
+						!Object.hasOwn(WPT_HELPERS, call.callee.name)
+					)
+						return;
+					const helper = WPT_HELPERS[call.callee.name];
+					const args = call.arguments.slice(0, helper.n).map(literal);
+					if (args.length === helper.n && args.every(value => value !== null))
+						add("wpt-parsing", helper.kind, helper.valid, helper.mk(args));
+				},
+			});
+		} else if (style && node.tagName === "style") {
+			const src = textOf(node, html);
+			if (src.trim()) add("wpt-style", rel.split("/")[1], null, src);
 		}
+		for (const child of node.childNodes ?? []) visit(child);
+	}
+	visit(parseHtml(html, { sourceCodeLocationInfo: true }));
+	return out;
+}
+
+function wpt(dir) {
+	const out = [];
+	walk(path.join(dir, "css"), (full, rel) => {
+		if (/\.html?$/.test(rel))
+			out.push(...extractWptPage("css/" + rel, readFileSync(full, "utf8")));
 	});
 	return out;
 }
@@ -228,8 +213,14 @@ function sassSpec(dir) {
 	const vfs = new Map();
 	walk(base, (full, rel) => {
 		if (rel.endsWith(".hrx")) {
-			for (const [n, body] of parseHrx(readFileSync(full, "utf8")))
-				vfs.set(path.posix.join(rel.slice(0, -4), n), body);
+			const root = rel.slice(0, -4);
+			for (const [name, body] of parseHrx(readFileSync(full, "utf8"))) {
+				const entry = path.posix.normalize(name);
+				if (path.posix.isAbsolute(entry) || entry === ".." || entry.startsWith("../"))
+					continue;
+				const key = path.posix.join(root, entry);
+				vfs.set(key, body);
+			}
 		} else vfs.set(rel, readFileSync(full, "utf8"));
 	});
 	// options.yml 递归生效; 被标注 dart-sass 尚未实现或忽略的用例没有可信期望, 剔除
@@ -261,9 +252,14 @@ function sassSpec(dir) {
 			valid,
 			group: p.split("/")[0],
 			src,
+			entry: p,
 		});
 	}
-	return out;
+	const files = [...vfs].filter(
+		([name]) =>
+			/\.(?:scss|sass|css)$/.test(name) && !/(?:^|\/)output(?:-dart-sass)?\.css$/.test(name)
+	);
+	return { cases: out, files };
 }
 
 function less(dir) {
@@ -287,30 +283,71 @@ function less(dir) {
 	return out;
 }
 
-export function loadCases() {
-	fetchAll();
-	const key = createHash("sha1")
+function cachePaths() {
+	const key = createHash("sha256")
 		.update(readFileSync(new URL("./suites.json", import.meta.url)))
 		.update(readFileSync(fileURLToPath(import.meta.url)))
 		.digest("hex")
 		.slice(0, 12);
-	const cacheFile = path.join(cacheRoot, `cases-${key}.json`);
-	if (existsSync(cacheFile)) {
-		const cases = JSON.parse(readFileSync(cacheFile, "utf8"));
-		// less 用例的 file 是绝对路径, 缓存目录换位置后需要重算
-		for (const c of cases)
-			if (c.file)
-				c.file = path.join(
-					suiteDir("less"),
-					"packages/test-data",
-					c.id.slice("less:".length)
-				);
-		return cases;
+	return {
+		cases: path.join(cacheRoot, "cases-" + key + ".json"),
+		sass: path.join(cacheRoot, "sass-files-" + key + ".json"),
+	};
+}
+
+export function loadSassFiles() {
+	const file = cachePaths().sass;
+	if (!existsSync(file)) return new Map();
+	const entries = JSON.parse(readFileSync(file, "utf8"));
+	if (
+		!Array.isArray(entries) ||
+		entries.some(
+			pair =>
+				!Array.isArray(pair) ||
+				pair.length !== 2 ||
+				pair.some(value => typeof value !== "string")
+		)
+	)
+		return new Map();
+	return new Map(entries);
+}
+
+export function loadCases() {
+	fetchAll();
+	const cache = cachePaths();
+	if (existsSync(cache.cases) && existsSync(cache.sass)) {
+		try {
+			const cases = JSON.parse(readFileSync(cache.cases, "utf8"));
+			if (
+				Array.isArray(cases) &&
+				cases.length &&
+				cases.every(
+					c =>
+						c &&
+						typeof c.id === "string" &&
+						typeof c.src === "string" &&
+						isCaseSuite(c.suite)
+				) &&
+				loadSassFiles().size
+			) {
+				for (const c of cases)
+					if (c.file)
+						c.file = path.join(
+							suiteDir("less"),
+							"packages/test-data",
+							c.id.slice("less:".length)
+						);
+				return cases;
+			}
+		} catch (error) {
+			if (!(error instanceof SyntaxError) && error.code !== "ENOENT") throw error;
+		}
 	}
+	const sass = sassSpec(suiteDir("sass-spec"));
 	const cases = [
 		...cssParsingTests(suiteDir("css-parsing-tests")),
 		...wpt(suiteDir("wpt")),
-		...sassSpec(suiteDir("sass-spec")),
+		...sass.cases,
 		...less(suiteDir("less")),
 	];
 	const ids = new Set();
@@ -318,7 +355,17 @@ export function loadCases() {
 		if (ids.has(c.id)) throw new Error(`用例 id 重复: ${c.id}`);
 		ids.add(c.id);
 	}
-	writeFileSync(cacheFile, JSON.stringify(cases));
+	const staging = mkdtempSync(path.join(cacheRoot, ".cases-"));
+	try {
+		const temporary = path.join(staging, "cases.json");
+		const temporarySass = path.join(staging, "sass-files.json");
+		writeFileSync(temporarySass, JSON.stringify(sass.files));
+		writeFileSync(temporary, JSON.stringify(cases));
+		renameSync(temporarySass, cache.sass);
+		renameSync(temporary, cache.cases);
+	} finally {
+		rmSync(staging, { recursive: true, force: true });
+	}
 	return cases;
 }
 

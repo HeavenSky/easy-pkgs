@@ -1,32 +1,44 @@
 {
   "css-parsing-tests": {
+    "corpus": "203ce36bffd617db7f118c551e32794561fb273d",
+    "extraction": 2,
     "total": 1243,
     "pass": 1243,
     "fail": {}
   },
   "less": {
+    "corpus": "713331655e437401dfea6cd233893a69762734e1",
+    "extraction": 2,
     "total": 285,
     "pass": 285,
     "fail": {}
   },
   "sass-spec-sass": {
+    "corpus": "85d5d7125d5fa5a1832039d6f611a1220cc47eab",
+    "extraction": 2,
     "total": 348,
     "pass": 348,
     "fail": {}
   },
   "sass-spec-scss": {
+    "corpus": "85d5d7125d5fa5a1832039d6f611a1220cc47eab",
+    "extraction": 2,
     "total": 11456,
     "pass": 11456,
     "fail": {}
   },
   "wpt-parsing": {
-    "total": 4414,
-    "pass": 4414,
+    "corpus": "69ffa04085dc4485cc883460a90af09ff48d6e6f",
+    "extraction": 2,
+    "total": 4432,
+    "pass": 4432,
     "fail": {}
   },
   "wpt-style": {
-    "total": 715,
-    "pass": 715,
+    "corpus": "69ffa04085dc4485cc883460a90af09ff48d6e6f",
+    "extraction": 2,
+    "total": 682,
+    "pass": 682,
     "fail": {}
   }
 }

@@ -3,7 +3,7 @@ import Test from "../../../helpers/option-test.ts";
 
 describe("Option `sort-order`, process", function () {
 	describe("css", function () {
-		it("Should place vendor-prefixed properties before their standard name", async function () {
+		it("Should sort vendor-prefixed properties while preserving an alias's source order", async function () {
 			let test = new Test(this, {
 				"sort-order": [
 					["position", "top"],
@@ -16,19 +16,19 @@ describe("Option `sort-order`, process", function () {
 			);
 			assert.equal(
 				actual,
-				"a{position:a;top:0;-webkit-transition:x;-moz-transition:y;" +
-					"-o-transition:z;transition:x;color:red;-webkit-font-smoothing:a}"
+				"a{position:a;top:0;-moz-transition:y;-o-transition:z;" +
+					"transition:x;-webkit-transition:x;color:red;-webkit-font-smoothing:a}"
 			);
 		});
 
-		it("Should prefer an explicitly listed prefixed property", async function () {
+		it("Should preserve alias order across explicit sort positions", async function () {
 			let test = new Test(this, {
 				"sort-order": ["-webkit-box-shadow", "color", "box-shadow"],
 			});
 			let actual = await test.comb.processString(
 				"a{box-shadow:x;color:red;-webkit-box-shadow:x}"
 			);
-			assert.equal(actual, "a{-webkit-box-shadow:x;color:red;box-shadow:x;}");
+			assert.equal(actual, "a{color:red;box-shadow:x;-webkit-box-shadow:x}");
 		});
 
 		it("Should be in expected order in case properties are not grouped", function () {
@@ -236,17 +236,17 @@ describe("Option `sort-order`, process", function () {
 			return test.shouldBeEqual("mixin-1.less", "mixin-1.expected.less");
 		});
 
-		it("Should sort included mixins. Test 2", function () {
+		it("Should preserve declarations between unknown mixins", function () {
 			let test = new Test(this, { "sort-order": [["$include", "top", "color"]] });
 			return test.shouldBeEqual("mixin-2.less", "mixin-2.expected.less");
 		});
 
-		it("Should sort included mixins. Test 3", function () {
+		it("Should sort independent declarations without crossing an unknown mixin", function () {
 			let test = new Test(this, { "sort-order": [["$include", "border", "color"]] });
 			return test.shouldBeEqual("mixin-3.less", "mixin-3.expected.less");
 		});
 
-		it("Should sort included mixins with specified name. Test 4", function () {
+		it("Should preserve unknown named mixins across sort groups", function () {
 			let test = new Test(this, {
 				"sort-order": [["$include"], ["color"], ["$include media"]],
 			});
@@ -295,7 +295,7 @@ describe("Option `sort-order`, process", function () {
 			return test.shouldBeEqual("import.sass", "import.expected.sass");
 		});
 
-		it("Should sort @include-s", function () {
+		it("Should preserve the order of an unknown @include", function () {
 			let test = new Test(this, { "sort-order": [["$include", "color"]] });
 			return test.shouldBeEqual("include.sass", "include.expected.sass");
 		});
@@ -305,7 +305,7 @@ describe("Option `sort-order`, process", function () {
 			return test.shouldBeEqual("extend.sass", "extend.expected.sass");
 		});
 
-		it("Should sort @include-s with specified name. Test 1", function () {
+		it("Should preserve indented mixins with unknown output and content blocks", function () {
 			let test = new Test(this, {
 				"sort-order": [["$include"], ["color"], ["$include media"]],
 			});
@@ -315,7 +315,7 @@ describe("Option `sort-order`, process", function () {
 			);
 		});
 
-		it("Should sort @include-s with specified name. Test 2", function () {
+		it("Should preserve @include content at its original indentation", function () {
 			let test = new Test(this, {
 				"sort-order": [["$include"], ["color"], ["$include media"]],
 			});
@@ -397,12 +397,12 @@ describe("Option `sort-order`, process", function () {
 			return test.shouldBeEqual("import.scss", "import.expected.scss");
 		});
 
-		it("Should sort @include-s", function () {
+		it("Should preserve the order of an unknown @include", function () {
 			let test = new Test(this, { "sort-order": [["$include", "color"]] });
 			return test.shouldBeEqual("include.scss", "include.expected.scss");
 		});
 
-		it("Should sort @include-s with specified name", function () {
+		it("Should preserve unknown named @include statements across groups", function () {
 			let test = new Test(this, {
 				"sort-order": [["$include"], ["color"], ["$include media"]],
 			});
@@ -462,9 +462,9 @@ describe("Option `sort-order`, process", function () {
 			return test.shouldBeEqual("function.scss", "function.expected.scss");
 		});
 
-		it("Should keep CRLF line breaks between sorted nodes (#593)", function () {
+		it("Should keep CRLF and the order of declarations after unknown mixins (#593)", function () {
 			let test = new Test(this, { "sort-order": ["padding"] });
-			return test.shouldBeEqual("crlf.scss", "crlf.expected.scss");
+			return test.shouldBeEqual("crlf.scss");
 		});
 	});
 
@@ -479,14 +479,14 @@ describe("Option `sort-order`, process", function () {
 				});
 		});
 
-		it("Should sort `@include ns.foo` by `$include ns.foo`", function () {
+		it("Should preserve the order of namespaced mixins with unknown output", function () {
 			let test = new Test(this, {
 				"sort-order": [["$include ns.foo", "color"], ["$include"]],
 			});
 			return test.comb
 				.processString("a{@include bar;color:red;@include ns.foo;}", { syntax: "scss" })
 				.then(function (actual) {
-					assert.equal(actual, "a{@include ns.foo;color:red;@include bar;}");
+					assert.equal(actual, "a{@include bar;color:red;@include ns.foo;}");
 				});
 		});
 	});
@@ -656,12 +656,12 @@ describe("Option `sort-order`, process", function () {
 			let actual = await test.comb.processString("@m: {b: 1; a: 2;};", { syntax: "less" });
 			assert.equal(actual, "@m: {b: 1; a: 2;};");
 		});
-		it("Should not throw on a less raw statement", async function () {
+		it("Should preserve order across an opaque Less statement", async function () {
 			let test = new Test(this, { "sort-order": [["color"]] });
 			let actual = await test.comb.processString(".c{basically anything;color:red;}", {
 				syntax: "less",
 			});
-			assert.equal(actual, ".c{color:red;basically anything;}");
+			assert.equal(actual, ".c{basically anything;color:red;}");
 		});
 	});
 

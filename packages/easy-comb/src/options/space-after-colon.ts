@@ -49,7 +49,7 @@ export default defineOption({
 				next &&
 				!next.is("space") &&
 				!parent.first("customProperty") &&
-				/^(?:[a-zA-Z_\u0080-\uffff\\]|-[^\d.])/.test(next.toString())
+				/^(?:[a-zA-Z_\u0080-\uffff\\]|-[^\d.])/.test(next.toString() ?? "")
 			)
 				return null;
 

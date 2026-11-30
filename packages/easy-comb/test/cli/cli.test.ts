@@ -1,7 +1,7 @@
 // 命令行用例: 以子进程运行 src/cli.ts, 工作目录是带 .csscomb.json 的 fixture 目录.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Comb from "../../src/csscomb.ts";
@@ -89,6 +89,25 @@ describe("cli", function () {
 		it("reads stdin when no path is given and stdin is not a TTY", async function () {
 			const result = await run([], "a{color:#FFF}");
 			assert.deepEqual(result, { code: 0, stdout: "a{color: #fff}", stderr: "" });
+		});
+
+		it("preserves hard links and offers separate output via stdin", async function () {
+			const dir = mkdtempSync(path.join(fixture, ".hard-links-"));
+			try {
+				const source = path.join(dir, "source.css");
+				const linked = path.join(dir, "linked.css");
+				const input = "a{color:#FFF}";
+				writeFileSync(source, input);
+				linkSync(source, linked);
+				const result = await run([source]);
+				assert.equal(result.code, 1);
+				assert.match(result.stderr, /multiple hard links.*stdin.*separate file/);
+				assert.equal(statSync(source).ino, statSync(linked).ino);
+				assert.equal(readFileSync(linked, "utf8"), input);
+				assert.equal((await run(["-"], input)).stdout, "a{color: #fff}");
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
 		});
 
 		it("prints help and exits with 1 when no path is given and stdin is a TTY", async function () {

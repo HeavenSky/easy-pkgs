@@ -22,7 +22,7 @@ export default defineOption({
 		const spaces: Node[] = [];
 		let stop: Node | null = null;
 		(function collect(node: Node): boolean {
-			const text = node.toString();
+			const text = node.toString() ?? "";
 			if (!Array.isArray(node.content)) {
 				if (node.is("space")) {
 					spaces.unshift(node);
@@ -57,17 +57,16 @@ export default defineOption({
 		const leafTail =
 			last !== null &&
 			typeof last.content === "string" &&
-			last.toString().endsWith(last.content)
+			last.toString()?.endsWith(last.content)
 				? /[\n\r\f]\s*$/.exec(last.content)
 				: null;
 
-		if (leafTail && this.value) {
-			if (!last!.is("declarationDelimiter"))
-				last!.content = text(last!).replace(/\n\s*$/, "\n");
+		if (last && leafTail) {
+			last.content = text(last).slice(0, leafTail.index) + (this.value ? "\n" : "");
 			tail = "";
 		} else {
 			// 从末尾空白中的第一个换行起全部去掉(换行前的行尾空格保留), 再按需补一个换行; 只删一个 \n 时多余的换行要到下一次格式化才消失, 不幂等
-			tail = tail.replace(/\n\s*$/, "") + (this.value ? "\n" : "");
+			tail = tail.replace(/[\n\r\f]\s*$/, "") + (this.value ? "\n" : "");
 		}
 
 		if (!spaces.length) {
@@ -87,12 +86,6 @@ export default defineOption({
 	 * @returns List of detected values
 	 */
 	detect(ast: Node) {
-		const lastChild = ast.last();
-
-		if (lastChild && lastChild.is("space") && text(lastChild).indexOf("\n") !== -1) {
-			return [true];
-		} else {
-			return [false];
-		}
+		return [/[\n\r\f][ \t]*$/.test(ast.toString() ?? "")];
 	},
 });

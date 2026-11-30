@@ -284,12 +284,13 @@ export default defineOption({
 
 	syntax: ["css", "less", "sass", "scss"],
 
-	accepts: { boolean: [true] },
+	accepts: { boolean: [true, false] },
 
 	/**
 	 * Processes tree node.
 	 */
 	process: function (ast: Node) {
+		if (!this.value) return;
 		ast.traverseByType("block", function (node) {
 			oneline = true;
 
@@ -446,11 +447,9 @@ export default defineOption({
 				selector: getPropertyName,
 				getExtraSymbols: extraIndentProperty,
 				payload: function (info, i) {
-					if (node.get(i - 1) && node.get(i - 1)!.content) {
-						let nodeLength: number = text(node.get(i - 1)!).replace(
-							/^[ \t]*\n+/,
-							""
-						).length;
+					const previous = node.get(i - 1);
+					if (previous?.is("space")) {
+						let nodeLength: number = text(previous).replace(/^[ \t]*\n+/, "").length;
 						var sum = nodeLength + info.prefixLength;
 						getResult({ node: node, sum: sum, info: info, i: i });
 					}

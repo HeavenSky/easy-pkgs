@@ -18,7 +18,7 @@ export default defineOption({
 		const value = this.value;
 
 		ast.traverseByType("space", function (space) {
-			space.content = text(space).replace(/\t/, value);
+			space.content = text(space).replaceAll("\t", value);
 		});
 	},
 

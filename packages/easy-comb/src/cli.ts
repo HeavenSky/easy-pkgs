@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import CSScomb from "./csscomb.ts";
 import { loadConfigFile } from "./config.ts";
 import type { Config } from "./config.ts";
+import { DirectoryProcessError } from "./core.ts";
 import Errors from "./errors.ts";
 
 interface CliOptions {
@@ -63,7 +64,11 @@ async function main(): Promise<void> {
 	}
 
 	const { config, configPath } = await getConfig();
-	comb.configure(config);
+	try {
+		comb.configure(config);
+	} catch (error) {
+		fail((error as Error).message);
+	}
 	// 配置文件里的 exclude 相对配置文件所在目录; 内置配置仍相对 cwd.
 	if (configPath) comb._excludeBase = path.dirname(fs.realpathSync(configPath));
 
@@ -219,19 +224,24 @@ function applyTemplate(config: Config, base: string): void {
 }
 
 async function processFiles(files: string[]): Promise<void> {
-	let results: Array<number | undefined>;
-	try {
-		results = (await Promise.all(files.map(file => comb.processPath(file)))).flat();
-	} catch (error) {
-		// 文件系统错误(权限等)只打信息, 其他错误保留调用栈便于报告问题
+	const settled = await Promise.allSettled(files.map(file => comb.processPath(file)));
+	const results = settled.flatMap(result => {
+		if (result.status === "fulfilled") return result.value ?? [];
+		return result.reason instanceof DirectoryProcessError ? result.reason.completed : [];
+	});
+	const errors = settled.flatMap(result => {
+		if (result.status === "fulfilled") return [];
+		return result.reason instanceof AggregateError ? result.reason.errors : [result.reason];
+	});
+	for (const error of errors) {
 		const e = error as NodeJS.ErrnoException;
-		fail((e.code ? e.message : e.stack) || String(error));
+		process.stderr.write(((e.code ? e.message : e.stack) || String(error)) + os.EOL);
 	}
 
 	const tbchanged = results.reduce<number>((sum, isChanged) => sum + (isChanged || 0), 0);
-	const changed = options.lint ? 0 : tbchanged;
+	const changed = comb.lint ? 0 : tbchanged;
 
-	if (options.verbose) {
+	if (comb.verbose) {
 		const message = [
 			`${results.length} file${results.length === 1 ? "" : "s"} processed`,
 			`${changed} file${changed === 1 ? "" : "s"} fixed`,
@@ -240,7 +250,7 @@ async function processFiles(files: string[]): Promise<void> {
 		process.stdout.write(message);
 	}
 
-	process.exitCode = options.lint && tbchanged ? 1 : 0;
+	process.exitCode = errors.length || (comb.lint && tbchanged) ? 1 : 0;
 }
 
 async function processSTDIN(): Promise<void> {
@@ -256,5 +266,5 @@ async function processSTDIN(): Promise<void> {
 	}
 	process.stdout.write(output);
 	// 与文件分支一致: lint 模式下输入与格式化结果有差异时退出 1
-	process.exitCode = options.lint && output !== input ? 1 : 0;
+	process.exitCode = comb.lint && output !== input ? 1 : 0;
 }

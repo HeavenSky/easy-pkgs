@@ -54,11 +54,7 @@ describe("Option `remove-empty-rulesets`, process", function () {
 		});
 
 		it("Issue 201. Test 3", function () {
-			let test = new Test(
-				this,
-				{ "remove-empty-rulesets": false, "always-semicolon": true },
-				{ warns: true }
-			);
+			let test = new Test(this, { "remove-empty-rulesets": false, "always-semicolon": true });
 			let string = "#a {#b {} #d {}}";
 			return test.comb.processString(string, { syntax: "less" }).then(function (actual) {
 				assert.equal(actual, string);

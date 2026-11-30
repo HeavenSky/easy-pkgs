@@ -131,35 +131,26 @@ export default defineOption({
 		const detected: string[] = [];
 
 		ast.traverseByType("block", block => {
-			let prevDeclaration = false;
-			let nextDeclaration = false;
+			let afterDeclaration = false;
+			let spacing: string | undefined;
 
 			block.forEach(blockContent => {
 				if (blockContent.is("declaration")) {
-					if (prevDeclaration) {
-						prevDeclaration = false;
-						nextDeclaration = true;
-					} else {
-						prevDeclaration = true;
-						nextDeclaration = false;
-					}
-				} else if (prevDeclaration) {
-					if (blockContent.is("multilineComment")) {
-						// If there is comments between two declarations, then we need
-						// to clean up whitespace and new line characters before each
-						// comment keeping up the same characters after the comment.
-						detected.splice(-1);
-					} else if (blockContent.is("space")) {
-						detected.push(text(blockContent));
-					}
+					if (afterDeclaration && spacing !== undefined) detected.push(spacing);
+					afterDeclaration = true;
+					spacing = undefined;
+				} else if (blockContent.is("space")) {
+					spacing = (spacing ?? "") + text(blockContent);
+				} else if (
+					blockContent.is("multilineComment") ||
+					blockContent.is("singlelineComment")
+				) {
+					spacing = undefined;
+				} else if (!blockContent.is("declarationDelimiter")) {
+					afterDeclaration = false;
+					spacing = undefined;
 				}
 			});
-
-			if (!nextDeclaration) {
-				// Remove the last detected space content after the property
-				// declaration which does not have a pair for it in a block.
-				detected.splice(-1);
-			}
 		});
 
 		return detected;

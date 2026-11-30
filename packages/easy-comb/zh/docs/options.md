@@ -12,12 +12,12 @@ csscomb -d your.css
 ```
 
 这条命令打印 easy-comb 从 `your.css` 中检测到的每个选项及其取值；见[从样式表生成配置](detect-config.md)。
-[src/config/default.ts](../../src/config/default.ts) 里的内置配置设置了全部选项，可以当作每种取值的可用示例。
+[内置配置](../../src/config/default.ts)保留元素名的大小写。样式表中的元素名匹配不区分大小写时，可设置 `element-case`。
 
 ## 选项取值规则
 
 - **不配置的选项一律不生效。** 没写的选项不会改动任何东西。
-- 只接受 `true` 的选项（比如 `strip-spaces`、`unitless-zero`）靠不写来关闭；写 `false` 或其他值会触发警告，该选项被忽略。
+- 将 `strip-spaces`、`unitless-zero` 等布尔开关设为 `false` 即可关闭。为现有实例重新配置时也可以使用这些值。
 - 非法取值或未知选项名会触发 `console.warn` 警告并被忽略，其余选项照常生效。
 - 空白类选项（各个 `space-*` 选项和 `block-indent`）接受数字，表示若干个空格；也接受由空格、tab 和换行组成的字符串。换行之后的缩进由 `block-indent` 决定。
 - 只涉及花括号或分号的选项对缩进语法的 `.sass` 文件无效；`Config` 的注释里逐个标出了这些选项。

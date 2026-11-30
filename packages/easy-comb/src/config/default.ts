@@ -8,7 +8,6 @@ const defaultConfig: Config = {
 	"block-indent": 2,
 	"color-case": "lower",
 	"color-shorthand": true,
-	"element-case": "lower",
 	"eof-newline": true,
 	"leading-zero": true,
 	"lines-between-rulesets": 1,

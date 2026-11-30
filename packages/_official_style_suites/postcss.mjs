@@ -4,25 +4,35 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 
-export function postcssPasses(c) {
+export function postcssReference(c) {
 	const postcss = require("postcss");
 	const syntax = { css: postcss, scss: require("postcss-scss"), less: require("postcss-less") }[
 		c.syntax
 	];
 	// postcss-sass 在官方语料上几乎全部失败, 不安装, 缩进 Sass 视为 postcss 不通过
-	if (!syntax) return false;
+	if (!syntax) return null;
 	try {
 		const root = syntax.parse(c.src, { from: undefined });
-		if ((c.syntax === "css" ? root.toString() : root.toString(syntax)) !== c.src) return false;
+		const lossless = (c.syntax === "css" ? root.toString() : root.toString(syntax)) === c.src;
+		return { root, lossless };
+	} catch {
+		return null;
+	}
+}
+
+export function postcssPasses(c, reference = postcssReference(c)) {
+	if (!reference?.lossless) return false;
+	try {
 		const selectorParser = require("postcss-selector-parser");
 		const valueParser = require("postcss-value-parser");
 		let ok = true;
-		root.walkRules(n => {
-			if (ok && selectorParser().processSync(n.selector, { lossless: true }) !== n.selector)
-				ok = false;
+		reference.root.walkRules(n => {
+			const raw = n.raws.selector?.raw ?? n.selector;
+			if (ok && selectorParser().processSync(raw, { lossless: true }) !== raw) ok = false;
 		});
-		root.walkDecls(n => {
-			if (ok && valueParser(n.value).toString() !== n.value) ok = false;
+		reference.root.walkDecls(n => {
+			const raw = n.raws.value?.raw ?? n.value;
+			if (ok && valueParser(raw).toString() !== raw) ok = false;
 		});
 		return ok;
 	} catch {

@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 // 数字表示若干空格; 字符串可含空格, tab 与换行, 换行后的缩进由 block-indent 决定.
 type Space = string | number;
 
-// 各选项默认关闭; 只接受 `true` 的选项通过不写来关闭, 写其他值会被告警并忽略.
+// 布尔选项可显式设为 false, 也可省略以保持未配置状态.
 export interface Config {
 	/**
 	 * 命中的文件与目录不处理的 glob, 例如 `["node_modules/**"]`.
@@ -24,7 +24,7 @@ export interface Config {
 	template?: string;
 
 	/** 在最后一条声明或 mixin 后补分号; Less/SCSS 的嵌套值 `}` 后不补. 对 .sass 无效. */
-	"always-semicolon"?: true;
+	"always-semicolon"?: boolean;
 	/** 块内缩进(含 media query 与嵌套规则): 空格数, 或由空格/tab 组成的字符串. */
 	"block-indent"?: Space;
 	/** 十六进制颜色的大小写: `#FFF` → `#fff`. */
@@ -42,10 +42,11 @@ export interface Config {
 	/** 字符串引号风格; 保留已有的转义. */
 	quotes?: "single" | "double";
 	/** 删除只含空白的规则集, 包括 `@media` 内的. */
-	"remove-empty-rulesets"?: true;
+	"remove-empty-rulesets"?: boolean;
 	/**
 	 * 属性顺序: 属性名列表, 或分组列表(组间空一行).
-	 * 未列出的带前缀属性跟在其标准名之前; `--name` 按全名匹配, `$custom-property` 代表其余自定义属性;
+	 * 未列出的带前缀属性采用标准名的位置, 可能设置同一分写属性的声明保留原顺序.
+	 * `--name` 按全名匹配, `$custom-property` 代表其余自定义属性.
 	 * `...` 标记未列出属性的位置; 预处理器可用 `$variable` `$include` `$include 名称` `$extend` `$import`.
 	 */
 	"sort-order"?: string[] | string[][];
@@ -72,18 +73,22 @@ export interface Config {
 	/** 声明之间 `;` 之后的空白; `"\n"` 让每条声明独占一行. 对 .sass 无效. */
 	"space-between-declarations"?: Space;
 	/** 去掉行尾空白与文件末尾多余的空行. */
-	"strip-spaces"?: true;
+	"strip-spaces"?: boolean;
 	/** 把 tab 替换为该数量的空格. */
 	"tab-size"?: number;
 	/** 去掉零值的单位: `0px` → `0`. */
-	"unitless-zero"?: true;
+	"unitless-zero"?: boolean;
 	/** 对齐带厂商前缀的属性与值. */
-	"vendor-prefix-align"?: true;
+	"vendor-prefix-align"?: boolean;
 }
 
 // 供配置文件获得类型提示: `export default defineConfig({...})`.
 export function defineConfig(config: Config): Config {
 	return config;
+}
+
+export function isConfigObject(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 // 同一目录下按此顺序取第一个存在的文件.
@@ -109,7 +114,11 @@ export const CONFIG_FILES = [
  */
 export async function loadConfigFile(file: string): Promise<Config> {
 	const fullPath = path.resolve(file);
-	if (fullPath.endsWith(".json")) return JSON.parse(readFileSync(fullPath, "utf8"));
+	if (fullPath.endsWith(".json")) {
+		const config: unknown = JSON.parse(readFileSync(fullPath, "utf8"));
+		if (!isConfigObject(config)) throw new Error("Config must be an object.");
+		return config;
+	}
 
 	// import() 下 CommonJS 的 module.exports 也落在 default 上.
 	let exported;
@@ -120,9 +129,8 @@ export async function loadConfigFile(file: string): Promise<Config> {
 	}
 	let config = exported.default;
 	// 由 TS/Babel 转译出的 CommonJS 配置把对象放在 exports.default 上.
-	if (config && config.__esModule && "default" in config) config = config.default;
-	if (!config || typeof config !== "object")
-		throw new Error(`Config file ${file} must export an object.`);
+	if (isConfigObject(config) && config.__esModule && "default" in config) config = config.default;
+	if (!isConfigObject(config)) throw new Error(`Config file ${file} must export an object.`);
 	return config;
 }
 

@@ -20,7 +20,7 @@ export default defineOption({
 				number.content = text(number).replace(/^0+(?=\.)/, "");
 			} else if (number.content[0] === ".") {
 				// 紧跟在数字或标识符后(`3e-2.1`)时补零会与前一个 token 粘连, 变成 `3e-20.1`
-				if (prev && /\w$/.test(prev.toString())) return;
+				if (prev && /\w$/.test(prev.toString() ?? "")) return;
 				number.content = "0" + number.content;
 			}
 		};

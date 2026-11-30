@@ -2,6 +2,7 @@ import gonzales from "easy-gonz";
 import type { Node } from "easy-gonz";
 import { children, text } from "../node.ts";
 import { defineOption } from "../option.ts";
+import { propertiesConflict } from "../property-effects.ts";
 
 // 属性在排序表中的位置: 组序号与组内序号.
 interface OrderEntry {
@@ -31,6 +32,7 @@ interface ExtendedNode {
 	lineEnd?: Node;
 	less?: LessDependency;
 	deps?: Dependency;
+	property?: string;
 }
 
 // scss / sass 里决定求值先后的信息: 变量声明, @include / @import 这类不透明语句, 普通声明.
@@ -51,7 +53,7 @@ interface Dependency {
 // less 里决定先后的信息: mixin 调用会在调用处输出声明, 与同名属性的声明, 以及其他 mixin 调用保持先后.
 interface LessDependency {
 	include: boolean;
-	// 声明的属性族, 或 mixin 调用能解析到的本文件定义里输出的属性族; 解析不到时为 null(沿用上游行为, 可以移动)
+	// 声明或可解析的 mixin 输出的属性; null 表示输出未知.
 	families: Set<string> | null;
 }
 
@@ -84,7 +86,7 @@ export default defineOption({
 	setValue(value: unknown): Order {
 		if (!Array.isArray(value)) throw new Error("The option accepts only array of properties.");
 
-		const order: Order = {};
+		const order: Order = Object.create(null);
 
 		if (typeof value[0] === "string") {
 			// If there is only one group of properties.
@@ -105,15 +107,16 @@ export default defineOption({
 	process(ast: Node, config: Record<string, unknown>) {
 		this._config = config;
 		this._globals = new Set();
-		const lineBreak = ast.syntax === "sass" && ast.toString().match(/\r\n|[\n\r\f]/);
+		const source = ast.toString();
+		if (source === undefined) return;
+		const lineBreak = ast.syntax === "sass" && source.match(/\r\n|[\n\r\f]/);
 		this._lineBreak = lineBreak ? lineBreak[0] : "\n";
 		this._eofBlocks = new Set();
 		if (ast.syntax === "sass") this._collectEofBlocks(ast);
 		if (ast.syntax === "scss" || ast.syntax === "sass") {
 			const re = /\$((?:[\w-]|[\x80-\uffff]|\\.)+)\s*:[^;\n]*!global\b/g;
-			const text = ast.toString();
 			let m: RegExpExecArray | null;
-			while ((m = re.exec(text))) this._globals.add(this._normalizeVariable(m[1]));
+			while ((m = re.exec(source))) this._globals.add(this._normalizeVariable(m[1]));
 		}
 		this._lessMixins = new Map();
 		this._lessFamilies = new Map();
@@ -122,6 +125,7 @@ export default defineOption({
 		ast.traverseByType("block", (block, i, parent) => {
 			// `@function` 体内是有先后依赖的语句, 排序会改变语义.
 			if (this._isFunctionBody(parent)) return;
+			if (block.syntax === "css" && parent?.is("value")) return;
 			// less 的分离规则集 / 映射(`@map: {...}`): `@map[]` 取最后一项, 里面的先后有意义
 			if (block.syntax === "less" && parent && parent.is("value")) return;
 			this._inFlow =
@@ -279,15 +283,20 @@ export default defineOption({
 			y = b.less!;
 		if (x.include && y.include) {
 			if (a.groupIndex === b.groupIndex && a.propertyIndex === b.propertyIndex) return true;
-			return Boolean(
-				x.families && y.families && [...x.families].some(f => y.families!.has(f))
-			);
+			return !x.families || !y.families || this._propertiesOverlap(x.families, y.families);
 		}
 		if (x.include === y.include) return false;
 		const include = x.include ? x : y;
 		const plain = x.include ? y : x;
-		if (!include.families || !plain.families) return false;
-		return [...plain.families].some(f => f === "*" || include.families!.has(f));
+		return (
+			Boolean(plain.families) &&
+			(!include.families || this._propertiesOverlap(plain.families!, include.families))
+		);
+	},
+
+	_propertiesOverlap(left: Set<string>, right: Set<string>): boolean {
+		for (const a of left) for (const b of right) if (propertiesConflict(a, b)) return true;
+		return false;
 	},
 
 	_getLessDependency(node: Node): LessDependency {
@@ -296,25 +305,19 @@ export default defineOption({
 			return { include: true, families: blocks ? this._lessBlockFamilies(blocks) : null };
 		}
 		if (node.is("declaration")) {
-			const property = node.first("property");
-			const head = property && property.first();
-			if (!property || (head && head.is("variable")))
-				return { include: false, families: null };
-			const name = property.toString().trim();
-			// 插值属性名不知道是哪个属性, 与所有能解析的 mixin 调用保持先后
-			return {
-				include: false,
-				families: new Set([/[@$]\{/.test(name) ? "*" : this._family(name)]),
-			};
+			const name = this._declarationProperty(node);
+			return { include: false, families: name ? new Set([name]) : null };
 		}
 		return { include: false, families: null };
 	},
 
-	// 属性族: 去掉厂商前缀后取第一段, 简写与分写(`border` 与 `border-top`)归为一族
-	_family(prop: string): string {
-		const p = prop.toLowerCase();
-		if (p.startsWith("--")) return p;
-		return p.replace(/^-(?:webkit|moz|ms|o|khtml)-/, "").split("-")[0];
+	_declarationProperty(node: Node): string | undefined {
+		if (!node.is("declaration")) return;
+		const property = node.first("property") ?? node.first("customProperty");
+		if (!property || property.first()?.is("variable")) return;
+		const name = property.toString()?.trim();
+		if (!name) return;
+		return /[#@$]\{/.test(name) ? "*" : name.startsWith("--") ? name : name.toLowerCase();
 	},
 
 	// mixin 名: 开头的类名 / id 序列(去掉空格与 `>`)
@@ -343,8 +346,8 @@ export default defineOption({
 			if (node.is("mixin")) add(this._lessMixinName(node), node.first("block"));
 			if (node.is("ruleset")) {
 				node.forEach("selector", selector => {
-					const text = selector.toString().trim();
-					if (/^(?:[.#][\w-]+)+$/.test(text)) add(text, node.first("block"));
+					const text = selector.toString()?.trim();
+					if (text && /^(?:[.#][\w-]+)+$/.test(text)) add(text, node.first("block"));
 				});
 			}
 		});
@@ -359,11 +362,11 @@ export default defineOption({
 		return (last && this._lessMixins.get(last[0])) || null;
 	},
 
-	// mixin 定义块输出的属性族, 含其中再调用的 mixin; 嵌套规则输出到别的选择器, 不算
+	// mixin 会输出嵌套规则或无法静态判断的语句时, 调用处的层叠影响按未知处理.
 	_lessBlockFamilies(blocks: Node[], visiting: Set<Node> = new Set()): Set<string> {
 		const result = new Set<string>();
 		for (const block of blocks) {
-			if (visiting.has(block)) continue;
+			if (visiting.has(block)) return new Set(["*"]);
 			let cached = this._lessFamilies.get(block);
 			if (!cached) {
 				visiting.add(block);
@@ -376,6 +379,9 @@ export default defineOption({
 						const inner = this._resolveLessMixin(child);
 						if (inner)
 							this._lessBlockFamilies(inner, visiting).forEach(f => cached!.add(f));
+						else cached.add("*");
+					} else if (child.is("atrule") || child.is("ruleset") || child.is("raw")) {
+						cached.add("*");
 					}
 				}
 				visiting.delete(block);
@@ -478,7 +484,7 @@ export default defineOption({
 		}
 
 		let includeMixinName = "$include " + mixinName;
-		return this.value.hasOwnProperty(includeMixinName) ? includeMixinName : "$include";
+		return Object.hasOwn(this.value, includeMixinName) ? includeMixinName : "$include";
 	},
 
 	_getSortableName(node: Node): string | undefined {
@@ -519,8 +525,8 @@ export default defineOption({
 		// 只有 `--` 的空名字自定义属性没有子节点
 		const ident = customProperty.first();
 		let name = "--" + (ident ? ident.content : "");
-		if (this.value.hasOwnProperty(name)) return name;
-		return this.value.hasOwnProperty("$custom-property") ? "$custom-property" : name;
+		if (Object.hasOwn(this.value, name)) return name;
+		return Object.hasOwn(this.value, "$custom-property") ? "$custom-property" : name;
 	},
 
 	_getSpacesAndCommentsAfterNode(node: Node, i: number): number[] {
@@ -602,7 +608,8 @@ export default defineOption({
 		at: number,
 		trailingDelimiter = false
 	): void {
-		const insert = (child: Node) => children(node).splice(at, 0, child);
+		const inserted: Node[] = [];
+		const insert = (child: Node) => inserted.push(child);
 		if (node.syntax === "sass" && !trailingDelimiter) this._keepBlockEnd(node, nodesToSort);
 		// 块里剩下的换行只有在最后一条语句自带结尾换行时才是多余的; 最后一条语句不带换行时它就是块末换行, 删了会和下一行并成一行
 		// (文件末尾的块除外, 那里的换行由 eof-newline 处理)
@@ -624,7 +631,7 @@ export default defineOption({
 			const endsWithLineBreak =
 				node.syntax === "sass" && this._endsWithLineBreak(currentNode);
 
-			if (node.syntax === "sass" && spacesBeforeNode.length) {
+			if (node.syntax === "sass" && spacesBeforeNode[0]?.is("space")) {
 				let space = spacesBeforeNode[0];
 				space.content = text(space).replace(/\r\n|[\n\r\f]/, "");
 			}
@@ -702,6 +709,10 @@ export default defineOption({
 				insert(spacesBeforeNode[j]);
 			}
 		}
+		if (inserted.length)
+			node.content = children(node)
+				.slice(0, at)
+				.concat(inserted.reverse(), children(node).slice(at));
 	},
 
 	/**
@@ -716,6 +727,7 @@ export default defineOption({
 	 * scss 嵌套属性(`font: { family: x; }`)的 value 以块结尾, 后面不补分隔符(#622).
 	 */
 	_endsWithBlock(node: Node): boolean {
+		if (node.syntax === "css" || node.first("customProperty")) return false;
 		const value = node.is("declaration") ? node.last("value") : null;
 		if (!value || !Array.isArray(value.content)) return false;
 		for (let k = value.content.length - 1; k >= 0; k--) {
@@ -747,6 +759,15 @@ export default defineOption({
 	},
 
 	_processBlock(block: Node): void {
+		if (!Array.isArray(block.content)) return;
+		let undelimitedDeclaration = false;
+		for (const child of children(block)) {
+			if (block.syntax === "sass" && child.is("include") && child.first("block")) return;
+			if (block.syntax !== "sass" && child.is("singlelineComment") && undelimitedDeclaration)
+				return;
+			if (child.is("space") && !/[\n\r\f]/.test(text(child))) continue;
+			undelimitedDeclaration = child.is("declaration") && !this._hasInnerDelimiter(child);
+		}
 		// Check every child node.
 		// If it is declaration (property-value pair, e.g. `color: tomato`),
 		// or @-rule (e.g. `@include nani`),
@@ -758,12 +779,11 @@ export default defineOption({
 		let nodesToSort = this._separateSortablesFromBlock(block, barriers);
 		const first = nodesToSort[0];
 
-		// css / less 沿用上游行为: 全部提到块首排序. scss / sass 按顺序求值, 只在不改变求值结果的范围内移动.
-		const ordered = block.syntax === "scss" || block.syntax === "sass";
-		if (!ordered || !nodesToSort.length) {
+		if (!barriers.length || !nodesToSort.length) {
 			this._sortNodes(nodesToSort);
 			this._keepLeadingSpace(first, nodesToSort[0]);
 			this._insertSortablesToBlock(nodesToSort, block, 0);
+			this._ensureLineCommentBreaks(block);
 			return;
 		}
 
@@ -782,6 +802,30 @@ export default defineOption({
 			if (k > 0 && block.get(index) && block.get(index)!.is("declarationDelimiter")) index++;
 			this._insertSortablesToBlock(list, block, index, k < slots.length - 1);
 		}
+		this._ensureLineCommentBreaks(block);
+	},
+
+	_ensureLineCommentBreaks(block: Node): void {
+		if (block.syntax === "sass") return;
+		const result: Node[] = [];
+		let needsBreak = false;
+		for (const node of children(block)) {
+			if (node.is("space")) {
+				if (/[\n\r\f]/.test(text(node))) needsBreak = false;
+			} else {
+				if (needsBreak)
+					result.push(
+						gonzales.createNode({ type: "space", content: "\n", syntax: block.syntax })
+					);
+				needsBreak = node.is("singlelineComment");
+			}
+			result.push(node);
+		}
+		if (needsBreak)
+			result.push(
+				gonzales.createNode({ type: "space", content: "\n", syntax: block.syntax })
+			);
+		block.content = result;
 	},
 
 	/**
@@ -826,11 +870,17 @@ export default defineOption({
 	 * 节点能否移到不参与排序的语句 barrier 之前.
 	 */
 	_canCross(n: ExtendedNode, barrier: Node): boolean {
-		const deps = n.deps!;
+		const deps = n.deps;
+		if (!deps) {
+			if (!n.property || n.less?.include || (!barrier.is("ruleset") && !barrier.is("atrule")))
+				return false;
+			return !this._declaresProperty(barrier, n.property);
+		}
 		if (deps.isImport || deps.global) return false;
 		const CROSSABLE = ["ruleset", "conditionalStatement", "loop", "mixin", "atrule"];
 		if (CROSSABLE.indexOf(barrier.type) === -1) return false;
 		const text = barrier.toString();
+		if (text === undefined) return false;
 		if (barrier.is("atrule")) {
 			const name = this._atruleName(barrier);
 			// @content 输出调用方传入的内容, 越过它会改变输出先后
@@ -849,6 +899,7 @@ export default defineOption({
 			return false;
 		// 语句里有同名属性时, 越过它会改变哪一个声明生效
 		if (deps.property && this._declaresProperty(barrier, deps.property)) return false;
+		if (deps.kind === "opaque" && this._containsType(barrier, "declaration")) return false;
 		if (deps.refs.size) {
 			if (/!global\b/.test(text) || this._containsType(barrier, "include")) return false;
 			for (const name of this._collectVariableAssignments(text)) {
@@ -874,10 +925,11 @@ export default defineOption({
 
 	// 嵌套规则里的声明作用于别的选择器, 不算
 	_declaresProperty(node: Node, property: string): boolean {
-		if (node.is("ruleset")) return false;
+		if (node.is("include") || node.is("raw")) return true;
 		if (node.is("declaration")) {
-			const own = node.first("property");
-			return Boolean(own) && own!.toString().trim().toLowerCase() === property;
+			const own = this._declarationProperty(node);
+			if (own && propertiesConflict(own, property)) return true;
+			return Boolean(node.last("value")?.contains("block"));
 		}
 		if (!Array.isArray(node.content)) return false;
 		return node.content.some((child: Node) => this._declaresProperty(child, property));
@@ -905,7 +957,7 @@ export default defineOption({
 	},
 
 	_getDependency(node: Node): Dependency {
-		const text = node.toString().replace(/\/\*[\s\S]*?\*\//g, "");
+		const text = (node.toString() ?? "").replace(/\/\*[\s\S]*?\*\//g, "");
 		const refs = this._collectVariableRefs(text);
 		const hasCall = /[\w-]\(/.test(text);
 		const reflective =
@@ -925,16 +977,15 @@ export default defineOption({
 			const property = node.first("property");
 			const head = property && property.first();
 			if (head && head.is("variable")) {
-				const name = this._collectVariableRefs(property!.toString());
+				const source = property!.toString() ?? "";
+				const name = this._collectVariableRefs(source);
 				const declares = [...name][0];
-				const valueRefs = this._collectVariableRefs(
-					text.slice(property!.toString().length)
-				);
+				const valueRefs = this._collectVariableRefs(text.slice(source.length));
 				// `!global` 或控制指令块里的赋值会改写外层变量, @include 也能读到
 				const global = this._inFlow || /!global\b/.test(text);
 				return { kind: "variable", declares, refs: valueRefs, hasCall, reflective, global };
 			}
-			const name = property ? property.toString().trim().toLowerCase() : undefined;
+			const name = this._declarationProperty(node);
 			return { kind: "plain", property: name, refs, hasCall, reflective };
 		}
 		return { kind: "plain", refs, hasCall, reflective };
@@ -944,12 +995,13 @@ export default defineOption({
 	 * a 原本在 b 之前时, 二者是否必须保持先后(交换会改变求值结果).
 	 */
 	_conflicts(a: ExtendedNode, b: ExtendedNode): boolean {
+		if (a.property && b.property && propertiesConflict(a.property, b.property)) return true;
 		if (a.less && b.less) return this._lessConflicts(a, b);
 		const x = a.deps,
 			y = b.deps;
 		if (!x || !y) return false;
 		// @include 之间沿用上游行为可以互换; @include / @import 与变量声明, @import 与 @include 保持先后
-		if (x.kind === "opaque" && y.kind === "opaque") return Boolean(x.isImport || y.isImport);
+		if (x.kind === "opaque" && y.kind === "opaque") return true;
 		if (x.kind === "opaque" && y.kind === "variable")
 			return y.global || x.isImport || x.refs.has(y.declares!);
 		if (y.kind === "opaque" && x.kind === "variable")
@@ -970,6 +1022,7 @@ export default defineOption({
 		) {
 			const plain = x.kind === "plain" ? x : y;
 			const opaque = x.kind === "plain" ? y : x;
+			if (plain.property && !opaque.isImport) return true;
 			for (const name of plain.refs) {
 				if (opaque.isImport || opaque.assigns!.has(name) || this._globals.has(name))
 					return true;
@@ -1019,20 +1072,19 @@ export default defineOption({
 	 * @param node Space node.
 	 */
 	_removeEmptyLines(node: Node): void {
-		node.content = text(node).replace(/\n[\s\t\n\r]*\n/, "\n");
+		if (node.is("space")) node.content = text(node).replace(/\n[\s\t\n\r]*\n/, "\n");
 	},
 
 	// barriers 收集块里不参与排序的语句(嵌套规则, 控制指令, 其他 @-规则等), 按原顺序.
 	_separateSortablesFromBlock(block: Node, barriers: Node[] = []): ExtendedNode[] {
 		let sortables: ExtendedNode[] = [];
-		let nodesToDelete: number[] = [];
-		const BARRIERS = ["ruleset", "conditionalStatement", "loop", "mixin", "atrule"];
+		const nodesToDelete = new Set<number>();
 
 		// Don't cache `block.length` since we may insert new nodes into it.
 		for (let i = 0; i < block.length; i++) {
 			let node = block.get(i)!;
 			if (!this._isAcceptableNode(node)) {
-				if (BARRIERS.indexOf(node.type) !== -1) barriers.push(node);
+				if (!node.is("declarationDelimiter")) barriers.push(node);
 				continue;
 			}
 
@@ -1046,23 +1098,23 @@ export default defineOption({
 
 			let extendedNode = this._extendNode(block, i, spacesBeforeNode);
 			if (!extendedNode) {
-				if (BARRIERS.indexOf(node.type) !== -1) barriers.push(node);
+				barriers.push(node);
 				continue;
 			}
 
+			extendedNode.slot = barriers.length;
+			extendedNode.property = this._declarationProperty(extendedNode.node);
 			if (block.syntax === "scss" || block.syntax === "sass") {
-				extendedNode.slot = barriers.length;
 				extendedNode.deps = this._getDependency(extendedNode.node);
 			} else if (block.syntax === "less") {
 				extendedNode.less = this._getLessDependency(extendedNode.node);
 			}
-			nodesToDelete = nodesToDelete.concat(extendedNode.nodesToDelete!);
+			for (const index of extendedNode.nodesToDelete!) nodesToDelete.add(index);
 			i = extendedNode.endIndex!;
 			sortables.push(extendedNode);
 		}
 
-		nodesToDelete.sort((a, b) => a - b);
-		for (let x = nodesToDelete.length - 1; x > -1; x--) block.removeChild(nodesToDelete[x]);
+		block.content = children(block).filter((_, index) => !nodesToDelete.has(index));
 
 		return sortables;
 	},
@@ -1107,7 +1159,7 @@ export default defineOption({
 		let name: any = first && first.content;
 		if (Array.isArray(name)) name = name[0] && name[0].content;
 		// 属性名含插值, 或是 less 的 `&:extend` 等非常规声明时没有简单的标识符, 用属性原文排序
-		if (typeof name !== "string") return property ? property.toString() : "";
+		if (typeof name !== "string") return property?.toString() ?? "";
 		return property!.is("customProperty") ? "--" + name : name;
 	},
 
@@ -1142,21 +1194,26 @@ export default defineOption({
 		};
 
 		// scss / sass 里有依赖的节点(变量的声明与使用, @import 与其后的语句等)保持原先后: 每次取出前驱都已排好的节点里排序最靠前的
-		if (!nodes.some(n => n.deps || n.less)) {
-			nodes.sort(compare);
-			return;
-		}
-		const rest = nodes.slice().sort((a, b) => a.i - b.i);
-		const result: ExtendedNode[] = [];
-		while (rest.length) {
-			let best = -1;
-			for (let k = 0; k < rest.length; k++) {
-				let blocked = false;
-				for (let m = 0; m < k && !blocked; m++) blocked = this._conflicts(rest[m], rest[k]);
-				if (blocked) continue;
-				if (best === -1 || compare(rest[k], rest[best]) < 0) best = k;
+		const original = nodes.slice().sort((a, b) => a.i - b.i);
+		const preferred = original.slice().sort(compare);
+		if (preferred.every((node, i) => node === original[i])) return;
+		const indegree = new Map(original.map(node => [node, 0]));
+		const successors = new Map(original.map(node => [node, [] as ExtendedNode[]]));
+		for (let i = 0; i < original.length; i++) {
+			for (let j = i + 1; j < original.length; j++) {
+				if (!this._conflicts(original[i], original[j])) continue;
+				successors.get(original[i])!.push(original[j]);
+				indegree.set(original[j], indegree.get(original[j])! + 1);
 			}
-			result.push(rest.splice(best, 1)[0]);
+		}
+		const result: ExtendedNode[] = [];
+		while (preferred.length) {
+			const [node] = preferred.splice(
+				preferred.findIndex(node => indegree.get(node) === 0),
+				1
+			);
+			result.push(node);
+			for (const next of successors.get(node)!) indegree.set(next, indegree.get(next)! - 1);
 		}
 		nodes.splice(0, nodes.length, ...result);
 	},

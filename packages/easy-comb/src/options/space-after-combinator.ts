@@ -63,8 +63,8 @@ export default defineOption({
 
 		ast.traverseByType("combinator", function (combinator, i, parent) {
 			if (!parent || i === undefined) return;
-			const nextNode = parent.get(i + 1)!;
-
+			const nextNode = parent.get(i + 1);
+			if (!nextNode) return;
 			if (nextNode.is("space")) {
 				detected.push(text(nextNode));
 			} else {

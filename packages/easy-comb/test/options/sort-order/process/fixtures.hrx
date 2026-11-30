@@ -566,9 +566,9 @@ div { color: tomato; @import "foo.css"; }
 <===> less/mixin-2.expected.less
 .test {
     .test1();
+    color: tomato;
     .test2();
     top: 0;
-    color: tomato;
     }
 
 <===> less/mixin-2.less
@@ -581,9 +581,9 @@ div { color: tomato; @import "foo.css"; }
 
 <===> less/mixin-3.expected.less
 .foo {
-    .linear-gradient(#fff; #000);
     border: 1px solid #f00;
     color: #0f0;
+    .linear-gradient(#fff; #000);
 }
 
 <===> less/mixin-3.less
@@ -595,13 +595,12 @@ div { color: tomato; @import "foo.css"; }
 
 <===> less/mixin-4.expected.less
 .block {
-    .last;
-    .hide-text;
-
     color: black;
 
     .media("lap");
     .media("palm");
+    .last;
+    .hide-text;
 }
 
 <===> less/mixin-4.less
@@ -730,15 +729,15 @@ div
 
 <===> sass/include-specified-1.expected.sass
 .block
-  +last
-  +hide-text
-
   color: black
-
   +media(lap)
     color: green
+
   +media(palm)
     color: red
+
+  +last
+  +hide-text
 
 <===> sass/include-specified-1.sass
 .block
@@ -754,15 +753,15 @@ div
 
 <===> sass/include-specified-2.expected.sass
 .block
-  @include last
-  @include hide-text
-
   color: black
-
   @include media(lap)
     color: green
+
   @include media(palm)
     color: red
+
+  @include last
+  @include hide-text
 
 <===> sass/include-specified-2.sass
 .block
@@ -778,8 +777,8 @@ div
 
 <===> sass/include.expected.sass
 div
-  @include nani
   color: tomato
+  @include nani
 
 <===> sass/include.sass
 div
@@ -825,14 +824,14 @@ $contest_color: #ffc33c
       span
         display: block
     .tooltip-inner
-      font-size: 10pt
-      text-align: justify
       h6
         color: white
         font-family: bold_mic_font
         font-size: 12pt
         margin: 0
         text-align: center
+      font-size: 10pt
+      text-align: justify
 
 <===> sass/issue-332-2.sass
 $contest_color: #ffc33c
@@ -884,12 +883,14 @@ $contest_color: #ffc33c
 
 <===> sass/issue-332.expected.sass
 .block
-  color: black
-
   +media(lap)
     color: green
+
   +media(palm)
     color: red
+
+  color: black
+
   +last
   +hide-text
 
@@ -1098,9 +1099,6 @@ div { color: tomato; @import "foo.css"; }
 
 <===> scss/include-specified.expected.scss
 .block {
-    @include last;
-    @include hide-text;
-
     color: black;
 
     @include media("lap") {
@@ -1109,6 +1107,8 @@ div { color: tomato; @import "foo.css"; }
     @include media("palm") {
         color: red;
     }
+    @include last;
+    @include hide-text;
 }
 
 <===> scss/include-specified.scss
@@ -1125,7 +1125,7 @@ div { color: tomato; @import "foo.css"; }
 }
 
 <===> scss/include.expected.scss
-div { @include nani; color: tomato; }
+div { color: tomato; @include nani; }
 
 <===> scss/include.scss
 div { color: tomato; @include nani; }
@@ -1207,36 +1207,35 @@ div { color: tomato; @include nani; }
 a {
     $red: tomato;
 
-    position: $tomato;
-
     leftover: yay;
     border: 1px solid;
 
     @include nani;
+    position: $tomato;
 
     font: 20px/16px Arial, sans-serif;
 }
 b {
     $red: tomato;
 
-    position: $tomato;
-
-    leftover: yay;
     border: 1px solid;
 
     @include nani;
+    position: $tomato;
+
+    leftover: yay;
 
     font: 20px/16px Arial, sans-serif;
 }
 c {
     $red: tomato;
 
-    position: $tomato;
-
-    leftover: yay;
     border: 1px solid;
 
     @include nani;
+    position: $tomato;
+
+    leftover: yay;
 
     font: 20px/16px Arial, sans-serif;
 }

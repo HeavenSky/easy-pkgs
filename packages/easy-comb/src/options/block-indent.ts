@@ -47,22 +47,28 @@ export default defineOption({
 	detect(ast: Node) {
 		const detected: string[] = [];
 
-		ast.traverse(function (node) {
-			// Continue only with non-empty {...} blocks:
-			if ((!node.is("atrulers") && !node.is("block")) || !node.length) return;
-
-			node.eachFor("space", function (whitespaceNode) {
-				const spaces: string = text(whitespaceNode);
-				const lastIndex = spaces.lastIndexOf("\n");
-
-				// Do not continue if there is no line break:
-				if (lastIndex < 0) return;
-
-				// Number of spaces from beginning of line:
-				const spacesLength = spaces.slice(lastIndex + 1).length + 1;
-				detected.push(Array.from({ length: spacesLength }).join(" "));
+		function visit(node: Node, level: number) {
+			if (node.is("value")) return;
+			const isBlock = node.is("atrulers") || node.is("block");
+			if (isBlock) level++;
+			let spacing = node.syntax === "sass" ? "\n" : "";
+			node.forEach(child => {
+				if (isBlock && child.is("space")) {
+					spacing += text(child);
+					return;
+				}
+				if (isBlock) {
+					const indent = /[\n\r\f]([ \t]*)$/.exec(spacing)?.[1];
+					if (indent !== undefined && indent.length % level === 0) {
+						const step = indent.slice(0, indent.length / level);
+						if (step.repeat(level) === indent) detected.push(step);
+					}
+					spacing = child.is("declarationDelimiter") ? (child.toString() ?? "") : "";
+				}
+				visit(child, level);
 			});
-		});
+		}
+		visit(ast, 0);
 
 		return detected;
 	},

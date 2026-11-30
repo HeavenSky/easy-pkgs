@@ -1,7 +1,7 @@
 import gonzales from "easy-gonz";
 import type { Node } from "easy-gonz";
 import { defineOption } from "../option.ts";
-import { text, children } from "../node.ts";
+import { text, children, sourcePosition } from "../node.ts";
 
 const IMPORT_LIKE = ["import", "use", "forward", "charset"];
 
@@ -35,31 +35,17 @@ export default defineOption({
 	 ** pass numbers through, but creates a string of spaces of the same length.
 	 */
 	setValue(value: unknown): number {
-		let valueType = typeof value;
-
-		if (valueType !== "number") {
-			throw new Error("Value must be a number.");
+		if (typeof value !== "number" || value < 0 || !Number.isSafeInteger(Math.round(value))) {
+			throw new Error(
+				"Value must be a finite non-negative number that rounds to a safe integer."
+			);
 		}
 
-		return value as number;
+		return Math.round(value);
 	},
 
 	buildSpacing(syntax: string | undefined): string {
-		let spacing = "";
-		let numNewLines = 0;
-		let newLinesOffset = 1;
-
-		if (syntax === "sass") {
-			newLinesOffset = 0;
-		}
-
-		numNewLines = Math.round(this.value) + newLinesOffset;
-
-		for (let i = 0; i < numNewLines; i++) {
-			spacing += "\n";
-		}
-
-		return spacing;
+		return "\n".repeat(this.value + (syntax === "sass" ? 0 : 1));
 	},
 
 	/**
@@ -205,6 +191,7 @@ export default defineOption({
 					indent
 				);
 			} else {
+				if (node.syntax === "sass" && !Array.isArray(prevChild.content)) return;
 				// 每次插入新节点: 共享同一实例时, 后续选项改一处会波及所有插入点.
 				const moved = this.takeTrailingSpace(prevChild);
 				const content = this.spacing(
@@ -213,10 +200,9 @@ export default defineOption({
 					node.syntax,
 					this.lineIndent(node, prevChild)
 				);
-				prevChild.insert(
-					prevChild.length,
-					gonzales.createNode({ type: "space", content, syntax: node.syntax })
-				);
+				const space = gonzales.createNode({ type: "space", content, syntax: node.syntax });
+				if (node.syntax === "sass") prevChild.insert(prevChild.length, space);
+				else node.insert(children(node).indexOf(prevChild) + 1, space);
 			}
 		}
 	},
@@ -229,7 +215,7 @@ export default defineOption({
 	takeTrailingSpace(node: Node): string {
 		const spaces: Node[] = [];
 		(function collect(n: Node): boolean {
-			const text = n.toString();
+			const text = n.toString() ?? "";
 			if (!Array.isArray(n.content)) {
 				if (n.is("space")) {
 					spaces.unshift(n);
@@ -270,7 +256,7 @@ export default defineOption({
 		indent: string
 	): string {
 		const lineEnd = content.match(/\r\n|[\n\r\f]/);
-		const afterLineEnd = Boolean(before) && /[\n\r\f]$/.test(before!.toString());
+		const afterLineEnd = Boolean(before) && /[\n\r\f]$/.test(before!.toString() ?? "");
 		const keepLineEnd =
 			syntax === "sass" && Boolean(before) && lineEnd !== null && !afterLineEnd;
 		// 与上一条语句同行(`a {} .b {}`)时没有现成的缩进, 换行后沿用上一条语句开头所在行的缩进(block-indent 已经排好;
@@ -293,7 +279,7 @@ export default defineOption({
 	lineIndent(parent: Node, child: Node): string {
 		let text = "";
 		for (let i = children(parent).indexOf(child) - 1; i >= 0; i--) {
-			text = parent.get(i)!.toString() + text;
+			text = (parent.get(i)!.toString() ?? "") + text;
 			if (/[\n\r\f]/.test(text)) break;
 		}
 		const line = /[\n\r\f]([^\n\r\f]*)$/.exec(text);
@@ -310,8 +296,10 @@ export default defineOption({
 
 		ast.forEach(node => {
 			if (ruleNode && node.is("space")) {
-				if (node.end!.line && node.start!.line) {
-					const lines = node.end!.line - node.start!.line;
+				const start = sourcePosition(node.start);
+				const end = sourcePosition(node.end);
+				if (start && end) {
+					const lines = end.line - start.line;
 					if (lines > 0) {
 						detected.push(lines);
 					}

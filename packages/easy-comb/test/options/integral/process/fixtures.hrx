@@ -294,11 +294,10 @@ html /deep/ span
 
 <===> sass/issue-252.expected.sass
 .partner
+    +inline-block
     font-size: 0
 
     color: transparent
-
-    +inline-block
     &--motor
         background-image: url('/i/partners1.png')
     &--motor

@@ -3,6 +3,7 @@ import { parentPort, workerData } from "node:worker_threads";
 
 const { setup } = await import(workerData.moduleUrl);
 const check = await setup(workerData.options);
+if (typeof check !== "function") throw new TypeError("Worker setup must return a checker.");
 
 parentPort.on("message", async c => {
 	let r;
@@ -16,5 +17,6 @@ parentPort.on("message", async c => {
 				.slice(0, 200),
 		};
 	}
-	parentPort.postMessage({ id: c.id, ...r });
+	parentPort.postMessage({ type: "result", result: { id: c.id, ...r } });
 });
+parentPort.postMessage({ type: "ready" });

@@ -13,10 +13,10 @@ function keepsMeaning(node: Node, parent: Node | null, preprocessor: boolean) {
 	if (property.first("variable")) return false;
 	const name = property
 		.toString()
-		.trim()
+		?.trim()
 		.toLowerCase()
 		.replace(/^-(webkit|moz|ms|o)-/, "");
-	return name !== "flex";
+	return name !== undefined && name !== "flex";
 }
 
 // 与第 i 个子节点隔着空白相邻的节点是否为算术运算符
@@ -34,17 +34,32 @@ export default defineOption({
 
 	syntax: ["css", "less", "sass", "scss"],
 
-	accepts: { boolean: [true] },
+	accepts: { boolean: [true, false] },
 
 	/**
 	 * Processes tree node.
 	 * 只去掉与无单位 0 等价的长度单位; `0%` 不动(`flex: 1 0%`, `text-size-adjust`, Sass 颜色函数等处与 0 不等价).
 	 */
 	process(ast: Node) {
+		if (!this.value) return;
 		const UNITS = ["cm", "em", "ex", "pt", "px"];
 		const preprocessor = ast.syntax !== "css";
+		const insideFunction = new Set<Node>();
 
-		ast.traverseByTypes(["value", "parentheses"], function (node, _index, parent) {
+		ast.traverse(function (node, _index, parent) {
+			if (
+				node.is("function") ||
+				(parent &&
+					(insideFunction.has(parent) ||
+						(node.is("value") &&
+							parent.is("declaration") &&
+							(parent.first("customProperty") ||
+								parent.first("property")?.first()?.is("variable")))))
+			) {
+				insideFunction.add(node);
+				return;
+			}
+			if (!node.is("value") && !node.is("parentheses")) return;
 			if (!keepsMeaning(node, parent, preprocessor)) return;
 
 			node.forEach(function (value, i) {

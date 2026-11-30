@@ -22,9 +22,8 @@ describe("test/install/cleanup.test.js", () => {
 		}
 		assert(throwError);
 
-		let done = await utils.isInstallDone(
-			path.join(tmp, "node_modules/.npd/_install-error@1.0.1@install-error/package.json")
-		);
+		const pkgDir = await fs.realpath(path.join(tmp, "node_modules/install-error"));
+		let done = await utils.isInstallDone(path.join(pkgDir, "package.json"));
 		assert.equal(done, false);
 		// 子依赖失败不中止安装, install-error 照常链接, 但保留阶段标记, 下次运行经由它找到失败的子依赖
 		const dirs = (await fs.readdir(path.join(tmp, "node_modules"))).filter(
@@ -34,10 +33,9 @@ describe("test/install/cleanup.test.js", () => {
 		const versions = (await fs.readdir(path.join(tmp, "node_modules/.npd"))).filter(
 			dir => !dir.startsWith(".")
 		);
-		assert.deepEqual(versions, ["_install-error@1.0.1@install-error"]);
-		const state = await utils.getInstallState(
-			path.join(tmp, "node_modules/.npd/_install-error@1.0.1@install-error")
-		);
+		assert.deepEqual(versions, [path.basename(pkgDir)]);
+		assert.match(versions[0], /^_install-error@1\.0\.1\+registry\.[\da-f]{32}@install-error$/);
+		const state = await utils.getInstallState(pkgDir);
 		assert(state.stage);
 
 		// install again will try to download
@@ -48,9 +46,7 @@ describe("test/install/cleanup.test.js", () => {
 			throwError = true;
 		}
 		assert.equal(throwError, true);
-		done = await utils.isInstallDone(
-			path.join(tmp, "node_modules/.npd/_install-error@1.0.1@install-error/.npminstall.done")
-		);
+		done = await utils.isInstallDone(path.join(pkgDir, ".npminstall.done"));
 		assert.equal(done, false);
 	});
 
@@ -123,9 +119,8 @@ describe("test/install/cleanup.test.js", () => {
 		assert(!names.includes(".npd-state.json"));
 		if (checkBin)
 			assert(!(await fs.readdir(path.join(nodeModules, ".bin"))).includes("pedding-cli"));
-		assert.equal(
-			await fs.realpath(path.join(nodeModules, "pedding")),
-			await fs.realpath(path.join(nodeModules, ".npd/_pedding@1.0.0@pedding"))
-		);
+		const current = await fs.realpath(path.join(nodeModules, "pedding"));
+		assert.equal(path.dirname(current), await fs.realpath(path.join(nodeModules, ".npd")));
+		assert.match(path.basename(current), /^_pedding@1\.0\.0\+registry\.[\da-f]{32}@pedding$/);
 	});
 });

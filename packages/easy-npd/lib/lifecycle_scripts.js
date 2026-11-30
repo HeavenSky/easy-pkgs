@@ -5,6 +5,7 @@ const fs = require("fs/promises");
 const chalk = require("chalk");
 const ms = require("ms");
 const utils = require("./utils");
+const allowScripts = require("./allow_scripts");
 const mirror = require("./mirror");
 const scriptProgress = require("./script_progress");
 
@@ -169,7 +170,11 @@ async function removeLatestLink(name, dir, options) {
 async function runDependencyScript(task, options, skippedOptionals) {
 	// 不执行脚本(--ignore-scripts, 未放行, 上次已完成自身步骤)的包只为保持依赖顺序而排队
 	if (task.skip) {
-		await utils.setInstallStage(task.dir, utils.FINISH_INSTALL_STAGE);
+		const scripts =
+			task.scriptsSkipped && (await allowScripts.pendingScripts(task.pkg, task.dir)).length
+				? "skipped"
+				: undefined;
+		await utils.finishPackageScripts(task.dir, scripts);
 		options.stagedDirs.add(task.dir);
 		return;
 	}
@@ -217,7 +222,8 @@ async function runDependencyScript(task, options, skippedOptionals) {
 		return;
 	}
 	// 可选依赖的脚本失败时阶段停在失败的脚本, 不随本次运行清除, 下次运行重试
-	await utils.setInstallStage(task.dir, failedScript || utils.FINISH_INSTALL_STAGE);
+	if (failedScript) await utils.setInstallStage(task.dir, failedScript);
+	else await utils.finishPackageScripts(task.dir, "done");
 	if (failedScript) {
 		options.optionalFailures.push({
 			displayName: task.failureName,

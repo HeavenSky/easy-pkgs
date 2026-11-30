@@ -398,10 +398,9 @@ describe("test/unit/utils.test.js", () => {
 			await utils.setInstallDone(dir, "postinstall");
 			return dir;
 		};
-		const stateKeys = async () =>
-			Object.keys(
-				JSON.parse(await fs.readFile(path.join(store, ".npd-state.json"), "utf8")).packages
-			).sort();
+		const states = path.join(store, ".npd-state");
+		const stateFile = dir => path.join(states, path.basename(dir), "state.json");
+		const stateKeys = async () => (await fs.readdir(states)).sort();
 		beforeEach(cleanup);
 		afterEach(cleanup);
 
@@ -422,35 +421,35 @@ describe("test/unit/utils.test.js", () => {
 			assert.deepEqual(await stateKeys(), ["_b@1.0.0@b"]);
 		});
 
-		it("should keep an entry set while another call is reloading the state file", async () => {
-			const mm = require("mm");
+		it("should preserve updates from multiple processes and read old store state", async () => {
 			const a = await createPackage("_a@1.0.0@a");
 			const b = await createPackage("_b@1.0.0@b");
-			await installState.reset(a);
-			// 其他进程改写了状态文件, 下一次读取会重新加载
-			const file = path.join(store, ".npd-state.json");
-			const data = JSON.parse(await fs.readFile(file, "utf8"));
-			data.packages["_c@1.0.0@c"] = { done: true };
-			await fs.writeFile(file, JSON.stringify(data));
-			// 第 1 次读取(get(b) 的重新加载)慢于 setInstallDone(a), 第 3 次读取(写盘前的合并)再晚于第 1 次返回
-			const readFile = fs.readFile;
-			const delays = [200, 0, 400];
-			let calls = 0;
-			mm(fs, "readFile", async (...args) => {
-				const delay = delays[calls++] || 0;
-				if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-				return readFile.apply(fs, args);
-			});
-			try {
-				const reloading = installState.get(b);
-				await new Promise(resolve => setTimeout(resolve, 50));
-				await utils.setInstallDone(a);
-				await reloading;
-			} finally {
-				mm.restore();
-			}
-			assert.deepEqual(await installState.get(a), { done: true });
-			assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")).packages["_a@1.0.0@a"], {
+			const legacy = path.join(store, ".npd-state.json");
+			await fs.writeFile(
+				legacy,
+				JSON.stringify({ packages: { "_c@1.0.0@c": { done: true } } })
+			);
+			const cli =
+				"const [file, dir, stage] = process.argv.slice(1); " +
+				"require(file).update(dir, {stage}).catch(err => { console.error(err); process.exitCode = 1; });";
+			await Promise.all(
+				[a, b].map((dir, index) =>
+					utils.spawnWithTimeout(
+						process.execPath,
+						[
+							"-e",
+							cli,
+							require.resolve("../../lib/install_state"),
+							dir,
+							`stage-${index}`,
+						],
+						{ timeout: 5000, name: "update install state" }
+					)
+				)
+			);
+			assert.deepEqual(await installState.get(a), { done: true, stage: "stage-0" });
+			assert.deepEqual(await installState.get(b), { done: true, stage: "stage-1" });
+			assert.deepEqual(await installState.get(path.join(store, "_c@1.0.0@c")), {
 				done: true,
 			});
 		});
@@ -461,7 +460,7 @@ describe("test/unit/utils.test.js", () => {
 			const rename = fs.rename;
 			let attempts = 0;
 			mm(fs, "rename", async (from, to) => {
-				assert.equal(to, path.join(store, ".npd-state.json"));
+				assert.equal(to, stateFile(dir));
 				if (++attempts === 1) {
 					throw Object.assign(new Error("state file is locked"), { code: "EPERM" });
 				}
@@ -479,7 +478,7 @@ describe("test/unit/utils.test.js", () => {
 		it("should preserve the old state and remove the temp file when replacement fails", async () => {
 			const mm = require("mm");
 			const dir = await createPackage("_a@1.0.0@a");
-			const file = path.join(store, ".npd-state.json");
+			const file = stateFile(dir);
 			const previous = await fs.readFile(file, "utf8");
 			const error = Object.assign(new Error("permission denied"), { code: "EACCES" });
 			let attempts = 0;
@@ -494,7 +493,7 @@ describe("test/unit/utils.test.js", () => {
 			}
 			assert.equal(attempts, 1);
 			assert.equal(await fs.readFile(file, "utf8"), previous);
-			assert(!(await fs.readdir(store)).some(name => name.endsWith(".tmp")));
+			assert(!(await fs.readdir(path.dirname(file))).some(name => name.endsWith(".tmp")));
 		});
 	});
 

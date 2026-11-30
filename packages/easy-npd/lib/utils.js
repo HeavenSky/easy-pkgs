@@ -12,7 +12,7 @@ const querystring = require("querystring");
 // 不能删: 加载时为 tar 补齐 Node < 16.6 缺少的内置方法
 require("./runtime");
 const tar = require("tar");
-const zlib = require("zlib");
+const { pipeline, Transform } = require("stream");
 const runscript = require("runscript");
 const chalk = require("chalk");
 const homedir = require("node-homedir");
@@ -75,7 +75,6 @@ exports.removeStaleBins = async (linkDir, newPkg, binDir) => {
 	const pkgFile = path.join(oldDir, "package.json");
 	if (!(await exports.exists(pkgFile))) return;
 	const oldPkg = await exports.readJSON(pkgFile);
-	if (oldPkg.name === newPkg.name && oldPkg.version === newPkg.version) return;
 	const { bin: oldBins = {} } = normalizeBin(oldPkg);
 	const { bin: newBins = {} } = normalizeBin({ ...newPkg });
 	const oldDirs = [oldDir];
@@ -208,7 +207,7 @@ exports.FIRST_INSTALL_STAGE = "deps";
 // finish: 包自身的步骤已完成, 但同一次运行中有包失败, 下次运行仍要遍历它的子依赖才能找到失败的包
 exports.FINISH_INSTALL_STAGE = "finish";
 
-// 状态写入 store 的 .npd-state.json; 不在 store 中的目录退回写 package.json
+// 状态按包写入 store; 不在 store 中的目录退回写 package.json
 async function updateInstallState(pkgRoot, patch) {
 	const legacy = await installState.update(pkgRoot, patch);
 	if (legacy) await exports.addMetaToJSONFile(path.join(pkgRoot, "package.json"), legacy);
@@ -222,6 +221,12 @@ exports.setInstallDone = async (pkgRoot, stage) => {
 // stage 为 undefined 时删除阶段标记
 exports.setInstallStage = async (pkgRoot, stage) => {
 	await updateInstallState(pkgRoot, { stage });
+};
+
+exports.finishPackageScripts = async (pkgRoot, scripts) => {
+	const patch = { stage: exports.FINISH_INSTALL_STAGE };
+	if (scripts !== undefined) patch.scripts = scripts;
+	await updateInstallState(pkgRoot, patch);
 };
 
 // 已解压的包要从哪个阶段继续; 无标记表示已完成, --rebuild 时先写回起始阶段再从头执行, 中断后仍能继续
@@ -324,7 +329,12 @@ exports.forceSymlink = async (src, dest, type) => {
 	}
 
 	await exports.rimraf(dest);
-	await fs.symlink(relative, dest, type);
+	try {
+		await fs.symlink(relative, dest, type);
+	} catch (err) {
+		if (err.code !== "EEXIST" || (await fs.readlink(dest).catch(() => null)) !== relative)
+			throw err;
+	}
 	return relative;
 };
 
@@ -417,10 +427,12 @@ exports.runScript = async (pkgDir, script, options) => {
 	].join(path.delimiter);
 
 	// replace `npm install xxx` to `npd xxx`
+	if (options.offline) env.npm_config_offline = "true";
 	const NPM_INSTALL_RE = /^npm (i|install) /;
 	if (NPM_INSTALL_RE.test(script)) {
 		const npd = path.join(__dirname, "../bin/i.js");
-		const newScript = script.replace(NPM_INSTALL_RE, `${process.execPath} ${npd} `);
+		const offline = options.offline ? "--offline " : "";
+		const newScript = script.replace(NPM_INSTALL_RE, `${process.execPath} ${npd} ${offline}`);
 		options.console.info("[npd:runScript] replace %j to %j", script, newScript);
 		script = newScript;
 	}
@@ -598,13 +610,17 @@ exports.trackChildProcess = pid => {
 };
 
 // 超时或本进程退出时结束整个子进程树; 错误带上 stderr 供调用方附在报错末尾; shell 为 true 时 cmd 是完整的命令行
-exports.spawnWithTimeout = (cmd, args, { cwd, env, timeout, name, shell }) => {
+exports.spawnWithTimeout = (
+	cmd,
+	args,
+	{ cwd, env, timeout, name, shell, stdio = ["ignore", "pipe", "pipe"] }
+) => {
 	return new Promise((resolve, reject) => {
 		const child = cp.spawn(cmd, args, {
 			cwd,
 			env,
 			shell,
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio,
 			windowsHide: true,
 			detached: process.platform !== "win32",
 		});
@@ -614,8 +630,8 @@ exports.spawnWithTimeout = (cmd, args, { cwd, env, timeout, name, shell }) => {
 		let stderr = "";
 		let timedOut = false;
 		let settled = false;
-		child.stdout.setEncoding("utf8").on("data", data => (stdout += data));
-		child.stderr.setEncoding("utf8").on("data", data => (stderr += data));
+		child.stdout?.setEncoding("utf8").on("data", data => (stdout += data));
+		child.stderr?.setEncoding("utf8").on("data", data => (stderr += data));
 		const timer = setTimeout(() => {
 			timedOut = true;
 			killTree();
@@ -859,7 +875,7 @@ exports.findMaxSatisfyingVersion = (spec, distTags, allVersions, options = {}) =
 };
 
 // git / tarball url / 本地包的 store 目录名带来源后缀, 不占用同名同版本 registry 包的目录, 内容换了来源也不复用旧目录
-const SOURCE_SUFFIX_RE = /[+.]((?:git|url|file)\.[0-9a-f]{8})$/;
+const SOURCE_SUFFIX_RE = /[+.]((?:git|url|file)\.[0-9a-f]{8}|registry\.[0-9a-f]{32})$/;
 
 exports.gitSource = sha => `git.${sha.slice(0, 8)}`;
 exports.urlSource = integrity => `url.${utility.sha1(integrity).slice(0, 8)}`;
@@ -882,7 +898,7 @@ exports.getPackageStorePath = (storeDir, pkg, source) => {
 	);
 };
 
-// getPackageStorePath 的逆运算, 不是 store 目录时返回 null; 只有不带 source 的结果才是 registry 包的身份
+// getPackageStorePath 的逆运算, 不是 store 目录时返回 null。
 exports.parsePackageStorePath = dir => {
 	const base = path.basename(dir);
 	let parsed = null;
@@ -902,8 +918,19 @@ exports.parsePackageStorePath = dir => {
 	return parsed;
 };
 
-exports.unpack = (readstream, target, pkg) => {
+exports.unpack = (readstream, target, pkg, ...transforms) => {
 	return new Promise((resolve, reject) => {
+		const name = pkg.name || pkg.displayName || "unknown package";
+		let hasData = false;
+		const checkInput = new Transform({
+			transform(chunk, encoding, callback) {
+				if (chunk.length) hasData = true;
+				callback(null, chunk);
+			},
+			flush(callback) {
+				callback(hasData ? undefined : new Error(`Empty tarball for ${name}`));
+			},
+		});
 		const extracter = tar.extract({
 			cwd: target,
 			strip: 1,
@@ -916,36 +943,7 @@ exports.unpack = (readstream, target, pkg) => {
 				}
 			},
 		});
-		const gunzip = zlib.createGunzip();
-		const name = pkg.name || pkg.displayName || "unknown package";
-
-		// just support gzip tarball and nacked tarball
-		readstream.on("data", function ondata(data) {
-			// detect what it is.
-			// Then, depending on that, we'll figure out whether it's
-			// gzipped tarball or naked tarball.
-			// gzipped files all start with 1f8b08
-			if (data[0] === 0x1f && data[1] === 0x8b && data[2] === 0x08) {
-				readstream.pipe(gunzip).pipe(extracter);
-			} else {
-				readstream.pipe(extracter);
-			}
-			// re-emit
-			readstream.removeListener("data", ondata);
-			readstream.emit("data", data);
-		});
-
-		extracter.on("end", handleCallback);
-		readstream.on("error", handleCallback);
-		gunzip.on("error", handleCallback);
-		extracter.on("error", handleCallback);
-
-		let ended = false;
-		function handleCallback(err) {
-			if (ended) {
-				return;
-			}
-			ended = true;
+		pipeline(readstream, checkInput, ...transforms, extracter, err => {
 			if (err) {
 				debug(`failed to unpack ${name}: ${err}`);
 				reject(err);
@@ -953,7 +951,7 @@ exports.unpack = (readstream, target, pkg) => {
 				debug(`unpacked ${name}`);
 				resolve();
 			}
-		}
+		});
 	});
 };
 
@@ -1017,40 +1015,36 @@ exports.copyInstall = async (src, options, source) => {
 	const targetdir =
 		options.ungzipDir || exports.getPackageStorePath(options.storeDir, realPkg, source);
 	const key = `copy:${targetdir}`;
-	const result = { dir: targetdir, package: realPkg, exists: true };
-
-	if (options.cache[key]) {
-		options.console.log("exist cache: %j %j", key, options.cache[key]);
-		if (options.cache[key].done) {
-			return result;
+	const existing = options.cache[key];
+	if (existing) {
+		const result = await existing;
+		return { dir: targetdir, package: result.package, exists: true };
+	}
+	const pending = (async () => {
+		const result = { dir: targetdir, package: realPkg, exists: true };
+		const current = await exports.readJSON(path.join(targetdir, "package.json"));
+		if (
+			!(await exports.isInstallDone(targetdir)) ||
+			(realPkg._contentHash && current._contentHash !== realPkg._contentHash)
+		) {
+			await exports.mkdirp(targetdir);
+			await installState.reset(targetdir);
+			await fse.emptyDir(targetdir);
+			await fse.copy(src, targetdir);
+			await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE);
+			result.exists = false;
+		} else {
+			result.stage = await exports.getResumeStage(targetdir, options);
 		}
-		// wait copy finish
-		await options.events.await(key);
 		return result;
+	})();
+	options.cache[key] = pending;
+	try {
+		return await pending;
+	} catch (err) {
+		delete options.cache[key];
+		throw err;
 	}
-
-	options.cache[key] = { done: false };
-
-	// 本地包的版本号与路径不变时内容也可能变了, 已安装的目录要按内容摘要判断能否复用
-	const outdated = async () =>
-		!!realPkg._contentHash &&
-		(await exports.readJSON(path.join(targetdir, "package.json")))._contentHash !==
-			realPkg._contentHash;
-	if (!(await exports.isInstallDone(targetdir)) || (await outdated())) {
-		await exports.mkdirp(targetdir);
-		await installState.reset(targetdir);
-		await fse.emptyDir(targetdir);
-		await fse.copy(src, targetdir);
-		await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE);
-		result.exists = false;
-	} else {
-		// 只有本次运行第一个到达的调用方带回阶段, 由它继续安装; 其余调用方只做链接
-		result.stage = await exports.getResumeStage(targetdir, options);
-	}
-
-	options.cache[key].done = true;
-	options.events.emit(key);
-	return result;
 };
 
 // np-lock.json 锁定的 git / tarball url 包已在 store 中装好时返回与 copyInstall 同形的结果, 否则返回 null; source 由调用方按锁定的 commit / integrity 算出
@@ -1186,24 +1180,22 @@ exports.formatPath = pathname => {
 	return pathname;
 };
 
-exports.fork = (moduleFile, args, options) => {
-	options = options || {};
-	options.stdio = options.stdio || [process.stdin, process.stdout, process.stderr, "ipc"];
-	return new Promise((resolve, reject) => {
-		const child = cp.fork(moduleFile, args, options);
-		child.on("exit", code => {
-			if (code !== 0) {
-				return reject(new Error(`Run ${moduleFile} ${args.join(" ")} exit ${code}`));
-			}
-			resolve();
-		});
-	});
+const NPM_CONFIG_TIMEOUT_MS = 30 * 1000;
+exports.getNpmConfig = name => {
+	if (!/^[a-z-]+$/.test(name)) throw new TypeError("Invalid npm configuration name");
+	return cp
+		.execSync(`npm config get ${name}`, {
+			timeout: NPM_CONFIG_TIMEOUT_MS,
+			stdio: ["ignore", "pipe", "ignore"],
+			encoding: "utf8",
+		})
+		.trim();
 };
 
 exports.getGlobalPrefix = prefix => {
 	if (!prefix) {
 		try {
-			prefix = cp.execSync("npm config get prefix").toString().trim();
+			prefix = exports.getNpmConfig("prefix");
 		} catch (err) {
 			throw new Error(`exec npm config get prefix ERROR: ${err.message}`);
 		}

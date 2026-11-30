@@ -5,7 +5,6 @@ const npa = require("npm-package-arg");
 const path = require("path");
 const fs = require("fs/promises");
 const parseArgs = require("minimist");
-const execSync = require("child_process").execSync;
 
 const utils = require("../utils");
 const prune = require("../prune");
@@ -72,15 +71,7 @@ async function main(args) {
 	};
 
 	if (argv.global) {
-		// support custom prefix for global install
-		const npmPrefix = argv.prefix || getPrefix();
-		if (process.platform === "win32") {
-			config.targetDir = npmPrefix;
-			config.binDir = npmPrefix;
-		} else {
-			config.targetDir = path.join(npmPrefix, "lib");
-			config.binDir = path.join(npmPrefix, "bin");
-		}
+		Object.assign(config, utils.getGlobalInstallMeta(argv.prefix));
 	}
 	debug("uninstall in %s with pkg: %j, config: %j", root, pkgs, config);
 	const uninstalled = await uninstall(config);
@@ -121,12 +112,4 @@ async function updateDependencies(root, pkgs, propName) {
 function printHelp() {
 	console.log(help.uninstall());
 	process.exit(0);
-}
-
-function getPrefix() {
-	try {
-		return execSync("npm config get prefix").toString().trim();
-	} catch (err) {
-		throw utils.userError(`exec npm config get prefix ERROR: ${err.message}`);
-	}
 }

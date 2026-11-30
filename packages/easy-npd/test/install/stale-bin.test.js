@@ -31,7 +31,11 @@ describe("test/install/stale-bin.test.js", () => {
 		}
 		await fs.writeFile(path.join(binDir, "shared-cmd"), "#!/bin/sh\necho other\n");
 
-		await npminstall({ root: tmp, pkgs: [{ name: "mocha", version: "10" }] });
+		await fs.writeFile(
+			path.join(tmp, "package.json"),
+			JSON.stringify({ dependencies: { mocha: "10" } })
+		);
+		await npminstall({ root: tmp });
 
 		const names = await fs.readdir(binDir);
 		assert(!names.includes("old-mocha"), names.join(","));

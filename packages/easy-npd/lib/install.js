@@ -24,7 +24,7 @@ async function install(parentDir, pkg, ancestors, options, context) {
 	try {
 		return await _install(parentDir, pkg, ancestors, options, context, state);
 	} catch (err) {
-		if (pkg.optional) {
+		if (pkg.optional && err.code !== utils.NOT_LOCKED_CODE) {
 			// 子树中已排队的脚本不再运行, 见 lib/lifecycle_scripts.js runDependencyScripts
 			if (state.dir) options.skippedOptionalDirs.add(state.dir);
 			if (err.name === "UnSupportedPlatformError") {
@@ -95,11 +95,9 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		p.scriptsOwner = allowScripts.keyOf(parent.scriptIdentity);
 	}
 
-	if (options.registryOnly && REGISTRY_TYPES.includes(p.type)) {
-		throw new Error(`Only registry packages are allowed, but "${displayName}" is ${p.type}`);
-	}
+	download.checkRegistryOnly(p, options);
 
-	if (options.flatten || forceFlatten(pkg)) {
+	if (!options.frozenLockfile && !options.packageLock && (options.flatten || forceFlatten(pkg))) {
 		const res = await matchAncestorDependencies(p, ancestorsWithRoot, options, context);
 		if (res) {
 			// output anti semver info if not the same version
@@ -124,11 +122,18 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 			pkg = Object.assign({}, pkg, { version: res.ancestorSpec });
 		}
 	}
+	download.checkRegistryOnly(p, options);
+
+	if (options.packageLock) {
+		p.packageLock = options.packageLock(parent?.packageLockPath || "", pkg.alias || p.name, p);
+	}
 
 	// 不受信的本地路径相对声明者解析, 同一个 spec 在不同声明者下指向不同目录
-	const key = p.untrustedLocal
-		? `install:${pkg.name}@${p.fetchSpec}#untrusted`
-		: `install:${pkg.name}@${pkg.version}`;
+	const key = p.packageLock
+		? `install:package-lock:${p.packageLock.pkgPath}`
+		: p.untrustedLocal
+			? `install:${pkg.name}@${p.fetchSpec}#untrusted`
+			: `install:${pkg.name}@${pkg.version}`;
 	const c = options.cache[key]; // {package: packageInfo, dir: realDir}
 	if (c) {
 		const realPkg = c.package;
@@ -139,7 +144,12 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 
 	// cache if two ranges have the same max bound
 	let rangeKey;
-	if (p.type === "range") {
+	if (
+		p.type === "range" &&
+		!options.lockPackages &&
+		!options.frozenLockfile &&
+		!options.packageLock
+	) {
 		const max = utils.getMaxRange(semver.validRange(p.fetchSpec, true));
 		if (max) {
 			rangeKey = `install:${pkg.name}:range:${max}`;
@@ -175,6 +185,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		return;
 	}
 	state.dir = realPkgDir;
+	checkPackage(realPkg, displayName, options);
 
 	// record version
 	options.packageVersions[realPkg.name] = options.packageVersions[realPkg.name] || new Set();
@@ -199,14 +210,29 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	}
 
 	// 已装好的包: 启用锁文件时仍遍历一次子依赖但不执行脚本, 否则这棵子树不会记进 np-lock.json, 完整安装时被当作无用条目删除
-	const revisit = info.exists && !info.stage;
-	if (revisit && (!options.lockPackages || options.visitedStoreDirs.has(realPkgDir))) {
+	const scriptState =
+		!options.ignoreScripts && (await utils.getInstallState(realPkgDir))?.scripts;
+	const revisit = info.exists && !info.stage && scriptState !== "skipped";
+	const audit =
+		options.recheckScripts ||
+		options.engineStrict ||
+		options.forbiddenLicensesRegex ||
+		options.registryOnly;
+	if (
+		revisit &&
+		((!options.lockPackages && !options.packageLock && !audit) ||
+			options.visitedStoreDirs.has(realPkgDir))
+	) {
 		// make sure bins will be links to ${parentDir}/node_modules/.bin
 		await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
 		return { exists: true, dir: realPkgDir };
 	}
 	options.visitedStoreDirs.add(realPkgDir);
-	const stage = revisit ? utils.FINISH_INSTALL_STAGE : info.stage || utils.FIRST_INSTALL_STAGE;
+	const stage = revisit
+		? utils.FINISH_INSTALL_STAGE
+		: scriptState === "skipped"
+			? utils.FIRST_INSTALL_STAGE
+			: info.stage || utils.FIRST_INSTALL_STAGE;
 	// 逐包明细只在 --detail 时显示, 默认在安装阶段结束后汇总成一行(lib/local_install.js)
 	if (info.stage) {
 		options.progresses.resumedPackages++;
@@ -224,22 +250,20 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	// 3. link package to node_modules dir
 	// 4. queue lifecycle scripts, they run after the whole tree is linked (lib/lifecycle_scripts.js runDependencyScripts)
 
-	if (!revisit) checkPackage(realPkg, displayName, options);
-
 	// 依赖的安装脚本需在 allowScripts 中放行, 未放行时 preinstall / install / postinstall 都不执行
 	let scriptIdentity = null;
 	if (!isLocal) scriptIdentity = allowScripts.identityOf(p.type, realPkg, p.fetchSpec);
 	else if (!trusted) scriptIdentity = parent.scriptIdentity;
 	const scriptsAllowed =
-		!revisit &&
-		(options.ignoreScripts ||
-			(await allowScripts.allowPackage(
-				realPkg,
-				realPkgDir,
-				scriptIdentity,
-				p.untrustedLocal ? `${displayName} (declared by ${p.scriptsOwner})` : displayName,
-				options
-			)));
+		!options.ignoreScripts &&
+		(!revisit || options.recheckScripts) &&
+		(await allowScripts.allowPackage(
+			realPkg,
+			realPkgDir,
+			scriptIdentity,
+			p.untrustedLocal ? `${displayName} (declared by ${p.scriptsOwner})` : displayName,
+			options
+		));
 	// 未完成的包总是重新遍历子依赖, 已完成的子依赖只做链接; 停在某个脚本时子依赖的延后脚本也可能未运行
 	const childDirs = [];
 	// link bundleDependencies' bin
@@ -323,6 +347,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 					where: packageWhere(p, realPkgDir),
 					trustedLocal: isLocal && trusted,
 					scriptIdentity,
+					packageLockPath: p.packageLock?.pkgPath,
 					storeDir: realPkgDir,
 				}),
 				options,
@@ -338,7 +363,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 				mapper(childPkg).catch(err => {
 					installError = installError || err;
 				}),
-			10
+			{ concurrency: 10 }
 		);
 		if (installError) throw installError;
 	}
@@ -356,6 +381,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 			failureName: displayName,
 			stage,
 			skip: !scriptsAllowed || options.ignoreScripts || stage === utils.FINISH_INSTALL_STAGE,
+			scriptsSkipped: !scriptsAllowed && stage !== utils.FINISH_INSTALL_STAGE,
 			deps: childDirs,
 		});
 	}
@@ -404,7 +430,9 @@ async function matchAncestorDependencies(childPkg, ancestors, options, context) 
 		});
 		if (!REGISTRY_TYPES.includes(ancestorPkg.type)) continue;
 		ancestorPkg.parent = ancestor.name;
-		const satisfied = await satisfiesRange(childPkg, ancestorPkg, options);
+		const satisfied = await options.runDownload(() =>
+			satisfiesRange(childPkg, ancestorPkg, options)
+		);
 		if (satisfied) return satisfied;
 	}
 }
@@ -475,13 +503,9 @@ function checkPackage(realPkg, displayName, options) {
 		options.forbiddenLicensesRegex &&
 		options.forbiddenLicensesRegex.test(realPkg.license)
 	) {
-		options.pendingMessages.push([
-			"warn",
-			"%s %s %s",
-			chalk.magenta("license forbidden"),
-			chalk.gray(displayName),
-			`package ${realPkg.name}'s license(${realPkg.license}) is not allowed`,
-		]);
+		throw utils.userError(
+			`[${displayName}] package ${realPkg.name}'s license(${realPkg.license}) is not allowed`
+		);
 	}
 
 	// https://docs.npmjs.com/files/package.json#engines
@@ -498,6 +522,8 @@ function checkPackage(realPkg, displayName, options) {
 		}
 	}
 }
+
+module.exports.checkPackage = checkPackage;
 
 function forceFlatten(pkg) {
 	// 1.x, 1.0.x

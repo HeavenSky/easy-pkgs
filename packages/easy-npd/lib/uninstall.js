@@ -3,9 +3,7 @@
 const path = require("path");
 const fs = require("fs/promises");
 const chalk = require("chalk");
-const normalize = require("npm-normalize-package-bin");
 const utils = require("./utils");
-const installState = require("./install_state");
 const prune = require("./prune");
 
 module.exports = async options => {
@@ -142,17 +140,26 @@ async function uninstall(pkg, options) {
 	const pkgRoot = path.join(options.targetDir, "node_modules", pkg.name);
 	const pkgInfo = await utils.readJSON(path.join(pkgRoot, "package.json"));
 
-	if (pkgInfo.name !== pkg.name) return null;
+	if (!pkgInfo.name) return null;
 	if (pkg.version && pkg.version !== pkgInfo.version) return null;
 
 	const realRoot = await installedStorePath(pkgRoot, storeDir, pkgInfo);
+	const realLinked = await fs.realpath(pkgRoot);
+	const bins = await utils.findBinsPointingTo(options.binDir, [pkgRoot, realLinked]);
+	for (const target of bins) {
+		await utils.rimraf(target);
+		options.console.log(
+			"- %s %s",
+			chalk.yellow(`${pkgInfo.name}@${pkgInfo.version}`),
+			chalk.gray(target.replace(options.root, "."))
+		);
+	}
 
 	if (options.global) {
 		await utils.rimraf(pkgRoot);
 		await utils.rimraf(storeDir);
 	} else {
-		// 版本目录可能还被其他包引用, 由命令行在卸载后统一按引用关系回收
-		await installState.remove(realRoot);
+		// 版本目录与安装状态由 prune 按引用关系回收。
 		await utils.rimraf(pkgRoot);
 	}
 	const pkgFile = path.resolve(options.targetDir, "package.json");
@@ -166,18 +173,5 @@ async function uninstall(pkg, options) {
 		chalk.gray(realRoot.replace(options.root, "."))
 	);
 
-	// 与 lib/bin.js 一致先规范化, 字符串形式的 bin 也能按包名删除; 用副本避免改动返回给调用方的 pkgInfo
-	const { bin: bins = {} } = normalize({ ...pkgInfo });
-	for (const file of Object.keys(bins)) {
-		const binPath = path.join(options.binDir, file);
-		for (const target of await utils.listBinShims(binPath)) {
-			await utils.rimraf(target);
-			options.console.log(
-				"- %s %s",
-				chalk.yellow(`${pkgInfo.name}@${pkgInfo.version}`),
-				chalk.gray(target.replace(options.root, "."))
-			);
-		}
-	}
 	return pkgInfo;
 }

@@ -12,6 +12,9 @@ module.exports = async (pkg, options) => {
 	// np-lock.json 记录 tarball 的 integrity; 冻结时缺少条目直接报错
 	const locked = npLock.lookup(options.cache.dependenciesTree, raw);
 	const lockedIntegrity = locked && locked.dist && locked.dist.integrity;
+	if (!lockedIntegrity && options.frozenLockfile) {
+		throw utils.notLockedError(raw);
+	}
 	const installed =
 		lockedIntegrity &&
 		(await utils.getLockedInstall(locked, options, utils.urlSource(lockedIntegrity)));
@@ -25,9 +28,6 @@ module.exports = async (pkg, options) => {
 			`Can't install ${pkg.raw} in offline mode: remote packages are always fetched from the network`
 		);
 	}
-	if (!locked && options.frozenLockfile) {
-		throw utils.notLockedError(raw);
-	}
 	options.remotePackages++;
 	const remoteUrl = fetchSpec;
 	options.console.warn(
@@ -36,7 +36,7 @@ module.exports = async (pkg, options) => {
 		)
 	);
 	const response = await utils.getTarballStream(remoteUrl, options);
-	// 经 Transform 计算 integrity: unpack 会摘下并重发首个 data 事件, 直接在响应流上监听会重复计算且可能卡住
+	// 安装前用归档输入计算完整性摘要。
 	const hash = createHash("sha512");
 	const readstream = response.pipe(
 		new Transform({

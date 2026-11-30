@@ -59,16 +59,18 @@ describe("test/sources/store-isolation.test.js", () => {
 		await writeRootPkg({ pedding: "1.1.0" });
 		await npminstall({ root });
 		assert.notEqual(await readInstalled("pedding", "index.js"), fake);
-		assert.equal(
-			await fs.realpath(path.join(root, "node_modules/pedding")),
-			await fs.realpath(path.join(store, "_pedding@1.1.0@pedding"))
-		);
+		const installed = await fs.realpath(path.join(root, "node_modules/pedding"));
+		assert.match(path.basename(installed), /^_pedding@1\.1\.0\+registry\.[\da-f]{32}@pedding$/);
 	});
 
 	it("should not reuse a store directory without source suffix that holds a git package", async () => {
 		await writeRootPkg({ pedding: "1.1.0" });
 		await npminstall({ root });
+		const current = await fs.realpath(path.join(root, "node_modules/pedding"));
 		const dir = path.join(store, "_pedding@1.1.0@pedding");
+		await fs.rename(current, dir);
+		await fs.unlink(path.join(root, "node_modules/pedding"));
+		await fs.symlink(dir, path.join(root, "node_modules/pedding"), "junction");
 		const pkg = JSON.parse(await fs.readFile(path.join(dir, "package.json"), "utf8"));
 		// 模拟来源后缀出现之前由 git 依赖装进同一目录的包
 		await fs.writeFile(

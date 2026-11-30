@@ -38,11 +38,17 @@ describe("test/sources/remote.test.js", () => {
 			[".npd", ".tmp", "pedding", "taffydb", ".package_versions.json"].sort()
 		);
 		const versions = (await fs.readdir(path.join(root, "node_modules/.npd"))).map(dir =>
-			dir.replace(/\+url\.[0-9a-f]{8}@/, "+url.*@")
+			dir
+				.replace(/\+url\.[0-9a-f]{8}@/, "+url.*@")
+				.replace(/\+registry\.[0-9a-f]{32}@/, "+registry.*@")
 		);
 		assert.deepEqual(
 			versions.sort(),
-			["_pedding@1.0.0@pedding", "_taffydb@2.7.2+url.*@taffydb", ".npd-state.json"].sort()
+			[
+				"_pedding@1.0.0+registry.*@pedding",
+				"_taffydb@2.7.2+url.*@taffydb",
+				".npd-state",
+			].sort()
 		);
 	});
 

@@ -316,8 +316,10 @@ exports.identityOfInstalled = (pkg, dir) => {
 	if (type === "file" || type === "directory")
 		return pkg._scriptsOwner ? identityOfKey(pkg._scriptsOwner) : null;
 	const stored = dir && utils.parsePackageStorePath(dir);
-	if (stored && stored.source) return null;
-	if (stored) return stored;
+	if (stored) {
+		if (stored.source && !stored.source.startsWith("registry.")) return null;
+		return { name: stored.name, version: stored.version };
+	}
 	if (from && from.type === "version" && from.name)
 		return { name: from.name, version: from.fetchSpec };
 	return { name: pkg.name, version: pkg.version };

@@ -17,10 +17,8 @@ describe("test/cli/prune.test.js", () => {
 		coffee.fork(bin, args, { cwd: tmp, env: { ...process.env, np_lockfile: "false" } });
 	const storeEntries = async () =>
 		(await fs.readdir(path.join(store, ".npd"))).filter(name => name.startsWith("_")).sort();
-	const stateKeys = async () =>
-		Object.keys(
-			JSON.parse(await fs.readFile(path.join(store, ".npd/.npd-state.json"), "utf8")).packages
-		);
+	const stateKeys = async () => await fs.readdir(path.join(store, ".npd/.npd-state"));
+	const versionEntry = dir => dir.replace(/\+registry\.[\da-f]{32}(?=@)/, "");
 	const link = `${tmp}-link`;
 	const moved = `${tmp}-moved`;
 	const cleanupLinks = async () => {
@@ -44,24 +42,25 @@ describe("test/cli/prune.test.js", () => {
 		await run(helper.npminstall, []).expect("code", 0).end();
 		// 重装不删除旧版本
 		const before = await storeEntries();
-		assert(before.includes("_debug@4.3.4@debug"));
-		assert((await stateKeys()).includes("_debug@4.3.4@debug"));
+		const oldEntry = before.find(entry => versionEntry(entry) === "_debug@4.3.4@debug");
+		assert(oldEntry);
+		assert((await stateKeys()).includes(oldEntry));
 
 		await run(x, ["prune", "--dry-run"])
 			.expect("code", 0)
-			.expect("stdout", /would remove _debug@4\.3\.4@debug/)
+			.expect("stdout", /would remove _debug@4\.3\.4\+registry\.[\da-f]{32}@debug/)
 			.end();
 		assert.deepEqual(await storeEntries(), before);
 
 		await run(x, ["prune"])
 			.expect("code", 0)
-			.expect("stdout", /removed _debug@4\.3\.4@debug/)
+			.expect("stdout", /removed _debug@4\.3\.4\+registry\.[\da-f]{32}@debug/)
 			.end();
 		// 卸载后立即回收被卸载的版本
 		await run(x, ["uninstall", "pedding"]).expect("code", 0).end();
 		assert(!(await stateKeys()).some(key => key.startsWith("_pedding@")));
 		const after = await storeEntries();
-		assert.deepEqual(after, ["_debug@3.2.7@debug", "_ms@2.1.3@ms"]);
+		assert.deepEqual(after.map(versionEntry), ["_debug@3.2.7@debug", "_ms@2.1.3@ms"]);
 		assert.deepEqual((await stateKeys()).sort(), after);
 		await run(helper.npminstall, []).expect("code", 0).end();
 		assert.equal(require(path.join(tmp, "node_modules/debug/package.json")).version, "3.2.7");

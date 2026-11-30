@@ -147,8 +147,6 @@ exports.create = state => {
 		binaryEnvs: state.binaryEnvs || {},
 		// 解压目录 => 二进制镜像改写前的快照, 由 download/npm.js 写入
 		binaryPackages: new Map(),
-		// 包目录 => 该包安装脚本当前使用的二进制源
-		binarySources: new Map(),
 		sources,
 		registry: sources[state.order[0]].registry,
 		officialRegistry: sources[OFFICIAL].registry,
@@ -280,34 +278,13 @@ exports.probe = async ({
 	return result;
 };
 
-// 依赖的安装脚本会自行下载二进制, 失败时切换二进制镜像与官方地址交替重试; 根包脚本与未启用换源时直接执行
+// 下载源在安装前选定。生命周期脚本的失败不能用于判断脚本是否可以安全重跑。
 exports.runScript = async (root, cmd, options) => {
 	const utils = require("./utils");
 	const state = options.mirror;
-	if (!state || root === options.root) {
-		return await utils.runScript(root, cmd, options);
-	}
-	const { useBinarySource } = require("./download/npm");
-	for (let attempt = 1; ; attempt++) {
-		const source = state.binarySources.get(root) || state.binaryOrder[0];
-		const env = { ...options.env };
-		for (const key in state.binaryEnvs) delete env[key];
-		if (source === "mirror") Object.assign(env, state.binaryEnvs);
-		try {
-			return await utils.runScript(root, cmd, { ...options, env });
-		} catch (err) {
-			if (attempt >= BINARY_ATTEMPTS) throw err;
-			const next = state.binaryOrder.find(name => name !== source);
-			state.binarySources.set(root, next);
-			options.console.warn(
-				"[npd:runscript] %s failed, retry with %s binary source (%s/%s): %s",
-				cmd,
-				next,
-				attempt + 1,
-				BINARY_ATTEMPTS,
-				err.message
-			);
-			await useBinarySource(root, next, options);
-		}
-	}
+	if (!state || root === options.root) return await utils.runScript(root, cmd, options);
+	const env = { ...options.env };
+	for (const key in state.binaryEnvs) delete env[key];
+	if (state.binaryOrder[0] === "mirror") Object.assign(env, state.binaryEnvs);
+	return await utils.runScript(root, cmd, { ...options, env });
 };

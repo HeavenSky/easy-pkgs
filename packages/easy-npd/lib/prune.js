@@ -10,22 +10,21 @@ const planManifestPrune = require("./prune_manifest");
 // .npd 下的包版本目录: _name@version@name, scope 包为 _@scope_name@version@@scope, 包本体在其下的 name 子目录
 const isStoreEntry = name => name.startsWith("_") && name.includes("@");
 
+function ignoreMissing(error) {
+	if (error.code !== "ENOENT") throw error;
+}
+
 module.exports = async ({ root, dryRun = false, only = [] }) => {
 	// 链接目标都按 realpath 比较, node_modules 或 --root 经过符号链接时不取 realpath 会把所有包都判为不可达
 	const linkedStoreDir = path.join(root, "node_modules");
-	const storeDir = await fs.realpath(linkedStoreDir).catch(() => linkedStoreDir);
+	const storeDir = (await fs.realpath(linkedStoreDir).catch(ignoreMissing)) || linkedStoreDir;
 	const packagesPath = utils.getPackagesDir(storeDir);
-	const packagesDir = only.length
-		? await fs.realpath(packagesPath).catch(() => packagesPath)
-		: packagesPath;
-	let entries;
-	try {
-		entries = (await fs.readdir(packagesDir)).filter(isStoreEntry);
-	} catch (error) {
-		if (!only.length) return { removed: [], kept: 0, links: [] };
-		if (error.code !== "ENOENT") throw error;
-		entries = [];
+	const packagesDir = (await fs.realpath(packagesPath).catch(ignoreMissing)) || packagesPath;
+	const names = await fs.readdir(packagesDir).catch(ignoreMissing);
+	if (!names && only.length === 0) {
+		return { removed: [], kept: 0, links: [] };
 	}
+	const entries = (names || []).filter(isStoreEntry);
 
 	const { reachable, links } = only.length
 		? await planManifestPrune({ projects: [root], only, storeRoot: packagesDir, entries })
@@ -37,10 +36,8 @@ module.exports = async ({ root, dryRun = false, only = [] }) => {
 				if (error.code !== "ENOENT") throw error;
 			});
 		}
-		await installState.removeEntries(
-			packagesDir,
-			entry => removed.includes(entry) || !entries.includes(entry)
-		);
+		const kept = new Set(entries.filter(entry => reachable.has(entry)));
+		await installState.removeEntries(packagesDir, entry => !kept.has(entry));
 		for (const entry of removed) await utils.rimraf(path.join(packagesDir, entry));
 	}
 	return { removed, kept: entries.length - removed.length, links };
@@ -53,12 +50,8 @@ async function findReachable(storeDir, packagesDir) {
 	const scan = async (dir, isTopLevel) => {
 		if (visitedDirs.has(dir)) return;
 		visitedDirs.add(dir);
-		let names;
-		try {
-			names = await fs.readdir(dir);
-		} catch {
-			return;
-		}
+		const names = await fs.readdir(dir).catch(ignoreMissing);
+		if (!names) return;
 		for (const name of names) {
 			if (name.startsWith(".") || (isTopLevel && isStoreEntry(name))) continue;
 			const full = path.join(dir, name);
@@ -66,13 +59,13 @@ async function findReachable(storeDir, packagesDir) {
 				await scan(full, false);
 				continue;
 			}
-			const stat = await fs.lstat(full).catch(() => null);
+			const stat = await fs.lstat(full).catch(ignoreMissing);
 			if (!stat) continue;
 			if (!stat.isSymbolicLink()) {
 				if (stat.isDirectory()) await scan(path.join(full, "node_modules"), false);
 				continue;
 			}
-			const target = await fs.realpath(full).catch(() => null);
+			const target = await fs.realpath(full).catch(ignoreMissing);
 			if (!target) continue;
 			const relative = path.relative(packagesDir, target);
 			const entry = relative.split(path.sep)[0];

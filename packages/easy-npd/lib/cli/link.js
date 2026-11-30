@@ -11,6 +11,9 @@ const utils = require("../utils");
 const bin = require("../bin");
 const { REGISTRY_TYPES } = require("../npa_types");
 const help = require("./help");
+const { parseOptions } = require("./install");
+
+const LINK_INSTALL_TIMEOUT_MS = 30 * 60 * 1000;
 
 module.exports = async function link(args) {
 	try {
@@ -21,13 +24,8 @@ module.exports = async function link(args) {
 };
 
 async function main(args) {
-	const orignalArgv = args;
 	utils.rejectRemovedArgs(args, { root: "run npd-x link in that folder instead" });
-	const argv = parseArgs(orignalArgv, {
-		string: ["prefix"],
-		boolean: ["version", "help"],
-		alias: { v: "version", h: "help" },
-	});
+	const argv = parseArgs(args, parseOptions);
 
 	if (argv.version) {
 		console.log(`npd-x v${require("../../package.json").version}`);
@@ -47,12 +45,25 @@ async function main(args) {
 	const folders = argv._.map(name => utils.formatPath(name));
 
 	const installArgs = [];
-	for (const arg of orignalArgv) {
-		if (arg[0] !== "-") {
-			continue;
-		}
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === "--") break;
+		if (!arg.startsWith("-")) continue;
 		installArgs.push(arg);
+		const name = arg.startsWith("--") ? arg.slice(2) : parseOptions.alias[arg.slice(1)];
+		const next = args[i + 1];
+		if (parseOptions.string.includes(name) && next && !next.startsWith("-")) {
+			installArgs.push(next);
+			i++;
+		}
 	}
+	const runInstall = (installBin, installArgs, options) =>
+		utils.spawnWithTimeout(process.execPath, [installBin, ...installArgs], {
+			...options,
+			name: "npd install",
+			timeout: LINK_INSTALL_TIMEOUT_MS,
+			stdio: "inherit",
+		});
 
 	if (folders.length === 0) {
 		// 1. npd
@@ -63,9 +74,9 @@ async function main(args) {
 		assert(pkg.name, `package.name does not exist in ${pkgFile}`);
 		const linkDir = path.join(globalMeta.targetDir, "node_modules", pkg.name);
 
-		console.info(chalk.gray(`\`$ npd ${installArgs.join(" ")}\` on ${root}`));
+		console.info(chalk.gray(`\`$ npd ${utils.redactUrl(installArgs.join(" "))}\` on ${root}`));
 		const installBin = path.join(__dirname, "../../bin/i.js");
-		await utils.fork(installBin, installArgs, { cwd: root });
+		await runInstall(installBin, installArgs, { cwd: root });
 		await utils.removePackageBins(linkDir, globalMeta.binDir);
 		await utils.forceSymlink(root, linkDir);
 		console.info(`link ${chalk.magenta(linkDir)}@ -> ${root}`);
@@ -113,7 +124,7 @@ async function main(args) {
 			const specNotSemver = !REGISTRY_TYPES.includes(pkgInfo.type);
 			const specNotSatisfies =
 				(pkgInfo.type === "range" || pkgInfo.type === "version") &&
-				!semver.satisfies(pkg.version, pkgInfo.spec);
+				!semver.satisfies(pkg.version, pkgInfo.fetchSpec);
 
 			if (pkgNotExist || specIsTag || specNotSemver || specNotSatisfies) {
 				debug(
@@ -122,8 +133,8 @@ async function main(args) {
 					pkgInfo.raw
 				);
 				// try install from npm registry
-				console.info(chalk.gray(`\`$ npd --global ${pkgInfo.raw}`));
-				await utils.fork(installBin, installArgs.concat(["-g", pkgInfo.raw]), { env });
+				console.info(chalk.gray(`\`$ npd --global ${utils.redactUrl(pkgInfo.raw)}`));
+				await runInstall(installBin, installArgs.concat(["-g", pkgInfo.raw]), { env });
 			}
 
 			const pkgFile = path.join(folder, "package.json");
@@ -143,8 +154,10 @@ async function main(args) {
 			assert(pkg.name, `package.name does not exist in ${pkgFile}`);
 
 			// install dependencies
-			console.info(chalk.gray(`\`$ npd ${installArgs.join(" ")}\` on ${folder}`));
-			await utils.fork(installBin, installArgs, { cwd: folder, env });
+			console.info(
+				chalk.gray(`\`$ npd ${utils.redactUrl(installArgs.join(" "))}\` on ${folder}`)
+			);
+			await runInstall(installBin, installArgs, { cwd: folder, env });
 		}
 
 		// link folder to CWD/node_modules/{name}

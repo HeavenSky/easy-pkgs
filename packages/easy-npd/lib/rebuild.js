@@ -12,6 +12,9 @@ const formatInstallOptions = require("./format_install_options");
 const allowScripts = require("./allow_scripts");
 
 module.exports = async options => {
+	if (options.registryOnly) {
+		throw utils.userError("npd-x rebuild <pkg> does not support --registry-only");
+	}
 	options = formatInstallOptions(options);
 	// 与 easy-np 一致: 显式重跑的脚本总是显示输出
 	options.foregroundScripts = true;
@@ -26,6 +29,7 @@ module.exports = async options => {
 		}
 		targets.push(...matched);
 	}
+	if (options.ignoreScripts) return targets;
 
 	// 一个包失败不影响其余包, 结束时汇总; 失败的包阶段停在失败的脚本
 	for (const { pkg, dir, name, version } of await sortByDependencies(targets)) {
@@ -138,9 +142,13 @@ async function findInstalled(spec, options) {
 	const matched = [];
 	for (const entry of entries.sort()) {
 		if (!entry.startsWith(prefix)) continue;
-		const version = entry.slice(prefix.length).split("@")[0];
+		const entryDir = path.join(utils.getPackagesDir(storeDir), entry);
+		const dir = spec.name.startsWith("@")
+			? path.join(entryDir, path.basename(spec.name))
+			: entryDir;
+		const version = utils.parsePackageStorePath(dir)?.version;
+		if (!version) continue;
 		if (spec.range && !semver.satisfies(version, spec.range)) continue;
-		const dir = utils.getPackageStorePath(storeDir, { name: spec.name, version });
 		const pkg = await utils.readJSON(path.join(dir, "package.json"));
 		// 包内 package.json 的 name 与 version 可以和 registry 不一致, 以目录名为准
 		if (pkg.name) matched.push({ pkg, dir, name: spec.name, version });

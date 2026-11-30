@@ -121,6 +121,7 @@ function install(dir, pointer, { name, spec }) {
 	process.stderr.write(`npd node-gyp not found, installing ${spec} into ${dir}\n`);
 	// node-gyp 及其依赖都没有安装脚本, --ignore-scripts 避免 allowScripts 告警与读取 npm 配置
 	const args = [CLI, "--no-lockfile", "--no-save", "--ignore-scripts"];
+	if (process.env.npm_config_offline === "true") args.push("--offline");
 	// 安装脚本环境中的源只在 npm_config_registry 上, CLI 不读它
 	if (process.env.npm_config_registry) args.push(`--registry=${process.env.npm_config_registry}`);
 	args.push(spec);

@@ -78,7 +78,7 @@ Lockfile:
     also set by env np_lockfile=true|false, config.np.lockfile in package.json, lockfile in pnpm settings, lockfile / package-lock in .npmrc
   --frozen-lockfile: install exactly the versions in np-lock.json, fail if a dependency is not locked, never update it;
     can't be used with package names
-  --from-package-lock=<file>: install the versions in a package-lock.json or npm-shrinkwrap.json (lockfileVersion >= 2), optionalDependencies in it are ignored
+  --from-package-lock=<file>: use registry versions locked in package-lock.json or npm-shrinkwrap.json (version 2 or 3) for a full local install
 
 Install scripts:
 
@@ -103,7 +103,7 @@ Registry and network:
   --cafile=<file>: CA certificate file for https requests
   --strict-ssl, --no-strict-ssl: verify https certificates or not, default on; also npm_config_strict_ssl and ~/.nprc,
     --strict-ssl overrides npm_config_strict_ssl=false inherited from the environment
-  --registry-only: fail when any package comes from git or a remote url
+  --registry-only: allow packages from a registry, including registry aliases
   --forbidden-licenses=<license>[,<license>]: fail when a package uses one of these licenses
 
 Cache:

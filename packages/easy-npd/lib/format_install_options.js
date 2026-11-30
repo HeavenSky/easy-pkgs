@@ -9,7 +9,7 @@ const path = require("path");
 const EventEmitter = require("events");
 const util = require("util");
 const ora = require("ora");
-const { redactUrl } = require("./utils");
+const { redact, redactUrl } = require("./utils");
 const foreignConfig = require("./foreign_config");
 
 module.exports = function formatInstallOptions(options) {
@@ -65,6 +65,18 @@ module.exports = function formatInstallOptions(options) {
 	// 包名 => latestVersions 中那个版本的目录; git / url / 本地包的目录名带来源后缀, 不能按名称与版本拼出
 	options.latestPackages = new Map();
 	options.cache = { dependenciesTree: {} };
+	let activeDownloads = 0;
+	const waitingDownloads = [];
+	options.runDownload = async task => {
+		if (activeDownloads < 10) activeDownloads++;
+		else await new Promise(resolve => waitingDownloads.push(resolve));
+		try {
+			return await task();
+		} finally {
+			if (waitingDownloads.length) waitingDownloads.shift()();
+			else activeDownloads--;
+		}
+	};
 
 	// use depsTree
 	if (options.dependenciesTree) {
@@ -162,7 +174,7 @@ module.exports = function formatInstallOptions(options) {
 		resumedPackages: 0,
 	};
 
-	debug("options: %j", options);
+	if (debug.enabled) debug("options: %j", redact(options));
 
 	return options;
 };

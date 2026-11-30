@@ -21,7 +21,7 @@ describe("test/scripts/ignore-scripts.test.js", () => {
 		const versions = (await fs.readdir(path.join(root, "node_modules/.npd"))).map(dir =>
 			dir.replace(/\+file\.[0-9a-f]{8}@/, "+file.*@")
 		);
-		assert.deepEqual(versions.sort(), ["_pkg@1.0.0+file.*@pkg", ".npd-state.json"].sort());
+		assert.deepEqual(versions.sort(), ["_pkg@1.0.0+file.*@pkg", ".npd-state"].sort());
 		const files = await fs.readdir(path.join(root, "node_modules/pkg"));
 		assert.deepEqual(files, ["index.js", "package.json"]);
 	});

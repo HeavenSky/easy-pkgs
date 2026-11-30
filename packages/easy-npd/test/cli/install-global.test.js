@@ -181,7 +181,21 @@ describe("test/cli/install-global.test.js", () => {
 			"mocha.cmd",
 			"mocha.ps1",
 		]) {
-			await fs.writeFile(path.join(binDir, name), "");
+			if (name.endsWith(".cmd") || name.endsWith(".ps1")) {
+				await fs.writeFile(
+					path.join(binDir, name),
+					`node "${path.join(libDir, "node_modules/mocha/bin/mocha.js")}"\n`
+				);
+			} else {
+				await fs.copyFile(path.join(binDir, "mocha"), path.join(binDir, name));
+				if (process.platform !== "win32") {
+					await fs.unlink(path.join(binDir, name));
+					await fs.symlink(
+						await fs.readlink(path.join(binDir, "mocha")),
+						path.join(binDir, name)
+					);
+				}
+			}
 		}
 
 		await coffee

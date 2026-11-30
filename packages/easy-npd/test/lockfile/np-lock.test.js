@@ -511,11 +511,8 @@ describe("test/lockfile/np-lock.test.js", () => {
 				.expect("code", 0)
 				.end();
 			await run(helper.npminstall, ["ms@2.1.3"]).expect("code", 0).end();
-			const registryDir = path.join(tmp, "node_modules/.npd/_ms@2.1.3@ms");
-			assert.equal(
-				await fs.realpath(path.join(tmp, "node_modules/ms")),
-				await fs.realpath(registryDir)
-			);
+			const registryDir = await fs.realpath(path.join(tmp, "node_modules/ms"));
+			assert.match(path.basename(registryDir), /^_ms@2\.1\.3\+registry\.[\da-f]{32}@ms$/);
 			assert(
 				!(await fs.readFile(path.join(registryDir, "index.js"), "utf8")).includes("fake")
 			);

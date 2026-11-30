@@ -5,7 +5,6 @@ const chalk = require("chalk");
 const path = require("path");
 const os = require("os");
 const util = require("util");
-const { execSync } = require("child_process");
 const fs = require("fs/promises");
 const { writeFileSync } = require("fs");
 const parseArgs = require("minimist");
@@ -18,7 +17,7 @@ const { parsePackageName } = require("../alias");
 const { LOCAL_TYPES, REMOTE_TYPES, ALIAS_TYPES } = require("../npa_types");
 const Context = require("../context");
 const mirror = require("../mirror");
-const { lockfileConverter } = require("../lockfile_resolver");
+const { createResolver: createPackageLockResolver } = require("../lockfile_resolver");
 const npLock = require("../np_lock");
 const proxy = require("../proxy");
 const runtime = require("../runtime");
@@ -26,7 +25,6 @@ const allowScripts = require("../allow_scripts");
 const foreignConfig = require("../foreign_config");
 const npConfig = require("../np_config");
 const cliProfile = require("./profile");
-const { PREPARE_CHILD_ENV } = require("../download/git");
 const help = require("./help");
 
 // 三态开关: 命令行开 / 关, 未传时由环境变量与 ~/.nprc 决定
@@ -231,20 +229,24 @@ function editDistance(a, b) {
 }
 
 // mode: install, 或由 npd-x fetch / npd-x rebuild 转入的 fetch, rebuild
-module.exports = async function install(
-	args,
-	{ ignorePkgNames = false, ignoreLockfile = false, mode = "install" } = {}
-) {
+module.exports = async function install(args, { rethrow = false, ...options } = {}) {
 	try {
-		await main(args, { ignorePkgNames, ignoreLockfile, mode });
+		await main(args, options);
 	} catch (err) {
+		if (rethrow) throw err;
 		utils.exitWithError("npd", err);
 	}
 };
 
 async function main(
 	args,
-	{ ignorePkgNames = false, ignoreLockfile = false, mode = "install" } = {}
+	{
+		ignorePkgNames = false,
+		ignoreLockfile = false,
+		mode = "install",
+		beforeInstall,
+		gitPrepareChild = false,
+	} = {}
 ) {
 	const originalArgv = args;
 
@@ -347,7 +349,9 @@ async function main(
 		const p = npa(name, { nested: context.nested });
 		// `mozilla/nunjucks#0f8b21b8df7e8e852b2e1889388653b7075f0d09` should be rawSpec
 		// `npd foo` 未写版本时 npa 补成 latest tag, 改传 `*` 以便选版时与显式的 `foo@latest` 区分并检查 engines
-		const version = p.type === "tag" && !p.rawSpec ? "*" : p.fetchSpec || p.rawSpec;
+		let version = p.fetchSpec || p.rawSpec;
+		if (p.type === "git") version = p.rawSpec;
+		if (p.type === "tag" && !p.rawSpec) version = "*";
 		const spec = p.type === ALIAS_TYPES ? p.subSpec : p;
 		pkgs.push({
 			// alias 与 package.json 里的声明一样拆成真实包名与版本(dependencies.js), 安装时记录的锁键才与 npLock.keyOf 一致
@@ -365,6 +369,9 @@ async function main(
 		throw utils.userError(
 			"--frozen-lockfile can not be used with package arguments, they would change np-lock.json"
 		);
+	}
+	if (argv["frozen-lockfile"] && (argv.global || argv.lockfile === false)) {
+		throw utils.userError("--frozen-lockfile requires an enabled local np-lock.json");
 	}
 
 	const root = process.cwd();
@@ -518,14 +525,15 @@ async function main(
 		binaryMirrors,
 		forbiddenLicenses,
 	};
-	const gitPrepareChild = process.env[PREPARE_CHILD_ENV] === "1";
 	config.ignoreScripts = gitPrepareChild || argv["ignore-scripts"] || getIgnoreScripts();
+	config.gitPrepareChild = gitPrepareChild;
 	config.scriptPolicy = gitPrepareChild
 		? allowScripts.empty()
 		: allowScripts.load({ root, global: !!argv.global, argv, pnpm: pnpmSettings });
 	config.rebuild = mode === "rebuild";
 	config.foregroundScripts = argv["foreground-scripts"];
 	config.ignoreOptionalDependencies = omitTreeOptional;
+	config.ignoreRootOptionalDependencies = omitted.has("optional");
 	config.detail = argv.detail;
 	config.trace = argv.trace;
 	config.engineStrict = argv["engine-strict"];
@@ -548,12 +556,13 @@ async function main(
 
 	const lockfilePath = argv["from-package-lock"];
 	if (lockfilePath) {
+		if (argv.global || mode !== "install" || pkgs.length > 0 || argv["frozen-lockfile"]) {
+			throw utils.userError("--from-package-lock requires a full local installation");
+		}
 		// 加载失败必须中止: 回退到联网解析会装出与 lockfile 不一致的版本且退出码为 0
 		try {
 			const lockfileData = await fs.readFile(lockfilePath, "utf8");
-			config.dependenciesTree = lockfileConverter(JSON.parse(lockfileData), {
-				ignoreOptionalDependencies: true,
-			});
+			config.packageLock = createPackageLockResolver(JSON.parse(lockfileData));
 		} catch (error) {
 			throw utils.userError(`load lockfile from ${lockfilePath} error: ${error.message}`, {
 				cause: error,
@@ -595,7 +604,8 @@ async function main(
 		if (lockExists || foreign.length === 0) {
 			const previous = lockExists ? await npLock.read(root) : {};
 			// npd-x update 要升级到范围内的最新版本, 不复用已锁定的版本
-			config.dependenciesTree = ignoreLockfile ? {} : { ...previous };
+			config.dependenciesTree =
+				ignoreLockfile && !argv["frozen-lockfile"] ? {} : { ...previous };
 			for (const pkg of pkgs) {
 				if (pkg.floating && pkg.lockKey) delete config.dependenciesTree[pkg.lockKey];
 			}
@@ -719,6 +729,7 @@ async function main(
 				skippedDepFields.map(field => field.replace(/Dependencies$/, "")).join(",")
 			);
 		}
+		await beforeInstall?.();
 		await installLocal(config, context);
 		const saved = [];
 		// 默认保存到 dependencies, --write=<type> 保存到对应字段, --no-save 不修改 package.json
@@ -810,15 +821,9 @@ async function writeLockfile(root, lockState, config, { full }) {
 	}
 }
 
-const NPM_CONFIG_TIMEOUT = 30 * 1000;
 function getVersionSavePrefix() {
 	try {
-		return execSync("npm config get save-prefix", {
-			timeout: NPM_CONFIG_TIMEOUT,
-			stdio: ["ignore", "pipe", "ignore"],
-		})
-			.toString()
-			.trim();
+		return utils.getNpmConfig("save-prefix");
 	} catch (err) {
 		debug(`exec npm config get save-prefix ERROR: ${err.message}`);
 		return "^";
@@ -827,8 +832,7 @@ function getVersionSavePrefix() {
 
 function getIgnoreScripts() {
 	try {
-		const ignoreScripts = execSync("npm config get ignore-scripts").toString().trim();
-		return ignoreScripts === "true";
+		return utils.getNpmConfig("ignore-scripts") === "true";
 	} catch (err) {
 		debug(`exec npm config get ignore-scripts ERROR: ${err.message}`);
 		return false;
@@ -840,6 +844,7 @@ async function updateDependencies(root, pkgs, propName, saveExact, remoteNames) 
 	const pkg = await utils.readJSON(pkgFile);
 	const deps = (pkg[propName] = pkg[propName] || {});
 	const saved = [];
+	let savePrefix = saveExact ? "" : undefined;
 	for (const item of pkgs) {
 		let saveName;
 		let saveSpec;
@@ -848,6 +853,9 @@ async function updateDependencies(root, pkgs, propName, saveExact, remoteNames) 
 			// get package's name from `remoteNames`
 			saveName = item.name || remoteNames[item.version];
 			saveSpec = item.version;
+		} else if (item.type === "file") {
+			saveName = remoteNames[item.version];
+			saveSpec = item.arg.saveSpec;
 		} else if (item.type === ALIAS_TYPES) {
 			saveName = item.alias;
 			saveSpec = item.arg.rawSpec;
@@ -873,9 +881,14 @@ async function updateDependencies(root, pkgs, propName, saveExact, remoteNames) 
 			if (item.arg.type === "tag" && item.arg.rawSpec) {
 				saveSpec = item.arg.rawSpec;
 			} else {
-				const savePrefix = saveExact ? "" : getVersionSavePrefix();
+				savePrefix ??= getVersionSavePrefix();
 				saveSpec = `${savePrefix}${version}`;
 			}
+		}
+		if (!saveName || !saveSpec) {
+			throw utils.userError(
+				`could not determine how to save ${utils.redactUrl(item.arg.raw)}`
+			);
 		}
 		deps[saveName] = saveSpec;
 		saved.push({ item, saveName, saveSpec });
@@ -889,3 +902,5 @@ async function updateDependencies(root, pkgs, propName, saveExact, remoteNames) 
 	await fs.writeFile(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
 	return saved;
 }
+
+module.exports.parseOptions = PARSE_OPTIONS;

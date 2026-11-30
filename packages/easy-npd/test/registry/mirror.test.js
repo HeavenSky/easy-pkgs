@@ -270,32 +270,39 @@ describe("test/registry/mirror.test.js", () => {
 		assert(log.length > 0 && log.every(line => line.startsWith("npm:")), log.join(", "));
 	});
 
-	it("should retry dependency install scripts with the other binary source", async () => {
+	it("should leave a failed dependency script at its current source without rerunning it", async () => {
 		const script =
-			"node -e \"process.exit(require('fs').readFileSync('lib/install.js', 'utf8').includes('mirror.invalid') && process.env.TEST_BINARY_ENV ? 0 : 1)\"";
+			"node -e \"require('fs').appendFileSync('attempts.txt', 'attempt\\n'); process.exit(1)\"";
 		await publish(
 			{ name: "bin-pkg", version: "1.0.0", scripts: { install: script } },
 			{ "lib/install.js": 'const host = "https://official.invalid";' },
 			{ manifest: { scripts: { install: script } } }
 		);
-		await install([{ name: "bin-pkg", version: "1.0.0" }], {
-			binaryOrder: ["official", "mirror"],
-			extra: {
-				scriptPolicy: allowScripts.load({ argv: { "allow-scripts": "bin-pkg" } }),
-				binaryEnvs: { TEST_BINARY_ENV: "1" },
-				binaryMirrors: {
-					"bin-pkg": {
-						host: "https://mirror.invalid",
-						replaceHost: "https://official.invalid",
-						replaceHostFiles: ["lib/install.js"],
+		await assert.rejects(
+			install([{ name: "bin-pkg", version: "1.0.0" }], {
+				binaryOrder: ["official", "mirror"],
+				extra: {
+					scriptPolicy: allowScripts.load({ argv: { "allow-scripts": "bin-pkg" } }),
+					binaryEnvs: { TEST_BINARY_ENV: "1" },
+					binaryMirrors: {
+						"bin-pkg": {
+							host: "https://mirror.invalid",
+							replaceHost: "https://official.invalid",
+							replaceHostFiles: ["lib/install.js"],
+						},
 					},
 				},
-			},
-		});
+			}),
+			/run install error/
+		);
 		const content = await fs.readFile(
 			path.join(tmp, "root/node_modules/bin-pkg/lib/install.js"),
 			"utf8"
 		);
-		assert(content.includes("mirror.invalid"));
+		assert(content.includes("official.invalid"));
+		assert.equal(
+			await fs.readFile(path.join(tmp, "root/node_modules/bin-pkg/attempts.txt"), "utf8"),
+			"attempt\n"
+		);
 	});
 });

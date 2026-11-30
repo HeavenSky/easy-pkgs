@@ -1,93 +1,68 @@
 "use strict";
 
 const path = require("node:path");
-const assert = require("node:assert");
-const dependencies = require("./dependencies");
+const semver = require("semver");
+const { REGISTRY_TYPES } = require("./npa_types");
+const utils = require("./utils");
 
-const NODE_MODULES_DIR = "node_modules/";
-
-/**
- * The lockfileConverter converts a npm package-lockfile.json to npd .dependencies-tree.json.
- * Only lockfileVersion >= 2 is supported.
- * The `.dependencies-tree.json` does not recognize a npm-workspaces package, so we don't need to handle it neither for now.
- * @param {Object} lockfile package-lock.json data
- * @param {Object} options installation options
- * @param {Nested} nested Nested
- */
-exports.lockfileConverter = function lockfileConverter(lockfile, options, nested) {
-	assert(
-		lockfile.lockfileVersion >= 2,
-		`lockfileVersion ${lockfile.lockfileVersion} is not supported, regenerate it with npm 7 or later (lockfileVersion >= 2)`
-	);
-
-	const tree = {};
-
+exports.createResolver = lockfile => {
+	const version = lockfile?.lockfileVersion;
+	if (version !== 2 && version !== 3) {
+		throw utils.userError(
+			`lockfileVersion ${version} is not supported, regenerate it with npm 7 or later (lockfileVersion >= 2)`
+		);
+	}
 	const packages = lockfile.packages;
-	for (const pkgPath in packages) {
-		/**
-		 * the lockfile contains all the deps so there's no need to be deps type sensitive.
-		 */
-		const deps = dependencies(packages[pkgPath], options, nested);
-		const allMap = deps.allMap;
-		for (const key in allMap) {
-			const mani = exports.nodeModulesPath(pkgPath, key, packages);
-			const dist = { integrity: mani.integrity, tarball: mani.resolved };
-			// we need to remove the integrity and resolved field from the mani
-			// but the mani should be left intact
-			const maniClone = Object.assign({}, mani);
-			delete maniClone.integrity;
-			delete maniClone.resolved;
-			tree[`${key}@${allMap[key]}`] = {
-				name: key,
-				...maniClone,
-				dist,
-				_id: `${key}@${mani.version}`,
-			};
-		}
+	if (!isRecord(packages) || !isRecord(packages[""])) {
+		throw utils.userError("package-lock.json must contain a packages object with a root entry");
 	}
 
-	return tree;
-};
-
-/**
- * find the matched version of current semver based on nodejs modules resolution algorithm
- * we need check the current directory and ancestors directories to find the matched version of lodash.has
- * e.g.
- *  "": {
- *    "dependencies": {
- *      "lodash.has": "4",
- *      "a": "latest"
- *    },
- *  'node_modules/lodash.has': {
- *    "version": '4.4.0'
- *  },
- *  'node_modules/a': {
- *    'dependencies': {
- *       "lodash.has": "3"
- *    }
- *  },
- *  'node_modules/a/node_modules/lodash.has': {
- *    "version": "3.0.0"
- *  },
- * }
- *
- * the root lodash.has@4 should matches node_modules/lodash.has
- *
- * @param {string} currentPath the current pakcage.json path
- * @param {string} name the dependency name of current package.json
- * @param {Object} packages the lockfile packages
- */
-exports.nodeModulesPath = function nodeModulesPath(currentPath, name, packages) {
-	const dirs = currentPath.split(NODE_MODULES_DIR);
-	dirs.push(name);
-
-	do {
-		const dir = path.normalize("." + dirs.join("/" + NODE_MODULES_DIR));
-		const pkg = packages[dir];
-		if (pkg) {
-			return pkg;
+	return (parentPath, name, spec) => {
+		const parent = packages[parentPath];
+		const declared =
+			parent.optionalDependencies?.[name] ??
+			parent.dependencies?.[name] ??
+			parent.devDependencies?.[name] ??
+			parent.peerDependencies?.[name];
+		if (!declared || !REGISTRY_TYPES.includes(spec.type)) {
+			throw utils.userError(
+				`${parentPath || "."}: ${name} has no supported package-lock.json entry`
+			);
 		}
-
-		dirs.splice(dirs.length - 2, 1);
-	} while (dirs.length > 1);
+		const pkgPath = resolvePath(parentPath, name, packages);
+		const { resolved, integrity, ...manifest } = packages[pkgPath] || {};
+		if (
+			manifest.link ||
+			!semver.valid(manifest.version) ||
+			(spec.type !== "tag" && !semver.satisfies(manifest.version, spec.fetchSpec)) ||
+			(manifest.name !== undefined && spec.name !== manifest.name) ||
+			typeof resolved !== "string" ||
+			!/^https?:\/\//i.test(resolved) ||
+			typeof integrity !== "string" ||
+			!integrity
+		) {
+			throw utils.userError(
+				`${parentPath || "."}: ${name} does not match a locked registry package in package-lock.json`
+			);
+		}
+		return {
+			pkgPath,
+			manifest: { ...manifest, name: spec.name, dist: { integrity, tarball: resolved } },
+		};
+	};
 };
+
+function isRecord(value) {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function resolvePath(parentPath, name, packages) {
+	let dir = parentPath;
+	for (;;) {
+		const candidate = path.posix.join(dir, "node_modules", name);
+		if (Object.prototype.hasOwnProperty.call(packages, candidate)) return candidate;
+		if (!dir) return undefined;
+		const parent = dir.lastIndexOf("/node_modules/");
+		dir = parent < 0 ? "" : dir.slice(0, parent);
+	}
+}

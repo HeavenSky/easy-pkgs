@@ -113,7 +113,9 @@ async function localTarball(filepath, pkg, meta, source, options) {
 				_contentHash: await utils.hashDir(ungzipDir),
 			});
 		}
-		return await utils.copyInstall(ungzipDir, options, source);
+		const result = await utils.copyInstall(ungzipDir, options, source);
+		options.remoteNames[pkg.fetchSpec] = result.package.name;
+		return result;
 	} finally {
 		await removeTmpDir(ungzipDir, pkg, options);
 	}

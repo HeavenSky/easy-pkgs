@@ -21,11 +21,11 @@ const installProgress = require("./install_progress");
 const prepublish = require("./prepublish");
 const prepare = require("./prepare");
 const allowScripts = require("./allow_scripts");
-const npLock = require("./np_lock");
 const install = require("./install");
 const dependencies = require("./dependencies");
 const createResolution = require("./resolution");
 const formatInstallOptions = require("./format_install_options");
+const { matchesRegistry } = require("./download/npm");
 const link = require("./link");
 const bin = require("./bin");
 const Context = require("./context");
@@ -125,6 +125,9 @@ async function _install(options, context) {
 	const rootPkgDependencies = dependencies(rootPkg, options, context.nested, options.rootFields);
 	options.rootPkgDependencies = rootPkgDependencies;
 	options.resolution = createResolution(rootPkg, options);
+	allowScripts.ensure(options);
+	options.recheckScripts =
+		!options.ignoreScripts && (options.scriptPolicy.strict || !!options.scriptPolicy.policy);
 	if (pkgs.length === 0) {
 		if (options.production) {
 			pkgs = rootPkgDependencies.prod;
@@ -163,7 +166,7 @@ async function _install(options, context) {
 
 	const stopProgress = installProgress.start(options);
 	try {
-		await pMap(pkgs, mapper, 10);
+		await pMap(pkgs, mapper, { concurrency: 10 });
 	} finally {
 		stopProgress();
 	}
@@ -182,15 +185,18 @@ async function _install(options, context) {
 	// 依赖脚本在整棵树(含根目录的最高版本链接与 peer 链接)就位后运行
 	await runDependencyScripts(options);
 	if (options.spinner) options.spinner.succeed(`Run ${options.runscriptCount} scripts`);
+	const scriptPolicyError = allowScripts.report(options);
+	if (scriptPolicyError) {
+		options.failures.push({ displayName: "allowScripts", error: scriptPolicyError });
+	}
 	// 有失败时保留本次运行全部阶段标记, 下次运行经由上层包找到失败的包
-	if (options.failures.length === 0) await clearInstallStages(options);
 
 	// 根包的 preinstall / install / postinstall 与 npm 7+ 一致在依赖全部安装后运行, 之后是 prepublish / prepare(非 production)
 	// see:
 	// - https://docs.npmjs.com/misc/scripts
 	// - https://github.com/npm/npm/issues/3059#issuecomment-32057292
 	// 根包脚本通常依赖已安装的依赖, 有依赖失败时跳过, 下次运行成功后再执行
-	if (options.installRoot) {
+	if (options.installRoot && (!options.ignoreScripts || options.gitPrepareChild)) {
 		if (options.failures.length > 0) {
 			options.console.warn(
 				chalk.yellow(
@@ -226,12 +232,10 @@ async function _install(options, context) {
 
 	// record dependencies tree resolved from npm
 	printOptionalFailures(options);
-	const scriptPolicyError = allowScripts.report(options);
-	if (scriptPolicyError)
-		options.failures.push({ displayName: "allowScripts", error: scriptPolicyError });
 	if (options.failures.length > 0) {
 		throw utils.installFailuresError(options.failures);
 	}
+	await clearInstallStages(options);
 
 	// print install finished
 	finishInstall(options);
@@ -281,7 +285,17 @@ async function installOne(parentDir, childPkg, options, context) {
 
 async function needInstall(parentDir, childPkg, options) {
 	// always install if not install from package.json
-	if (!options.installRoot || options.rebuild) return true;
+	if (
+		!options.installRoot ||
+		options.rebuild ||
+		options.lockPackages ||
+		options.packageLock ||
+		options.registryOnly ||
+		options.engineStrict ||
+		options.forbiddenLicensesRegex ||
+		options.recheckScripts
+	)
+		return true;
 
 	const pkgDir = path.join(parentDir, "node_modules", childPkg.alias || childPkg.name);
 	const pkg = await utils.readJSON(path.join(pkgDir, "package.json"));
@@ -290,40 +304,23 @@ async function needInstall(parentDir, childPkg, options) {
 			pkg.name &&
 			pkg.version &&
 			childPkg.version &&
-			!(await utils.isInstallUnfinished(pkgDir))
+			!(await utils.isInstallUnfinished(pkgDir)) &&
+			(options.ignoreScripts || (await utils.getInstallState(pkgDir))?.scripts !== "skipped")
 		) {
-			// 启用锁文件时已装的根依赖仍要走一遍安装, 否则子依赖不会按锁定版本校正, 也不会记进 np-lock.json; 已装的就是锁定版本时只是不删链接
-			const locked =
-				options.lockPackages &&
-				npLock.lookup(
-					options.cache.dependenciesTree,
-					`${childPkg.name}@${childPkg.version}`
-				);
 			// 声明从 git / url / 本地路径改回 registry 版本时, 版本满足范围的旧包也要换成 registry 包
 			if (
 				semver.validRange(childPkg.version, true) &&
 				semver.satisfies(pkg.version, childPkg.version) &&
-				!utils.isNonRegistryInstall(pkg)
+				!utils.isNonRegistryInstall(pkg) &&
+				(matchesRegistry(pkg, options) ||
+					!utils.parsePackageStorePath(await fs.realpath(pkgDir)))
 			) {
-				if (!options.lockPackages) return false;
-				if (locked && locked.version === pkg.version) return true;
-			}
-			// git 与 tarball url 依赖: 已装的就是锁定的 commit 或 url; 锁文件里的地址去掉了凭据
-			if (
-				locked &&
-				locked._resolved &&
-				utils.stripUrlAuth(pkg._resolved) === utils.stripUrlAuth(locked._resolved)
-			) {
-				return true;
+				return false;
 			}
 		}
 	} catch (err) {
 		// ignore, maybe pkg.version invalid
 		debug("[%s@%s] version invalid: %s", pkg.name, pkg.version, err);
-	}
-	// clean up
-	if (childPkg.name) {
-		await utils.rimraf(pkgDir);
 	}
 	return true;
 }
@@ -405,7 +402,7 @@ async function linkAllLatestVersion(rootPkgsMap, options) {
 				await linkLatestVersion({ name, version }, options.storeDir, options);
 			}
 		};
-		await pMap(options.latestVersions, mapper, 20);
+		await pMap(options.latestVersions, mapper, { concurrency: 20 });
 	}
 	if (options.spinner)
 		options.spinner.succeed(`Linked ${options.latestVersions.size} latest versions`);
@@ -529,7 +526,7 @@ async function removeLegacyLayout(options) {
 }
 
 async function clearInstallStages(options) {
-	await pMap(options.stagedDirs, dir => utils.setInstallStage(dir), 10);
+	await pMap(options.stagedDirs, dir => utils.setInstallStage(dir), { concurrency: 10 });
 	options.stagedDirs.clear();
 }
 

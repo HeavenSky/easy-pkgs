@@ -28,4 +28,13 @@ describe("test/cli/update.test.js", () => {
 		assert(await exists(path.join(cwd, "node_modules/pedding")));
 		assert(await exists(path.join(cwd, "node_modules/pkg")));
 	});
+
+	it("should keep the existing installation if options are invalid", async () => {
+		await coffee
+			.fork(npmupdate, ["update", "--invalid-update-flag"], { cwd, stdio: "pipe" })
+			.expect("code", 1)
+			.end();
+		assert(await exists(path.join(cwd, "node_modules/pedding")));
+		assert(await exists(path.join(cwd, "node_modules/pkg")));
+	});
 });

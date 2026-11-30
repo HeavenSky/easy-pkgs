@@ -26,10 +26,12 @@ describe("test/deps/bundled.test.js", () => {
 		const dirs = await fs.readdir(path.join(tmp, "node_modules/"));
 		assert.deepEqual(dirs.sort(), [".bin", ".npd", "node-pre-gyp"].sort());
 		const versions = await fs.readdir(path.join(tmp, "node_modules/.npd"));
-		assert.deepEqual(
-			versions.sort(),
-			[".npd-state.json", "_node-pre-gyp@0.6.19@node-pre-gyp"].sort()
+		const installed = await fs.realpath(path.join(tmp, "node_modules/node-pre-gyp"));
+		assert.match(
+			path.basename(installed),
+			/^_node-pre-gyp@0\.6\.19\+registry\.[\da-f]{32}@node-pre-gyp$/
 		);
+		assert.deepEqual(versions.sort(), [".npd-state", path.basename(installed)].sort());
 	});
 
 	it("should install bundleDependencies not exist(nyc@6.4.2)", async () => {

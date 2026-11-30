@@ -8,7 +8,10 @@ const FIELD_ORDER = ["optionalDependencies", "dependencies", "peerDependencies"]
 
 // rootFields: 命令行 --only / --include / --omit 选出的根项目字段, 只对根项目生效; 不传时按 npm 默认
 module.exports = function dependencies(pkg, options, nested, rootFields = null) {
-	if (rootFields) return select(pkg, nested, rootFields);
+	if (rootFields) {
+		const omit = options.ignoreRootOptionalDependencies ?? options.ignoreOptionalDependencies;
+		return select(pkg, nested, rootFields, omit);
+	}
 	const all = {};
 	const prod = {};
 	const optionalDependencies = pkg.optionalDependencies || {};
@@ -55,8 +58,9 @@ module.exports = function dependencies(pkg, options, nested, rootFields = null) 
 };
 
 // 按字段选出的依赖; all 与 prod 相同, 安装与根依赖判断都只看选中的字段
-function select(pkg, nested, rootFields) {
+function select(pkg, nested, rootFields, ignoreOptionalDependencies) {
 	const selected = {};
+	const optional = pkg.optionalDependencies || {};
 	const fields = [
 		...FIELD_ORDER.filter(field => rootFields.includes(field)),
 		...rootFields.filter(field => !FIELD_ORDER.includes(field) && field !== "devDependencies"),
@@ -65,13 +69,17 @@ function select(pkg, nested, rootFields) {
 	for (const field of fields) {
 		const deps = pkg[field] || {};
 		for (const name in deps) {
+			if (
+				field === "dependencies" &&
+				ignoreOptionalDependencies &&
+				Object.prototype.hasOwnProperty.call(optional, name)
+			)
+				continue;
 			if (!selected.hasOwnProperty(name)) selected[name] = deps[name];
 		}
 	}
-	const optional = rootFields.includes("optionalDependencies")
-		? pkg.optionalDependencies || {}
-		: {};
-	const list = () => mergeOptional(selected, optional, nested);
+	const selectedOptional = rootFields.includes("optionalDependencies") ? optional : {};
+	const list = () => mergeOptional(selected, selectedOptional, nested);
 	return {
 		get allMap() {
 			return selected;

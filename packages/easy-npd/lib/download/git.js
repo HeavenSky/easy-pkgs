@@ -27,9 +27,6 @@ const PREPARE_TIMEOUT = 30 * 60 * 1000;
 const GIT_RETRY_DELAYS = [1000, 10000];
 // 记录当前安装链上正在准备的仓库; 互相依赖的 git 仓库不靠它会无限递归启动子进程
 const NO_PREPARE_ENV = "_NPD_NO_PREPARE_";
-// 标记构建子进程: 子进程不执行任何依赖脚本, 也不读克隆仓库自带的 allowScripts
-const PREPARE_CHILD_ENV = "_NPD_GIT_PREPARE_CHILD_";
-const NPD_BIN = path.join(__dirname, "../../bin/i.js");
 const FULL_SHA_RE = /^[a-f0-9]{40}$/;
 const CONNECTION_ERROR_RE = new RegExp(
 	[
@@ -82,6 +79,7 @@ module.exports = async (pkg, options) => {
 	// np-lock.json 锁定了解析出的 commit 时直接检出它, 不再按分支, tag 或 semver 重新解析
 	const locked = npLock.lookup(options.cache.dependenciesTree, raw);
 	const lockedSha = locked && /#([a-f0-9]{40})$/.exec(locked._resolved || "")?.[1];
+	if (!lockedSha && options.frozenLockfile) throw utils.notLockedError(raw);
 	const installed =
 		lockedSha && (await utils.getLockedInstall(locked, options, utils.gitSource(lockedSha)));
 	if (installed) {
@@ -111,8 +109,6 @@ module.exports = async (pkg, options) => {
 		if (lockedSha) {
 			spec.gitCommittish = lockedSha;
 			spec.gitRange = undefined;
-		} else if (options.frozenLockfile) {
-			throw utils.notLockedError(raw);
 		}
 		const sha = await cloneSpec(spec, repoDir);
 		const resolved = resolvedUrl(spec, sha);
@@ -155,7 +151,7 @@ module.exports = async (pkg, options) => {
 	}
 };
 
-module.exports.PREPARE_CHILD_ENV = PREPARE_CHILD_ENV;
+module.exports.runPrepareChild = args => require("../cli/install")(args, { gitPrepareChild: true });
 module.exports.buildTriggers = buildTriggers;
 
 function buildTriggers(pkg) {
@@ -412,8 +408,7 @@ function resolvedUrl(spec, sha) {
 	return `git+${url}#${sha}`.replace(/^(git\+)+/, "git+");
 }
 
-// 用 npd 子进程安装依赖(含 devDependencies)并执行根包的 prepublish 与 prepare, 之后才能打包出构建产物;
-// 子进程的 --ignore-scripts 不影响根包的 prepublish 与 prepare
+// 经审批后，专用子进程安装构建依赖并运行仓库的 prepublish 与 prepare。
 async function prepareRepo(dir, resolved, options) {
 	const pkgFile = path.join(dir, "package.json");
 	const content = await fs.readFile(pkgFile, "utf8");
@@ -442,13 +437,15 @@ async function prepareRepo(dir, resolved, options) {
 
 	// NODE_ENV=production 会让子进程按 --production 跳过 devDependencies, 构建脚本通常依赖它们;
 	// 依赖的安装脚本不执行(与 npm 12 默认不执行未授权的依赖脚本一致), 否则只用于测试的 devDependencies(例如 phantomjs-prebuilt)下载失败也会让整个 git 依赖装不上
-	const env = {
-		...process.env,
-		[NO_PREPARE_ENV]: noPrepare.join("\n"),
-		[PREPARE_CHILD_ENV]: "1",
-	};
+	const env = { ...process.env, [NO_PREPARE_ENV]: noPrepare.join("\n") };
 	delete env.NODE_ENV;
-	const args = [NPD_BIN, "--ignore-scripts", "--no-lockfile"];
+	const args = [
+		"-e",
+		"require(process.argv[1]).runPrepareChild(process.argv.slice(2))",
+		__filename,
+		"--ignore-scripts",
+		"--no-lockfile",
+	];
 	if (options.registry) {
 		args.push(`--registry=${options.registry}`);
 	}

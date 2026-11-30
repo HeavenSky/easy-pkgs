@@ -70,10 +70,16 @@ describe("test/cli/uninstall-global.test.js", () => {
 			const names = await fs.readdir(binDir);
 			assert(!names.some(name => /\.(cmd|ps1)$/i.test(name)), names.join(","));
 		}
-		// 模拟旧版本在非 Windows 上遗留的 shim
+		// 模拟确实指向正被卸载的包的旧版 shim，并保留另一个包的同名入口。
 		for (const name of ["mocha.cmd", "mocha.ps1", "_mocha.cmd", "_mocha.ps1"]) {
-			await fs.writeFile(path.join(binDir, name), "");
+			const target =
+				process.platform === "win32"
+					? path.join(tmp, "node_modules/mocha/bin/mocha.js")
+					: path.join(tmp, "lib/node_modules/mocha/bin/mocha.js");
+			await fs.writeFile(path.join(binDir, name), `node "${target}"\n`);
 		}
+		const otherShim = path.join(binDir, "mocha.other");
+		await fs.writeFile(otherShim, "node ../node_modules/other/bin/cli.js\n");
 
 		await coffee
 			.fork(require.resolve("../../bin/x"), ["uninstall", `--prefix=${tmp}`, "-g", "mocha"])
@@ -82,6 +88,9 @@ describe("test/cli/uninstall-global.test.js", () => {
 			.end();
 
 		const names = await fs.readdir(binDir);
-		assert(!names.some(name => /^_?mocha(\.|$)/i.test(name)), names.join(","));
+		assert.deepEqual(
+			names.filter(name => /^_?mocha(\.|$)/i.test(name)),
+			["mocha.other"]
+		);
 	});
 });

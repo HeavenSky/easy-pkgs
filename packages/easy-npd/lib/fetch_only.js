@@ -12,8 +12,11 @@ const formatInstallOptions = require("./format_install_options");
 const Context = require("./context");
 
 module.exports = async (options, context = new Context()) => {
+	options.ignoreScripts = true;
 	options = formatInstallOptions(options);
-	const fetched = await pMap(options.pkgs, pkg => fetchOne(pkg, options, context), 10);
+	const fetched = await pMap(options.pkgs, pkg => fetchOne(pkg, options, context), {
+		concurrency: 10,
+	});
 	for (const { realPkg, dir } of fetched) {
 		options.console.info(
 			"%s %s %s",
@@ -31,6 +34,7 @@ async function fetchOne(pkg, options, context) {
 		where: options.root,
 		nested: context.nested,
 	});
+	download.checkRegistryOnly(p, options);
 	if (p.type === "git") {
 		throw utils.userError(
 			`npd-x fetch does not support git package "${p.raw}": fetching it runs its prepare script`

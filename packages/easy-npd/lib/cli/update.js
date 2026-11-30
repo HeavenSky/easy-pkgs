@@ -1,6 +1,8 @@
 "use strict";
 
 const path = require("path");
+const fs = require("fs/promises");
+const { randomUUID } = require("crypto");
 const parseArgs = require("minimist");
 const utils = require("../utils");
 const { rimraf } = utils;
@@ -34,12 +36,40 @@ async function main(args) {
 	const root = process.cwd();
 	if (argv.help) return printHelp();
 	const nodeModules = path.join(root, "node_modules");
-	console.log("[npd-x update] removing %s", nodeModules);
-	await rimraf(nodeModules);
+	const clean = async () => {
+		console.log("[npd-x update] removing %s", nodeModules);
+		await rimraf(nodeModules);
+	};
 	if (argv["clean-only"]) {
+		await clean();
 		console.log("");
 		return;
 	}
-	console.log("[npd-x update] reinstall on %s", root);
-	await install(args, { ignorePkgNames: true, ignoreLockfile: true });
+	const backup = path.join(root, `.npd-update-${randomUUID()}`);
+	let started = false;
+	let hasBackup = false;
+	try {
+		await install(args, {
+			ignorePkgNames: true,
+			ignoreLockfile: true,
+			rethrow: true,
+			beforeInstall: async () => {
+				try {
+					await fs.rename(nodeModules, backup);
+					hasBackup = true;
+				} catch (err) {
+					if (err.code !== "ENOENT") throw err;
+				}
+				started = true;
+				console.log("[npd-x update] reinstall on %s", root);
+			},
+		});
+	} catch (err) {
+		if (started) {
+			await rimraf(nodeModules);
+			if (hasBackup) await fs.rename(backup, nodeModules);
+		}
+		throw err;
+	}
+	if (hasBackup) await rimraf(backup);
 }

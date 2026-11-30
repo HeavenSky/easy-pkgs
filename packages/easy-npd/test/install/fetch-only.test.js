@@ -42,9 +42,7 @@ describe("test/install/fetch-only.test.js", () => {
 		);
 		assert.equal(pkg.version, "4.4.3");
 		assert(!(await exists(path.join(tmp, "node_modules/ms"))));
-		assert(
-			!(await exists(path.join(tmp, "node_modules/.npd/_debug@4.4.3@debug/node_modules")))
-		);
+		assert(!(await exists(path.join(tmp, "node_modules/debug/node_modules"))));
 		const rootPkg = JSON.parse(await fs.readFile(path.join(tmp, "package.json")));
 		assert.equal(rootPkg.dependencies, undefined);
 	});
@@ -60,7 +58,7 @@ describe("test/install/fetch-only.test.js", () => {
 				bin: { "local-pkg": "index.js" },
 				dependencies: { ms: "2.1.3" },
 				scripts: Object.fromEntries(
-					["preinstall", "install", "postinstall"].map(name => [
+					["preinstall", "install", "postinstall", "prepack", "prepare"].map(name => [
 						name,
 						`node -e "require('fs').writeFileSync('${path.join(tmp, name)}', '')"`,
 					])
@@ -72,7 +70,7 @@ describe("test/install/fetch-only.test.js", () => {
 		assert(await exists(path.join(tmp, "node_modules/local-pkg/package.json")));
 		assert(!(await exists(path.join(tmp, "node_modules/ms"))));
 		assert(!(await exists(path.join(tmp, "node_modules/.bin/local-pkg"))));
-		for (const name of ["preinstall", "install", "postinstall"]) {
+		for (const name of ["preinstall", "install", "postinstall", "prepack", "prepare"]) {
 			assert(!(await exists(path.join(tmp, name))), `${name} script should not run`);
 		}
 	});
@@ -84,9 +82,7 @@ describe("test/install/fetch-only.test.js", () => {
 			JSON.stringify({ name: "root", version: "1.0.0", dependencies: { debug: "4.4.3" } })
 		);
 		await coffee.fork(helper.npminstall, [], { cwd: tmp }).debug().expect("code", 0).end();
-		assert(
-			await exists(path.join(tmp, "node_modules/.npd/_debug@4.4.3@debug/node_modules/ms"))
-		);
+		assert(await exists(path.join(tmp, "node_modules/debug/node_modules/ms")));
 	});
 
 	it("should reject git packages", async () => {

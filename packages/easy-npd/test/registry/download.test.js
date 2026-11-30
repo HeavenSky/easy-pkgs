@@ -23,15 +23,31 @@ describe("test/registry/download.test.js", () => {
 
 	it("should reject every download caller when the install state cannot be written", async function () {
 		this.timeout(5000);
-		const { EventEmitter } = require("events");
 		const download = require("../../lib/download/npm");
-		const installState = require("../../lib/install_state");
-		const pkg = { raw: "example@1.0.0", name: "example", version: "1.0.0" };
+		const formatOptions = require("../../lib/format_install_options");
+		const registry = "http://registry.example.test";
+		const archive = await helper.packTarball(tmp, { name: "example", version: "1.0.0" });
+		const pkg = {
+			raw: "example@1.0.0",
+			name: "example",
+			version: "1.0.0",
+			dist: { ...archive, tarball: `${registry}/example/-/example-1.0.0.tgz` },
+		};
 		const error = Object.assign(new Error("state file is locked"), { code: "EPERM" });
-		const events = new EventEmitter();
-		events.await = require("await-event");
-		const options = { cache: { dependenciesTree: { [pkg.raw]: pkg } }, storeDir: tmp, events };
-		mm(installState, "reset", async () => {
+		const mockAgent = new MockAgent();
+		setGlobalDispatcher(mockAgent);
+		mockAgent
+			.get(registry)
+			.intercept({ path: "/example/-/example-1.0.0.tgz", method: "GET" })
+			.reply(200, archive.content)
+			.times(2);
+		const options = formatOptions({
+			root: tmp,
+			registry,
+			dependenciesTree: { [pkg.raw]: pkg },
+			cacheDir: "",
+		});
+		mm(utils, "setInstallDone", async () => {
 			throw error;
 		});
 

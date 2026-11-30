@@ -21,6 +21,7 @@ const normalizeData = require("normalize-package-data");
 const normalizeBin = require("npm-normalize-package-bin");
 const packlist = require("npm-packlist");
 const npa = require("npm-package-arg");
+const { assertManifest, redactQuery } = require("./lock_url");
 const semver = require("semver");
 const installState = require("./install_state");
 const globalConfig = require("./config");
@@ -805,8 +806,8 @@ exports.storeVersion = (version, suffix) => {
 };
 
 const STORE_SUFFIX_RE =
-	/[+.](?:(?:git|url|file)\.[0-9a-f]{8}(?:\.override\.[0-9a-f]{16})?|override\.[0-9a-f]{16})$/;
-// store 目录名中的版本 -> { version, suffix }; registry 包的 suffix 为 null
+	/[+.](?:(?:(?:git|url|file)\.[0-9a-f]{8}|registry\.[0-9a-f]{32})(?:\.override\.[0-9a-f]{16})?|override\.[0-9a-f]{16})$/;
+// store 目录名中的版本 -> { version, suffix }; 旧 registry 目录的 suffix 为 null
 exports.parseStoreVersion = storeVersion => {
 	const match = STORE_SUFFIX_RE.exec(storeVersion);
 	if (!match) return { version: storeVersion, suffix: null };
@@ -895,6 +896,7 @@ exports.copyInstall = async (src, options, suffix, instanceSuffix) => {
 		throw new Error(`package.json is missing (${pkgpath})`);
 	}
 	const realPkg = await exports.readPackageJSON(src);
+	assertManifest(realPkg);
 	if (!realPkg.name || !realPkg.version) {
 		throw new Error(`package.json must contain name and version (${pkgpath})`);
 	}
@@ -979,7 +981,7 @@ exports.getLockedInstall = async (locked, options, suffix, instanceSuffix) => {
 };
 
 // 按声明查锁定条目; np-lock.json 的键不带凭据, 声明里的 git / tarball url 可能带
-exports.lockedEntry = (tree, raw) => tree[raw] || tree[exports.stripUrlAuth(raw)];
+exports.lockedEntry = (tree, raw) => require("./np_lock").lookup(tree, raw);
 
 exports.getPkgFromPaths = async (name, paths) => {
 	for (const p of paths) {
@@ -1488,13 +1490,8 @@ exports.omitPackage = pkg => {
 // 遮住 URL 中的用户名密码与 npmrc 风格的凭据值, 用于打印到终端与写入日志的文本; 传给子进程的配置不能经过它
 const URL_USERINFO_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/'"]+@/gi;
 const AUTH_VALUE_RE = /(_authToken|_auth|_password)(["']?\s*[=:]\s*["']?)[^\s'",;}&]+/g;
-const QUERY_SECRET_RE =
-	/([?&](?:token|access_token|auth|_authToken|password|api[_-]?key|signature|sig|x-amz-credential|x-amz-security-token|x-amz-signature|x-goog-credential|x-goog-signature)=)[^&#\s]+/gi;
 exports.redactUrl = str =>
-	String(str)
-		.replace(URL_USERINFO_RE, "$1***@")
-		.replace(AUTH_VALUE_RE, "$1$2***")
-		.replace(QUERY_SECRET_RE, "$1***");
+	redactQuery(String(str).replace(URL_USERINFO_RE, "$1***@").replace(AUTH_VALUE_RE, "$1$2***"));
 
 // 写入 np-lock.json 的地址去掉凭据: http(s) 去掉整段 userinfo(token 常作为用户名), 其他协议只去掉密码, 保留 git@ 这类用户名; 两个包必须逐字相同, 否则共用的 np-lock.json 键对不上
 const URL_AUTH_RE = /([a-z][a-z0-9+.-]*:\/\/)([^\s/'"]+)@/gi;

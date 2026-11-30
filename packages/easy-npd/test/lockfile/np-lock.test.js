@@ -252,34 +252,14 @@ describe("test/lockfile/np-lock.test.js", () => {
 		]);
 	});
 
-	it("should not write credentials in urls to the lockfile", async () => {
-		const npLock = require("../../lib/np_lock");
-		const sha = "a".repeat(40);
-		const url = "git+https://user:tok@github.com/a/b.git";
-		await npLock.write(tmp, {
-			[`b@${url}`]: {
-				name: "b",
-				version: "1.0.0",
-				_resolved: `${url}#${sha}`,
-				_from: `b@${url}`,
-			},
-			"c@https://tok@r.com/c.tgz": {
-				name: "c",
-				version: "1.0.0",
-				dist: { tarball: "https://tok@r.com/c.tgz" },
-			},
-		});
-		const text = await fs.readFile(lockFile, "utf8");
-		assert(!text.includes("tok"), text);
-		const packages = await npLock.read(tmp);
-		assert.equal(
-			npLock.lookup(packages, `b@${url}`)._resolved,
-			`git+https://github.com/a/b.git#${sha}`
-		);
-		assert.equal(
-			npLock.lookup(packages, "c@https://tok@r.com/c.tgz").dist.tarball,
-			"https://r.com/c.tgz"
-		);
+	it("should reject dependency URL credentials before writing a lock", async () => {
+		await writePkg({ redirect: "https://example.invalid/archive.tgz?token=fixture-value" });
+		await run(helper.npminstall, [])
+			.expect("code", 1)
+			.expect("stderr", /Dependency URLs must not contain credentials/)
+			.notExpect("stderr", /fixture-value/)
+			.end();
+		assert.equal(await fs.stat(lockFile).catch(error => error.code), "ENOENT");
 	});
 
 	it("should keep the original peerDependencies in the lockfile", async () => {
@@ -519,7 +499,7 @@ describe("test/lockfile/np-lock.test.js", () => {
 		});
 	}
 
-	it("should lock tarball url dependencies without their credentials", async () => {
+	it("should lock stable tarball URL dependencies", async () => {
 		const registry = helper.createRegistry("local", []);
 		await new Promise(resolve => registry.server.listen(0, "127.0.0.1", resolve));
 		try {
@@ -527,7 +507,7 @@ describe("test/lockfile/np-lock.test.js", () => {
 			registry.packages["url-demo"] = {
 				"1.0.0": await helper.packTarball(tmp, { name: "url-demo", version: "1.0.0" }),
 			};
-			const url = `http://user:tok@127.0.0.1:${port}/url-demo/-/url-demo-1.0.0.tgz`;
+			const url = `http://127.0.0.1:${port}/url-demo/-/url-demo-1.0.0.tgz`;
 			await writePkg({ "url-demo": url });
 			await run(helper.npminstall, []).expect("code", 0).end();
 			const text = await fs.readFile(lockFile, "utf8");
@@ -537,7 +517,7 @@ describe("test/lockfile/np-lock.test.js", () => {
 				/_url-demo@1\.0\.0\+url\.[0-9a-f]{8}@url-demo$/
 			);
 
-			// 已装的就是锁定的内容, 不重新下载; 删掉 node_modules 后按声明里的地址与凭据下载并校验锁定的 integrity
+			// 已装的就是锁定的内容, 不重新下载; 删掉 node_modules 后按声明里的地址下载并校验锁定的 integrity
 			await run(helper.npminstall, [])
 				.expect("code", 0)
 				.notExpect("stderr", /install url-demo from remote/)

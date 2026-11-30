@@ -24,6 +24,7 @@ const Context = require("../context");
 const mirror = require("../mirror");
 const { lockfileConverter } = require("../lockfile_resolver");
 const npLock = require("../np_lock");
+const lockUrl = require("../lock_url");
 const proxy = require("../proxy");
 const runtime = require("../runtime");
 const allowScripts = require("../allow_scripts");
@@ -620,7 +621,6 @@ async function main(args, mode) {
 		mirror: mirrorState,
 		env,
 		binaryMirrors,
-		archiveClaims: new Map(),
 		forbiddenLicenses,
 		publicHoistPattern: argv["shamefully-hoist"] ? ".*" : argv["public-hoist-pattern"],
 		workspacesMap,
@@ -842,6 +842,8 @@ async function main(args, mode) {
 	// package.json 的 config.np 对 `np` 与 `np <pkg>` 都生效, 命令行参数优先
 	// { "config": { "np": { "publicHoistPattern": "eslint|prettier" } } }
 	const rootPkgJson = await utils.readJSON(path.join(root, "package.json"));
+	lockUrl.assertManifest(rootPkgJson, true);
+	for (const info of workspacesMap.values()) lockUrl.assertManifest(info.package, true);
 	const pkgNpConfig = rootPkgJson.config?.np || {};
 	// np --only foo 会把本想安装的包名 foo 当作类型: 自定义类型在根项目与各 workspace 中都没有对应字段时报错
 	if (pkgs.length === 0) {

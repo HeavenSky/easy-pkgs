@@ -72,6 +72,9 @@ describe("test/sources/store-isolation.test.js", () => {
 	it("should not reuse a store directory without source suffix that holds a git package", async () => {
 		await writeRootPkg({ pedding: "1.1.0" });
 		await npminstall({ root });
+		const registryDir = await fs.realpath(path.join(root, "node_modules/pedding"));
+		const entry = path.dirname(path.dirname(registryDir));
+		await fs.rename(entry, path.join(store, "pedding@1.1.0"));
 		const dir = path.join(store, "pedding@1.1.0/node_modules/pedding");
 		const pkg = JSON.parse(await fs.readFile(path.join(dir, "package.json"), "utf8"));
 		// 模拟来源后缀出现之前由 git 依赖装进同一目录的包
@@ -151,7 +154,12 @@ describe("test/sources/store-isolation.test.js", () => {
 				);
 				assert.equal(
 					await fs.realpath(path.join(root, "node_modules/pedding")),
-					await fs.realpath(path.join(store, "pedding@1.1.0/node_modules/pedding"))
+					await fs.realpath(
+						helper.registryStorePath(
+							path.join(root, "node_modules"),
+							"pedding@1.1.0/node_modules/pedding"
+						)
+					)
 				);
 			}
 		});

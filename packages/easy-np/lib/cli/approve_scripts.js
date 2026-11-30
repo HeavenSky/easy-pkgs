@@ -210,9 +210,12 @@ async function listInstalledWithScripts(root) {
 		const scripts = [...new Set([...install, ...build])];
 		if (scripts.length === 0) continue;
 		const owner = allowScripts.ownerOfInstalled(pkg);
+		const storeVersion = entry.slice(at + 1);
+		const { version, suffix } = utils.parseStoreVersion(storeVersion);
+		const displayVersion = suffix?.startsWith("registry.") ? version : storeVersion;
 		result.push({
 			name,
-			displayName: `${name}@${entry.slice(at + 1)}${owner ? ` (declared by ${owner})` : ""}`,
+			displayName: `${name}@${displayVersion}${owner ? ` (declared by ${owner})` : ""}`,
 			scripts,
 			identity,
 			install: install.length > 0,

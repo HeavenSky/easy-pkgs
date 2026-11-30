@@ -43,5 +43,12 @@ Even when the lockfile is on, npd does not create one if the project already has
 - With `workspaces` in the root `package.json`, npd only adds entries and keeps the member entries easy-np recorded.
 - `npd <pkg>` records the declaration saved to `package.json`; a tag or `*` written on the command line, or no version at all, is resolved again every time.
 - Git dependencies are locked to a commit and checked out without `git ls-remote`; tarball url dependencies are locked to their sha512 integrity, and a changed tarball is an error; local folder dependencies are not locked.
-- Credentials in URLs are never written to the lockfile; installs from the lockfile take them from the declarations in `package.json`.
 - `npd-x update` ignores the locked versions, resolves the ranges again and writes the result back.
+
+## Migrate authenticated dependency URLs
+
+Dependency declarations accept URLs without embedded credentials. To migrate an existing project, move authentication out of the URLs before regenerating its lockfile.
+
+1. For private registries and direct HTTPS tarballs, use a stable address and configure credentials in a private `.npmrc`. Scope the setting to the source host and path, for example `//registry.example.com/team/:_authToken=<token>`. For a private Git dependency, use an HTTPS URL with Git's credential helper, or use SSH.
+2. Replace a signed URL in a dependency declaration with a registry package specifier or a stable authenticated endpoint. If a registry returns a signed archive URL, the installer fetches a fresh URL from the configured registry when it needs to download the archive and verifies the archive against the locked digest. Offline installs can use a verified local copy.
+3. If the installer reports `np-lock.json contains legacy URL credentials`, rotate any previously shared credentials and remove the affected entries from your local lockfile. Run `npd-x install` online without `--frozen-lockfile`, then review and commit the regenerated lockfile.

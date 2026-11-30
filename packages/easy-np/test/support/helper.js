@@ -2,11 +2,23 @@ const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
+const { readdirSync } = require("node:fs");
+const assert = require("node:assert/strict");
 const tar = require("tar");
 const { randomUUID } = crypto;
 const { rimraf, mkdirp } = require("../../lib/utils");
 
 const fixtures = path.join(__dirname, "../fixtures");
+
+exports.registryStorePath = (nodeModules, subPath) => {
+	const store = path.join(nodeModules, ".np");
+	const [name, ...parts] = subPath.split("/");
+	const entries = readdirSync(store).filter(
+		entry => entry === name || entry.startsWith(name + "+registry.")
+	);
+	assert(entries.length <= 1, `ambiguous registry store entry for ${name}`);
+	return path.join(store, entries[0] || name, ...parts);
+};
 
 exports.cleanup = (...dirs) => {
 	return async () => {

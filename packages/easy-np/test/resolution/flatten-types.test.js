@@ -9,7 +9,16 @@ describe("test/resolution/flatten-types.test.js", () => {
 	const cleanup = helper.cleanup(tmp);
 
 	async function getPkg(subPath) {
-		return JSON.parse(await fs.readFile(path.join(tmp, subPath)));
+		return JSON.parse(
+			await fs.readFile(
+				subPath.startsWith("node_modules/.np/")
+					? helper.registryStorePath(
+							path.join(tmp, "node_modules"),
+							subPath.slice("node_modules/.np/".length)
+						)
+					: path.join(tmp, subPath)
+			)
+		);
 	}
 
 	beforeEach(cleanup);

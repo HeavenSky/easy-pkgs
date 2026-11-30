@@ -18,6 +18,9 @@ describe("test/cli/prune.test.js", () => {
 	const storeEntries = async () =>
 		(await fs.readdir(store)).filter(name => name.includes("@")).sort();
 
+	const versions = entries =>
+		entries.map(entry => entry.replace(/\+registry\.[0-9a-f]{32}$/, ""));
+
 	const outside = `${tmp}-outside`;
 	const removeOutside = () => fs.rm(outside, { recursive: true, force: true });
 
@@ -59,8 +62,8 @@ describe("test/cli/prune.test.js", () => {
 		await run(helper.npminstall, []).expect("code", 0).end();
 		// 重装不删除旧版本
 		const before = await storeEntries();
-		assert(before.includes("debug@4.3.4"));
-		assert(before.includes("pedding@1.1.0"));
+		assert(versions(before).includes("debug@4.3.4"));
+		assert(versions(before).includes("pedding@1.1.0"));
 
 		await run(x, ["prune", "--dry-run"])
 			.expect("code", 0)
@@ -78,7 +81,7 @@ describe("test/cli/prune.test.js", () => {
 			.expect("stdout", /- pedding@1\.1\.0/)
 			.end();
 		const after = await storeEntries();
-		assert.deepEqual(after, ["debug@3.2.7", "ms@2.1.3"]);
+		assert.deepEqual(versions(after), ["debug@3.2.7", "ms@2.1.3"]);
 		const state = await helper.readJSON(path.join(store, ".np-state.json"));
 		const stateEntries = Object.keys(state.packages).map(key => key.split("/")[0]);
 		assert.deepEqual(stateEntries.sort(), after);

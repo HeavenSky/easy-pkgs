@@ -66,7 +66,7 @@ describe("test/sources/git-semver.test.js", () => {
 				.fork(
 					helper.npminstall,
 					[
-						"a@git+https://git@bitbucket.org/saibotsivad/demo-npm-git-semver.git#semver:1.0.3",
+						"a@git+https://bitbucket.org/saibotsivad/demo-npm-git-semver.git#semver:1.0.3",
 					],
 					{ cwd: tmp }
 				)

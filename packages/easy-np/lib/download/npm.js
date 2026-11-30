@@ -11,11 +11,13 @@ const destroy = require("destroy");
 const chalk = require("chalk");
 const dayjs = require("dayjs");
 const semver = require("semver");
+const { lock } = require("proper-lockfile");
 const { family: getLibcFamily } = require("detect-libc");
 const get = require("../get");
 
 const { MIRROR_ATTEMPTS } = get;
 const utils = require("../utils");
+const lockUrl = require("../lock_url");
 const installState = require("../install_state");
 const config = require("../np_config");
 const foreignConfig = require("../foreign_config");
@@ -190,6 +192,8 @@ async function resolve(pkg, options) {
 		distTags
 	);
 
+	lockUrl.assertManifest(realPkg);
+	realPkg.dist = lockUrl.registryDist(realPkg.dist);
 	// cache resolve result
 	dependenciesTree[pkg.raw] = realPkg;
 	if (options.lockPackages) options.lockPackages[pkg.raw] = realPkg;
@@ -271,7 +275,9 @@ async function _getCacheInfo(fullname, globalOptions, { officialOnly = false } =
 	// cache exists
 	const cacheContent = await fs.readFile(info.cacheFile);
 	try {
-		info.cache = JSON.parse(cacheContent);
+		const parsed = JSON.parse(cacheContent);
+		const manifests = lockUrl.cachePackument(parsed.manifests);
+		if (manifests) info.cache = { ...parsed, manifests };
 	} catch {
 		globalOptions.console.warn(
 			"[np:download:npm] Ignore invalid cache file %s",
@@ -374,17 +380,18 @@ async function _fetchFullPackageMetaWithCache(pkgUrl, globalOptions, cacheFile, 
 	// etag match
 	if (result.status === 304) {
 		cache.expired = expired;
-		cache.headers = headers;
-		await fs.writeFile(cacheFile, JSON.stringify(cache));
+		delete cache.headers;
+		cache.manifests = lockUrl.cachePackument(cache.manifests);
+		if (cache.manifests) await fs.writeFile(cacheFile, JSON.stringify(cache));
 		globalOptions.totalEtagHitCount += 1;
 		globalOptions.totalCacheJSONCount += 1;
 		return cache.manifests;
 	}
 	// 200 status
-	await fs.writeFile(
-		cacheFile,
-		JSON.stringify({ etag: headers.etag, expired, headers, manifests: result.data })
-	);
+	const manifests = lockUrl.cachePackument(result.data);
+	if (manifests) {
+		await fs.writeFile(cacheFile, JSON.stringify({ etag: headers.etag, expired, manifests }));
+	}
 	if (etag) {
 		globalOptions.totalEtagMissCount += 1;
 	}
@@ -425,6 +432,8 @@ async function _fetchFullPackageMeta(
 }
 
 async function download(pkg, options, suffix) {
+	lockUrl.assertManifest(pkg);
+	pkg.dist = lockUrl.registryDist(pkg.dist);
 	// don't download pkg in not matched os
 	if (!utils.matchPlatform(process.platform, pkg.os)) {
 		const errMsg = `[${pkg.name}@${pkg.version}] skip download because ${pkg.os.join(", ")} does not include your platform ${process.platform}`;
@@ -450,9 +459,6 @@ async function download(pkg, options, suffix) {
 		}
 	}
 
-	const ungzipDir =
-		options.ungzipDir || utils.getPackageStorePath(options.storeDir, pkg, options, suffix);
-
 	if (!pkg.dist?.tarball)
 		throw utils.userError(`Missing registry archive URL for ${pkg.name}@${pkg.version}`);
 	const registry = registryIdentity(pkg.name, options);
@@ -461,34 +467,34 @@ async function download(pkg, options, suffix) {
 		.createHash("sha256")
 		.update(JSON.stringify([registry, utils.stripUrlAuth(pkg.dist.tarball), hash]))
 		.digest("hex");
-	const claims = options.archiveClaims;
-	const otherArchive = claims?.get(ungzipDir);
-	if (otherArchive && otherArchive !== archive) {
-		throw utils.userError(`Conflicting archives for ${pkg.name}@${pkg.version}`);
+	const archiveSuffix = [`registry.${archive.slice(0, 32)}`, suffix].filter(Boolean).join(".");
+	const storeVersion = utils.storeVersion(pkg.version, archiveSuffix);
+	const ungzipDir =
+		options.ungzipDir ||
+		utils.getPackageStorePath(options.storeDir, pkg, options, archiveSuffix);
+	if (!options.ungzipDir && !(await utils.exists(ungzipDir))) {
+		const legacy = utils.getPackageStorePath(options.storeDir, pkg, options, suffix);
+		const existing = await reuseArchive(pkg, options, legacy, archive);
+		if (existing) return { ...existing, storeVersion: utils.storeVersion(pkg.version, suffix) };
 	}
-	claims?.set(ungzipDir, archive);
 
 	const key = `download:${ungzipDir}`;
 	if (options.cache[key]) {
 		await options.cache[key];
 		await mergePackageMeta(pkg, ungzipDir, options);
-		return {
-			exists: true,
-			dir: ungzipDir,
-			storeVersion: utils.storeVersion(pkg.version, suffix),
-		};
+		return { exists: true, dir: ungzipDir, storeVersion };
 	}
 	const pending = downloadToStore(pkg, options, ungzipDir, archive, registry);
 	options.cache[key] = pending;
 	try {
-		return { ...(await pending), storeVersion: utils.storeVersion(pkg.version, suffix) };
+		return { ...(await pending), storeVersion };
 	} catch (err) {
 		delete options.cache[key];
 		throw err;
 	}
 }
 
-async function downloadToStore(pkg, options, ungzipDir, archive, registry) {
+async function reuseArchive(pkg, options, ungzipDir, archive) {
 	const installed = await installState.get(ungzipDir);
 	const installedPkg = await utils.readJSON(path.join(ungzipDir, "package.json"));
 	if (
@@ -501,10 +507,30 @@ async function downloadToStore(pkg, options, ungzipDir, archive, registry) {
 		await mergePackageMeta(pkg, ungzipDir, options);
 		return { exists: true, dir: ungzipDir, stage };
 	}
+}
 
+async function downloadToStore(pkg, options, ungzipDir, archive, registry) {
 	const stagingRoot = path.join(utils.packageStoreDir(options), utils.STORE_DIR, ".tmp");
 	await utils.mkdirp(stagingRoot);
-	const pkgMirror = _getMirror(pkg.name, options);
+	const unlock = await lock(ungzipDir, {
+		realpath: false,
+		lockfilePath: path.join(stagingRoot, archive + ".lock"),
+		stale: 30000,
+		retries: { retries: 120, factor: 1.1, minTimeout: 50, maxTimeout: 1000 },
+	});
+	try {
+		const existing = await reuseArchive(pkg, options, ungzipDir, archive);
+		return (
+			existing ||
+			(await extractArchive(pkg, options, ungzipDir, archive, registry, stagingRoot))
+		);
+	} finally {
+		await unlock();
+	}
+}
+
+async function extractArchive(pkg, options, ungzipDir, archive, registry, stagingRoot) {
+	const pkgMirror = !pkg.dist.runtimeTarball && _getMirror(pkg.name, options);
 	const mirrorUrls = pkgMirror && pkgMirror.expand(pkg.dist.tarball);
 	const urls = mirrorUrls || utils.parseTarballUrls(pkg.dist.tarball);
 	const maxCount = mirrorUrls ? MIRROR_ATTEMPTS : 3;
@@ -604,9 +630,43 @@ async function preparePackage(pkg, dir, archive, registry, options) {
 	return snapshot;
 }
 
+async function runtimeArchiveUrl(pkg, options) {
+	const registry = registryFor(pkg.name, options);
+	lockUrl.assertDeclaration(registry);
+	const manifestUrl = utils.formatPackageUrl(registry, pkg.name);
+	const expected = getExpectedDigest(pkg.dist);
+	if (!expected.digest)
+		throw utils.userError("A signed registry archive requires a pinned digest");
+	try {
+		const report = await _fetchFullPackageMeta(manifestUrl, options, null);
+		const version = report.data?.versions?.[pkg.version];
+		const dist = version?.dist;
+		const canonical = lockUrl.registryDist(dist);
+		const fresh = canonical && getExpectedDigest(canonical);
+		if (
+			version?.name === pkg.name &&
+			version.version === pkg.version &&
+			canonical?.runtimeTarball &&
+			dist.tarball !== canonical.tarball &&
+			canonical.tarball === pkg.dist.tarball &&
+			fresh.algorithm === expected.algorithm &&
+			fresh.digest === expected.digest &&
+			fresh.encoding === expected.encoding
+		) {
+			return dist.tarball;
+		}
+	} catch (error) {
+		throw utils.userError(
+			"Could not refresh the signed registry archive from the configured source",
+			{ cause: error }
+		);
+	}
+	throw utils.userError("The configured registry did not return the pinned signed archive");
+}
+
 async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 	// 只改写首个请求地址: urllib 3 不支持 formatRedirectUrl, 重定向后的地址无法再按 mapping 改写
-	if (options.formatNpmTarballUrl) {
+	if (!pkg.dist.runtimeTarball && options.formatNpmTarballUrl) {
 		tarballUrl = options.formatNpmTarballUrl(tarballUrl);
 	}
 
@@ -623,6 +683,7 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 		// sudo don't touch the cacheDir
 		// production mode
 		debug("[%s@%s] GET streaming %j", pkg.name, pkg.version, utils.redactUrl(tarballUrl));
+		if (pkg.dist.runtimeTarball) tarballUrl = await runtimeArchiveUrl(pkg, options);
 		const result = await get(
 			tarballUrl,
 			{
@@ -649,7 +710,7 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 			);
 		}
 
-		result.res.tarballUrl = tarballUrl;
+		result.res.tarballUrl = pkg.dist.runtimeTarball ? pkg.dist.tarball : tarballUrl;
 		return result.res;
 	}
 
@@ -659,9 +720,21 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 		name = name.split("/")[1];
 	}
 	const parentDir = path.join(options.cacheDir, "np-tgz", pkg.name);
-	const tarballFile = path.join(parentDir, `${pkg.version}-${pkg.dist.shasum}.tgz`);
-	// --refresh-cache 时忽略已有缓存, 下载后覆盖
-	let exists = (options.offline || !options.refreshCache) && (await utils.exists(tarballFile));
+	const digestKey = crypto
+		.createHash("sha256")
+		.update(JSON.stringify(getExpectedDigest(pkg.dist)))
+		.digest("hex");
+	let tarballFile = path.join(parentDir, `${pkg.version}-${digestKey}.tgz`);
+	// 旧版磁盘缓存沿用完整性校验, 新下载按最强摘要隔离。
+	const useCache = options.offline || !options.refreshCache;
+	let exists = useCache && (await utils.exists(tarballFile));
+	if (useCache && !exists && /^[a-f0-9]{40}$/i.test(pkg.dist.shasum || "")) {
+		const legacy = path.join(parentDir, `${pkg.version}-${pkg.dist.shasum}.tgz`);
+		if (await utils.exists(legacy)) {
+			tarballFile = legacy;
+			exists = true;
+		}
+	}
 	if (!exists && options.offline) {
 		throw offlineError(
 			`Can't find tarball ${pkg.name}@${pkg.version} in the disk cache in offline mode`
@@ -672,6 +745,7 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 		await utils.mkdirp(parentDir);
 		await utils.mkdirp(tmpDir);
 		const tmpFile = path.join(tmpDir, `${name}-${pkg.version}-${randomUUID()}.tgz`);
+		if (pkg.dist.runtimeTarball) tarballUrl = await runtimeArchiveUrl(pkg, options);
 		const result = await get(
 			tarballUrl,
 			{
@@ -728,7 +802,7 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 
 	const stream = createReadStream(tarballFile);
 	stream.tarballFile = tarballFile;
-	stream.tarballUrl = tarballUrl;
+	stream.tarballUrl = pkg.dist.runtimeTarball ? pkg.dist.tarball : tarballUrl;
 	return stream;
 }
 
@@ -905,6 +979,7 @@ function binaryMirrorFiles(pkg, binaryMirror) {
 async function mergePackageMeta(pkg, ungzipDir, options) {
 	const trusted = { name: pkg.name, version: pkg.version, dist: pkg.dist };
 	const fullMeta = await utils.readPackageJSON(ungzipDir);
+	lockUrl.assertManifest(fullMeta);
 	delete fullMeta._resolved;
 	if (fullMeta.name !== pkg.name || fullMeta.version !== pkg.version) {
 		options.pendingMessages.push([

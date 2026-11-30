@@ -20,9 +20,9 @@ describe("test/resolution/declared-version.test.js", () => {
 		assert(
 			JSON.parse(
 				await fs.readFile(
-					path.join(
-						root,
-						"node_modules/.np/pedding@0.0.1/node_modules/pedding/package.json"
+					helper.registryStorePath(
+						path.join(root, "node_modules"),
+						"pedding@0.0.1/node_modules/pedding/package.json"
 					)
 				)
 			).version === "0.0.1"

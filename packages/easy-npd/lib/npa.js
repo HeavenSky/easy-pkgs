@@ -3,7 +3,10 @@
 const orginalNpa = require("npm-package-arg");
 const util = require("util");
 
+const { assertDeclaration } = require("./lock_url");
+
 module.exports = function npa(arg, { where, nested } = {}) {
+	assertDeclaration(arg);
 	try {
 		return orginalNpa(arg, where);
 	} catch (error) {

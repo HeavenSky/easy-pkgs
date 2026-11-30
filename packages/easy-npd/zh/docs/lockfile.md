@@ -43,5 +43,12 @@
 - 根 `package.json` 有 `workspaces` 时只追加条目，保留 easy-np 记录的成员条目。
 - `npd <pkg>` 按保存进 `package.json` 的声明记录；命令行写 tag、写 `*` 或不写版本时，每次都重新解析。
 - git 依赖锁定到 commit，检出时不再执行 `git ls-remote`；tarball url 依赖锁定 sha512 integrity，tarball 内容变化时报错；本地目录依赖不锁定。
-- URL 中的凭据从不写进锁文件；按锁文件安装时凭据取自 `package.json` 中的声明。
 - `npd-x update` 忽略锁定的版本，重新解析范围并写回。
+
+## 迁移带认证的依赖地址
+
+依赖声明中的 URL 必须去掉内嵌凭据。迁移现有项目时，先把认证配置从 URL 移出，再重新生成锁文件。
+
+1. 私有 registry 和直连 HTTPS tarball 使用稳定地址，在私有 `.npmrc` 中按源的主机和路径配置凭据，例如 `//registry.example.com/team/:_authToken=<token>`。私有 Git 依赖使用 HTTPS 地址配合 Git credential helper，或使用 SSH。
+2. 把依赖声明中的签名 URL 改成 registry 包声明或稳定的认证地址。如果 registry 提供签名归档地址，安装器在需要下载时从配置的 registry 重新获取地址，并用锁定的摘要校验归档。离线安装可以使用已校验的本地副本。
+3. 如果安装器报告 `np-lock.json contains legacy URL credentials`，轮换曾共享的凭据，并从本地锁文件中移除受影响的条目。联网运行 `npd-x install`，省略 `--frozen-lockfile`。然后检查并提交重新生成的锁文件。

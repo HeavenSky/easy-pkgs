@@ -148,48 +148,55 @@ async function _install(options, context) {
 		}
 	}
 
-	if (options.installRoot) await removeLegacyLayout(options);
-
-	context.nested.update(
-		pkgs.map(pkg => `${pkg.name}@${pkg.version}`),
-		rootPkg.name && rootPkg.version ? displayName : "root"
-	);
-	const nodeModulesDir = path.join(options.targetDir, "node_modules");
-	await utils.mkdirp(nodeModulesDir);
-	const rootPkgsMap = new Map();
-	const mapper = async childPkg => {
-		childPkg.name = childPkg.name || "";
-		rootPkgsMap.set(childPkg.name, true);
-		options.progresses.installTasks++;
-		await installOne(options.targetDir, childPkg, options, context);
-	};
-
-	const stopProgress = installProgress.start(options);
+	const releaseStore = pkgs.length ? await install.acquire(options) : undefined;
 	try {
-		await pMap(pkgs, mapper, { concurrency: 10 });
+		if (options.installRoot) await removeLegacyLayout(options);
+
+		context.nested.update(
+			pkgs.map(pkg => `${pkg.name}@${pkg.version}`),
+			rootPkg.name && rootPkg.version ? displayName : "root"
+		);
+		const nodeModulesDir = path.join(options.targetDir, "node_modules");
+		await utils.mkdirp(nodeModulesDir);
+		const rootPkgsMap = new Map();
+		const mapper = async childPkg => {
+			childPkg.name = childPkg.name || "";
+			rootPkgsMap.set(childPkg.name, true);
+			options.progresses.installTasks++;
+			await installOne(options.targetDir, childPkg, options, context);
+		};
+
+		const stopProgress = installProgress.start(options);
+		try {
+			pkgs = await install.plan(pkgs, options, context);
+			await pMap(pkgs, mapper, { concurrency: 10 });
+		} finally {
+			stopProgress();
+		}
+		options.downloadFinished = Date.now();
+		if (options.spinner) options.spinner.succeed(`Installed ${pkgs.length} packages`);
+		printResumed(options);
+
+		// dedupe mode https://docs.npmjs.com/cli/dedupe
+		// link every packages' latest version to target directory
+		// won't override exists target directory
+		await linkAllLatestVersion(rootPkgsMap, options);
+
+		// link peerDependencies if not match the version in target directory
+		await linkPeer(options);
+
+		// 依赖脚本在整棵树(含根目录的最高版本链接与 peer 链接)就位后运行
+		await runDependencyScripts(options);
+		if (options.spinner) options.spinner.succeed(`Run ${options.runscriptCount} scripts`);
+		const scriptPolicyError = allowScripts.report(options);
+		if (scriptPolicyError) {
+			options.failures.push({ displayName: "allowScripts", error: scriptPolicyError });
+		}
+		// 保留失败的依赖阶段。根钩子可以在同一项目启动新的安装，因此先释放 store。
+		if (options.failures.length === 0) await clearInstallStages(options);
 	} finally {
-		stopProgress();
+		await releaseStore?.();
 	}
-	options.downloadFinished = Date.now();
-	if (options.spinner) options.spinner.succeed(`Installed ${pkgs.length} packages`);
-	printResumed(options);
-
-	// dedupe mode https://docs.npmjs.com/cli/dedupe
-	// link every packages' latest version to target directory
-	// won't override exists target directory
-	await linkAllLatestVersion(rootPkgsMap, options);
-
-	// link peerDependencies if not match the version in target directory
-	await linkPeer(options);
-
-	// 依赖脚本在整棵树(含根目录的最高版本链接与 peer 链接)就位后运行
-	await runDependencyScripts(options);
-	if (options.spinner) options.spinner.succeed(`Run ${options.runscriptCount} scripts`);
-	const scriptPolicyError = allowScripts.report(options);
-	if (scriptPolicyError) {
-		options.failures.push({ displayName: "allowScripts", error: scriptPolicyError });
-	}
-	// 有失败时保留本次运行全部阶段标记, 下次运行经由上层包找到失败的包
 
 	// 根包的 preinstall / install / postinstall 与 npm 7+ 一致在依赖全部安装后运行, 之后是 prepublish / prepare(非 production)
 	// see:
@@ -235,7 +242,6 @@ async function _install(options, context) {
 	if (options.failures.length > 0) {
 		throw utils.installFailuresError(options.failures);
 	}
-	await clearInstallStages(options);
 
 	// print install finished
 	finishInstall(options);
@@ -298,6 +304,17 @@ async function needInstall(parentDir, childPkg, options) {
 		return true;
 
 	const pkgDir = path.join(parentDir, "node_modules", childPkg.alias || childPkg.name);
+	if (childPkg.installation) {
+		const expected = childPkg.installation.node.dir;
+		if (!expected) return true;
+		const actual = await fs.realpath(pkgDir).catch(() => null);
+		if (
+			!actual ||
+			actual !== (await fs.realpath(expected).catch(() => null)) ||
+			!(await install.hasCurrentInstance(childPkg.installation.node))
+		)
+			return true;
+	}
 	const pkg = await utils.readJSON(path.join(pkgDir, "package.json"));
 	try {
 		if (
@@ -332,10 +349,13 @@ async function checkLinkPeerDependencies(params, options) {
 
 	let rootPkg = {};
 	try {
-		rootPkg = await utils.readJSON(
-			path.join(options.targetDir, "node_modules", realPkg.name, "package.json")
-		);
-		if (rootPkg.version === realPkg.version) return;
+		const rootDir = path.join(options.targetDir, "node_modules", realPkg.name);
+		rootPkg = await utils.readJSON(path.join(rootDir, "package.json"));
+		if (
+			rootPkg.version === realPkg.version &&
+			(await fs.realpath(rootDir)) === (await fs.realpath(realPkgDir))
+		)
+			return;
 	} catch {
 		// ignore
 	}

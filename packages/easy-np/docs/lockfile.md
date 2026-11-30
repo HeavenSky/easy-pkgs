@@ -32,7 +32,14 @@
 - When `np-lock.json` and another package manager's lockfile both exist, the install warns that they are updated separately and may drift apart.
 - With `--from-package-lock` or `-g`, `np-lock.json` is neither read nor written.
 - Git dependencies are locked to a commit, tarball URL dependencies to a sha512 integrity; local folder dependencies are not locked.
-- Credentials in URLs are never written into the lockfile.
+
+## Migrate authenticated dependency URLs
+
+Dependency declarations accept URLs without embedded credentials. To migrate an existing project, move authentication out of the URLs before regenerating its lockfile.
+
+1. For private registries and direct HTTPS tarballs, use a stable address and configure credentials in a private `.npmrc`. Scope the setting to the source host and path, for example `//registry.example.com/team/:_authToken=<token>`. For a private Git dependency, use an HTTPS URL with Git's credential helper, or use SSH.
+2. Replace a signed URL in a dependency declaration with a registry package specifier or a stable authenticated endpoint. If a registry returns a signed archive URL, the installer fetches a fresh URL from the configured registry when it needs to download the archive and verifies the archive against the locked digest. Offline installs can use a verified local copy.
+3. If the installer reports `np-lock.json contains legacy URL credentials`, rotate any previously shared credentials and remove the affected entries from your local lockfile. Run `np-x install` online without `--frozen-lockfile`, then review and commit the regenerated lockfile.
 
 ## Install from an npm package-lock.json
 

@@ -7,7 +7,16 @@ const helper = require("../support/helper");
 
 describe("test/deps/peer.test.js", () => {
 	async function getPkg(root, subPath) {
-		return JSON.parse(await fs.readFile(path.join(root, subPath)));
+		return JSON.parse(
+			await fs.readFile(
+				subPath.startsWith("node_modules/.np/")
+					? helper.registryStorePath(
+							path.join(root, "node_modules"),
+							subPath.slice("node_modules/.np/".length)
+						)
+					: path.join(root, subPath)
+			)
+		);
 	}
 
 	describe("unmet root and link", () => {
@@ -84,7 +93,10 @@ describe("test/deps/peer.test.js", () => {
 			await coffee.fork(helper.npminstall, [], { cwd: tmp }).debug().expect("code", 0).end();
 			const pkg = await getPkg(tmp, "node_modules/react-dom/package.json");
 			assertFile(
-				path.join(tmp, `node_modules/.np/react-dom@${pkg.version}/node_modules/react`)
+				helper.registryStorePath(
+					path.join(tmp, "node_modules"),
+					`react-dom@${pkg.version}/node_modules/react`
+				)
 			);
 			assertFile(path.join(tmp, "node_modules/react-dom"));
 			assertFile(path.join(tmp, "node_modules/react"));

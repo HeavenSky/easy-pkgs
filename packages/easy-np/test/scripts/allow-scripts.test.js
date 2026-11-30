@@ -297,7 +297,18 @@ describe("test/scripts/allow-scripts.test.js", () => {
 
 		it("should approve them without writing the credentials and run their scripts", async () => {
 			const port = registry.server.address().port;
-			const url = `http://user:s3cret@127.0.0.1:${port}/auth-hello/-/auth-hello-1.0.0.tgz`;
+			const url = `http://127.0.0.1:${port}/auth-hello/-/auth-hello-1.0.0.tgz`;
+			const requests = [];
+			const recordAuth = req => {
+				if (req.url.includes(".tgz"))
+					requests.push(req.headers.authorization === "Bearer fixture-auth");
+			};
+			registry.server.on("request", recordAuth);
+			await fs.writeFile(
+				path.join(root, ".npmrc"),
+				`//127.0.0.1:${port}/auth-hello/:_authToken=fixture-auth\n`
+			);
+
 			await fs.writeFile(
 				path.join(root, "package.json"),
 				JSON.stringify({
@@ -310,12 +321,12 @@ describe("test/scripts/allow-scripts.test.js", () => {
 				.expect("code", 0)
 				.expect("stderr", /were skipped/)
 				.end();
-			assert(!`${stdout}${stderr}`.includes("s3cret"));
+			assert(!`${stdout}${stderr}`.includes("fixture-auth"));
 			assert.equal(await exists(marker), false);
 
 			await run(x, ["approve-scripts", "auth-hello"])
 				.expect("code", 0)
-				.notExpect("stdout", /s3cret/)
+				.notExpect("stdout", /fixture-auth/)
 				.end();
 			const { allowScripts: approved } = await helper.readJSON(
 				path.join(root, "package.json")
@@ -329,6 +340,8 @@ describe("test/scripts/allow-scripts.test.js", () => {
 				.expect("code", 0)
 				.end();
 			assert.equal(await exists(marker), true);
+			assert.deepEqual(requests, [true, true]);
+			registry.server.removeListener("request", recordAuth);
 		});
 
 		it("should still match approvals written with the credentials", async () => {

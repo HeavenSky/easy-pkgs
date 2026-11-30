@@ -37,9 +37,9 @@ describe("test/install-workpsaces.test.js", () => {
 		);
 		assert.equal(pkg.name, "react-dom");
 		assertFile(
-			path.join(
-				root,
-				`node_modules/.np/react-dom@${pkg.version}/node_modules/react/package.json`
+			helper.registryStorePath(
+				path.join(root, "node_modules"),
+				`react-dom@${pkg.version}/node_modules/react/package.json`
 			)
 		);
 		// should link workspace package deps to workspace root node_modules

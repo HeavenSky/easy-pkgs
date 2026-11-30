@@ -75,7 +75,7 @@ When a background script fails, npd saves its command and full output to a log f
 - `approve-scripts` does not approve a package you already denied with `false`; remove the `false` entry by hand first.
 - `deny-scripts` writes a `false` entry without a version, as npm does.
 - The first write to `allowScripts` merges in the pnpm build settings.
-- npd ignores credentials in addresses when it compares entries, so older entries that contain credentials still match.
+- Older `allowScripts` keys still match because npd ignores credentials when comparing approval addresses. [Migrate authenticated dependency URLs](lockfile.md#migrate-authenticated-dependency-urls).
 
 ## Approve scripts for global installs
 

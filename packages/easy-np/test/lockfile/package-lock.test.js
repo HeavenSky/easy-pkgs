@@ -31,13 +31,13 @@ describe("test/lockfile/package-lock.test.js", () => {
 					"TypeError: Cannot read properties of undefined (reading 'ignoreOptionalDependencies')"
 				)
 				.end();
-			assert.strictEqual(
+			assert.match(
 				await fs.readlink(path.join(cwd, "node_modules", "lodash.has3"), "utf8"),
-				".np/lodash.has@3.2.1/node_modules/lodash.has"
+				/^\.np\/lodash\.has@3\.2\.1\+registry\.[a-f0-9]{32}\/node_modules\/lodash\.has$/
 			);
-			assert.strictEqual(
+			assert.match(
 				await fs.readlink(path.join(cwd, "node_modules", "lodash.has"), "utf8"),
-				".np/lodash.has@4.0.0/node_modules/lodash.has"
+				/^\.np\/lodash\.has@4\.0\.0\+registry\.[a-f0-9]{32}\/node_modules\/lodash\.has$/
 			);
 		});
 
@@ -63,9 +63,9 @@ describe("test/lockfile/package-lock.test.js", () => {
 					.debug()
 					.expect("code", 0)
 					.end();
-				assert.strictEqual(
+				assert.match(
 					await fs.readlink(path.join(cwd, "node_modules", "lodash.has"), "utf8"),
-					".np/lodash.has@4.0.0/node_modules/lodash.has"
+					/^\.np\/lodash\.has@4\.0\.0\+registry\.[a-f0-9]{32}\/node_modules\/lodash\.has$/
 				);
 			} finally {
 				await fs.rm(shrinkwrap, { force: true });

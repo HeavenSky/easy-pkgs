@@ -75,7 +75,7 @@ npd 只用下面第一个有策略的来源：
 - `approve-scripts` 不会放行已用 `false` 拒绝的包；要放行，先手动删掉 `false` 条目。
 - `deny-scripts` 与 npm 一致，写入不带版本的 `false` 条目。
 - 第一次写入 `allowScripts` 时会先并入 pnpm 的构建设置。
-- npd 比对条目时忽略地址中的凭据，之前写入的带凭据条目仍然生效。
+- npd 比对放行地址时忽略凭据，因此旧的 `allowScripts` 键仍可匹配。[迁移带认证的依赖地址](lockfile.md#迁移带认证的依赖地址)。
 
 ## 全局安装时放行脚本
 

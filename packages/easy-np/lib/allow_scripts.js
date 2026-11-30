@@ -357,7 +357,7 @@ function storeIdentity(dir) {
 	const at = entry.lastIndexOf("@");
 	if (at <= 0) return null;
 	const { version, suffix } = utils.parseStoreVersion(entry.slice(at + 1));
-	if (suffix && !suffix.startsWith("override.")) return null;
+	if (suffix && !/^(?:registry|override)\./.test(suffix)) return null;
 	return { name: entry.slice(0, at).replace("+", "/"), version };
 }
 

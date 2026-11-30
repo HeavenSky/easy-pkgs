@@ -97,7 +97,9 @@ describe("test/install/cleanup.test.js", () => {
 			assert(!(await fs.readdir(path.join(nodeModules, ".bin"))).includes("pedding-cli"));
 		assert.equal(
 			await fs.realpath(path.join(nodeModules, "pedding")),
-			await fs.realpath(path.join(nodeModules, ".np/pedding@1.0.0/node_modules/pedding"))
+			await fs.realpath(
+				helper.registryStorePath(nodeModules, "pedding@1.0.0/node_modules/pedding")
+			)
 		);
 	});
 });

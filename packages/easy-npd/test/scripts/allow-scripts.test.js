@@ -312,8 +312,19 @@ describe("test/scripts/allow-scripts.test.js", () => {
 
 		it("should approve by the url without credentials and run the script on the next install", async () => {
 			const port = registry.server.address().port;
-			const url = `http://user:s3cret@127.0.0.1:${port}/url-dep/-/url-dep-1.0.0.tgz`;
+			const url = `http://127.0.0.1:${port}/url-dep/-/url-dep-1.0.0.tgz`;
 			await fs.mkdir(root, { recursive: true });
+			const requests = [];
+			const recordAuth = req => {
+				if (req.url.includes(".tgz"))
+					requests.push(req.headers.authorization === "Bearer fixture-auth");
+			};
+			registry.server.on("request", recordAuth);
+			await fs.writeFile(
+				path.join(root, ".npmrc"),
+				`//127.0.0.1:${port}/url-dep/:_authToken=fixture-auth\n`
+			);
+
 			await fs.writeFile(
 				path.join(root, "package.json"),
 				JSON.stringify({ name: "root", version: "1.0.0", dependencies: { "url-dep": url } })
@@ -325,7 +336,7 @@ describe("test/scripts/allow-scripts.test.js", () => {
 			await assert.rejects(fs.access(marker));
 			await run(x, ["approve-scripts", "url-dep"])
 				.expect("code", 0)
-				.notExpect("stdout", /s3cret/)
+				.notExpect("stdout", /fixture-auth/)
 				.end();
 			const pkg = await helper.readJSON(path.join(root, "package.json"));
 			assert.deepEqual(pkg.allowScripts, {
@@ -338,6 +349,8 @@ describe("test/scripts/allow-scripts.test.js", () => {
 				.notExpect("stderr", /were skipped/)
 				.end();
 			await fs.access(marker);
+			assert.deepEqual(requests, [true, true]);
+			registry.server.removeListener("request", recordAuth);
 		});
 	});
 

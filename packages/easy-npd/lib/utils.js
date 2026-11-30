@@ -22,6 +22,7 @@ const normalizeData = require("normalize-package-data");
 const normalizeBin = require("npm-normalize-package-bin");
 const semver = require("semver");
 const npa = require("npm-package-arg");
+const { assertManifest, redactQuery } = require("./lock_url");
 const packlist = require("npm-packlist");
 const installState = require("./install_state");
 const utility = require("utility");
@@ -726,10 +727,11 @@ exports.exitAfterFlush = code => {
 
 exports.redactUrl = str => {
 	if (typeof str !== "string") return str;
-	return str
-		.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@'"]+@/gi, "$1***@")
-		.replace(/(_authToken|_auth|_password)("?\s*[=:]\s*"?)[^\s'",}]+/g, "$1$2***")
-		.replace(/([?&](?:token|access_token|auth|_authToken|password)=)[^&#\s]+/gi, "$1***");
+	return redactQuery(
+		str
+			.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@'"]+@/gi, "$1***@")
+			.replace(/(_authToken|_auth|_password)("?\s*[=:]\s*"?)[^\s'",}]+/g, "$1$2***")
+	);
 };
 
 const SECRET_KEYS = new Set([
@@ -1008,6 +1010,7 @@ exports.copyInstall = async (src, options, source) => {
 		throw new Error(`package.json is missing (${pkgpath})`);
 	}
 	const realPkg = await exports.readPackageJSON(src);
+	assertManifest(realPkg);
 	if (!realPkg.name || !realPkg.version) {
 		throw new Error(`package.json must contain name and version (${pkgpath})`);
 	}

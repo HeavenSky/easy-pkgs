@@ -4,7 +4,9 @@ const fs = require("node:fs/promises");
 const npa = require("npm-package-arg");
 const utils = require("./utils");
 
-// 文件名与 JSON 结构与 easy-npd 共用, 改动时 MUST 同步修改另一个包, 否则切换工具时会读到不兼容的锁文件
+const lockUrl = require("./lock_url");
+
+// 文件名与 JSON 结构由 easy-np 和 easy-npd 共用, 改动时 MUST 同步修改另一个包, 否则切换工具时会读到不兼容的锁文件
 const LOCKFILE_NAME = "np-lock.json";
 const LOCKFILE_VERSION = 1;
 // 已由其他包管理器锁定版本的项目不生成 np-lock.json, 避免两份锁文件互相矛盾
@@ -21,6 +23,7 @@ exports.LOCKFILE_NAME = LOCKFILE_NAME;
 
 // 两个包的 keyOf 必须逐字相同, 否则共用的 np-lock.json 键对不上
 function keyOf(name, spec) {
+	lockUrl.assertDeclaration(spec);
 	if (spec.startsWith("workspace:")) return null;
 	const arg = npa(`${name}@${spec}`);
 	if (arg.type === "alias") return npa(`${arg.subSpec.name}@${arg.subSpec.fetchSpec}`).raw;
@@ -48,7 +51,7 @@ exports.read = async root => {
 	try {
 		data = JSON.parse(await fs.readFile(file, "utf8"));
 	} catch (err) {
-		throw utils.userError(`load ${file} error: ${err.message}`, { cause: err });
+		throw utils.userError(`Cannot read valid JSON from ${file}`, { cause: err });
 	}
 	if (
 		data.lockfileVersion !== LOCKFILE_VERSION ||
@@ -59,14 +62,37 @@ exports.read = async root => {
 			`${file} lockfileVersion ${data.lockfileVersion} is not supported, expected ${LOCKFILE_VERSION}`
 		);
 	}
+	for (const [key, entry] of Object.entries(data.packages)) {
+		if (lockUrl.legacyEntryHasCredentials(key, entry)) {
+			throw utils.userError(
+				"np-lock.json contains legacy URL credentials. Move dependency authentication to source-specific configuration, remove the affected entries from your local lockfile, and regenerate it online. Rotate any previously shared credentials before reuse."
+			);
+		}
+	}
 	return data.packages;
+};
+
+exports.lookup = (tree, raw) => {
+	lockUrl.assertDeclaration(raw);
+	return Object.prototype.hasOwnProperty.call(tree, raw) ? tree[raw] : undefined;
 };
 
 // 内容不变时不写盘; 返回是否写入
 exports.write = async (root, packages) => {
-	const sorted = {};
+	const sorted = Object.create(null);
 	for (const key of Object.keys(packages).sort()) {
-		sorted[utils.stripUrlAuth(key)] = withoutCredentials(utils.omitPackage(packages[key]));
+		lockUrl.assertDeclaration(key);
+		const entry = utils.omitPackage(packages[key]);
+		lockUrl.assertManifest(entry, true);
+		lockUrl.assertDeclaration(entry._resolved);
+		if (entry.dist?.tarball && npa(key).registry) entry.dist = lockUrl.registryDist(entry.dist);
+		else lockUrl.assertDeclaration(entry.dist?.tarball);
+		if (lockUrl.legacyEntryHasCredentials(key, entry)) {
+			throw utils.userError(
+				"np-lock.json cannot store embedded URL credentials. Move authentication out of the lockfile sources."
+			);
+		}
+		sorted[key] = entry;
 	}
 	const content = `${JSON.stringify({ lockfileVersion: LOCKFILE_VERSION, packages: sorted }, null, 2)}\n`;
 	const file = path.join(root, LOCKFILE_NAME);
@@ -75,11 +101,3 @@ exports.write = async (root, packages) => {
 	await fs.writeFile(file, content);
 	return true;
 };
-
-// np-lock.json 会被提交, 声明里带凭据的 git / tarball url 写入时去掉凭据, 安装时用声明里的凭据加锁定的 commit / integrity
-function withoutCredentials(entry) {
-	if (entry._resolved) entry._resolved = utils.stripUrlAuth(entry._resolved);
-	if (entry.dist && entry.dist.tarball)
-		entry.dist = { ...entry.dist, tarball: utils.stripUrlAuth(entry.dist.tarball) };
-	return entry;
-}

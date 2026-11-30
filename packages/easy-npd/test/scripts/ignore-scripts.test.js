@@ -17,7 +17,7 @@ describe("test/scripts/ignore-scripts.test.js", () => {
 		await npminstall({ root, ignoreScripts: true });
 
 		const dirs = await fs.readdir(path.join(root, "node_modules"));
-		assert.deepEqual(dirs.sort(), [".npd", ".package_versions.json", ".tmp", "pkg"].sort());
+		assert.deepEqual(dirs.sort(), [".npd", ".package_versions.json", "pkg"].sort());
 		const versions = (await fs.readdir(path.join(root, "node_modules/.npd"))).map(dir =>
 			dir.replace(/\+file\.[0-9a-f]{8}@/, "+file.*@")
 		);

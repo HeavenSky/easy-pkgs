@@ -38,11 +38,9 @@ describe("test/install/bin.test.js", () => {
 		assert(pkg.name === "@bigfunger/decompress-zip");
 		assert(fs.existsSync(path.join(root, "node_modules", ".bin", "decompress-zip")));
 		const pkg2 = await readJSON(
-			path.join(
-				root,
-				"node_modules",
-				`.np/@bigfunger+decompress-zip@${pkg.version}`,
-				"node_modules/@bigfunger/decompress-zip/package.json"
+			helper.registryStorePath(
+				path.join(root, "node_modules"),
+				`@bigfunger+decompress-zip@${pkg.version}/node_modules/@bigfunger/decompress-zip/package.json`
 			)
 		);
 		assert.deepStrictEqual(pkg2, pkg);

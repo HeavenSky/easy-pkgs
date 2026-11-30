@@ -69,7 +69,7 @@ function specIntersects(spec, keySpec) {
 	}
 }
 
-function parentsMatch(parents, ancestors) {
+function matchedParents(parents, ancestors) {
 	let index = 0;
 	for (const ancestor of ancestors) {
 		const parent = parents[index];
@@ -82,7 +82,7 @@ function parentsMatch(parents, ancestors) {
 			index++;
 		}
 	}
-	return index === parents.length;
+	return index;
 }
 
 // createResolution
@@ -159,21 +159,22 @@ module.exports = (pkg, options, overridesPkg = pkg) => {
 		return Object.assign({}, pkg, { version, overridden: true });
 	};
 
-	return (pkg, ancestors, nested) => {
+	const resolve = (pkg, ancestors, nested, report = true) => {
 		// only work for nested dependencies
 		if (!ancestors.length) return pkg;
 
 		for (const rule of overrideRules) {
 			if (rule.name !== pkg.name || !specIntersects(pkg.version, rule.keySpec)) continue;
-			if (!parentsMatch(rule.parents, ancestors)) continue;
+			if (matchedParents(rule.parents, ancestors) !== rule.parents.length) continue;
 			if (rule.version === pkg.version) return pkg;
-			options.pendingMessages.push([
-				"warn",
-				"%s %s overridden by %s",
-				chalk.yellow("overrides"),
-				chalk.gray(utils.getDisplayName(pkg, ancestors)),
-				chalk.magenta(`${pkg.name}@${rule.version}`),
-			]);
+			if (report)
+				options.pendingMessages.push([
+					"warn",
+					"%s %s overridden by %s",
+					chalk.yellow("overrides"),
+					chalk.gray(utils.getDisplayName(pkg, ancestors)),
+					chalk.magenta(`${pkg.name}@${rule.version}`),
+				]);
 			return replaceVersion(pkg, rule.version, nested);
 		}
 
@@ -186,17 +187,60 @@ module.exports = (pkg, options, overridesPkg = pkg) => {
 			const path = resolution[0];
 			const version = resolution[1];
 			if (minimatch(ancestorPath, path)) {
-				options.pendingMessages.push([
-					"warn",
-					"%s %s overridden by %s",
-					chalk.yellow("resolutions"),
-					chalk.gray(utils.getDisplayName(pkg, ancestors)),
-					chalk.magenta(`${path}/${pkg.name}@${version}`),
-				]);
+				if (report)
+					options.pendingMessages.push([
+						"warn",
+						"%s %s overridden by %s",
+						chalk.yellow("resolutions"),
+						chalk.gray(utils.getDisplayName(pkg, ancestors)),
+						chalk.magenta(`${path}/${pkg.name}@${version}`),
+					]);
 				return replaceVersion(pkg, version, nested);
 			}
 		}
 
 		return pkg;
 	};
+
+	const scopedRules = overrideRules.filter(rule => rule.parents.length > 0);
+	const patterns = [...resolutionMap.values()].flatMap(items =>
+		items.flatMap(([pattern]) => (pattern === "**" ? [] : new minimatch.Minimatch(pattern).set))
+	);
+	resolve.mayOverride = pkg =>
+		resolutionMap.has(pkg.name) ||
+		overrideRules.some(
+			rule => rule.name === pkg.name && specIntersects(pkg.version, rule.keySpec)
+		);
+	resolve.contextKey = ancestors => {
+		const segments = ancestors.flatMap(item => item.name.split("/"));
+		return [
+			scopedRules.map(rule => matchedParents(rule.parents, ancestors)),
+			patterns.map(pattern => globPositions(pattern, segments)),
+		];
+	};
+	return resolve;
 };
+
+// 保留 glob 匹配当前前缀时可继续的位置。globstar 可以吞掉一个路径段，也可以直接进入下一段。
+function globPositions(pattern, segments) {
+	const close = positions => {
+		for (const index of positions) {
+			if (pattern[index] === minimatch.GLOBSTAR) positions.add(index + 1);
+		}
+		return positions;
+	};
+	let positions = close(new Set([0]));
+	for (const segment of segments) {
+		const next = new Set();
+		for (const index of positions) {
+			const part = pattern[index];
+			if (part === minimatch.GLOBSTAR) {
+				if (segment && !segment.startsWith(".")) next.add(index);
+			} else if (typeof part === "string" ? part === segment : part?.test(segment)) {
+				next.add(index + 1);
+			}
+		}
+		positions = close(next);
+	}
+	return [...positions].sort((left, right) => left - right);
+}

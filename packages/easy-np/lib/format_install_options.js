@@ -57,7 +57,6 @@ module.exports = function formatInstallOptions(options) {
 	// store latest packages
 	options.latestPackages = new Map();
 	options.cache = { dependenciesTree: {} };
-	options.archiveClaims = options.archiveClaims || new Map();
 
 	// use depsTree
 	if (options.dependenciesTree) {

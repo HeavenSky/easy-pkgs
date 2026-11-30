@@ -35,7 +35,7 @@ describe("test/sources/remote.test.js", () => {
 		const dirs = await fs.readdir(path.join(root, "node_modules"));
 		assert.deepEqual(
 			dirs.sort(),
-			[".npd", ".tmp", "pedding", "taffydb", ".package_versions.json"].sort()
+			[".npd", "pedding", "taffydb", ".package_versions.json"].sort()
 		);
 		const versions = (await fs.readdir(path.join(root, "node_modules/.npd"))).map(dir =>
 			dir

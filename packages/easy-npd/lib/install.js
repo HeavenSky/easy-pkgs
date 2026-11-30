@@ -14,10 +14,204 @@ const npa = require("./npa");
 const bin = require("./bin");
 const link = require("./link");
 const dependencies = require("./dependencies");
+const installContext = require("./install_context");
 const resolve = require("./download/npm").resolve;
 const { REGISTRY_TYPES, LOCAL_TYPES } = require("./npa_types");
 
 module.exports = install;
+
+module.exports.plan = async (pkgs, options, context) => {
+	// npm 锁已为每条声明提供独立的安装路径。
+	if (options.packageLock || options.ungzipDir || pkgs.length === 0) return pkgs;
+	const declaredRoots = options.installRoot
+		? pkgs
+		: options.production
+			? options.rootPkgDependencies.prod
+			: options.rootPkgDependencies.all;
+	const roots = new Map(
+		declaredRoots
+			.concat(pkgs)
+			.filter(pkg => pkg.alias || pkg.name)
+			.map(pkg => [pkg.alias || pkg.name, pkg])
+	);
+	const root = {
+		dependencies: Object.fromEntries(
+			[...roots].map(([name, pkg]) => [name, pkg.version || "*"])
+		),
+		declared: roots,
+		resolutionKey: "",
+	};
+	const downloads = new Map();
+	const contextNames = new Map();
+	let occurrences;
+	let jobs;
+
+	async function encounter(pkg, ancestors) {
+		let request;
+		try {
+			request = await resolveRequest(
+				{ ...pkg, name: pkg.name || "" },
+				ancestors,
+				options,
+				context
+			);
+			const { p } = request;
+			const requestKey = JSON.stringify([p.type, p.raw, p.fetchSpec, p.scriptsOwner]);
+			if (!downloads.has(requestKey)) {
+				downloads.set(
+					requestKey,
+					download(p, installContext.contentOptions(options, p)).then(async result => {
+						if (result.dir && (!result.exists || result.stage))
+							await utils.setInstallStage(result.dir);
+						return result;
+					})
+				);
+			}
+			const { package: packageInfo, dir: sourceDir } = await downloads.get(requestKey);
+			const identity = installContext.contentKey(packageInfo, sourceDir, p.scriptsOwner);
+			const resolutionKey = options.resolution.contextKey(ancestors);
+			if (!contextNames.has(identity)) {
+				const deps = { ...packageInfo.dependencies, ...packageInfo.optionalDependencies };
+				const names = Object.keys(packageInfo.peerDependencies || {}).filter(
+					name => !(name in deps)
+				);
+				for (const [name, version] of Object.entries(deps)) {
+					if (options.flatten || forceFlatten({ name, version })) names.push(name);
+				}
+				contextNames.set(identity, new Set(names));
+			}
+			const key = JSON.stringify([
+				identity,
+				resolutionKey,
+				installContext.environmentKey(ancestors, root, contextNames.get(identity)),
+			]);
+			let node = occurrences.get(key);
+			if (!node) {
+				node = { identity, package: packageInfo, sourceDir, edges: [] };
+				occurrences.set(key, node);
+				jobs.push(
+					expand(node, request, ancestors).catch(error => {
+						node.error = error;
+					})
+				);
+			}
+			return { request, node };
+		} catch (error) {
+			return { request, node: { error } };
+		}
+	}
+
+	async function expand(node, request, ancestors) {
+		const { p, parent, trusted, isLocal } = request;
+		const realPkg = node.package;
+		const deps = dependencies(realPkg, options, context.nested);
+		const direct = deps.prod;
+		context.nested.update(
+			direct.map(pkg => `${pkg.name}@${pkg.version}`),
+			`${realPkg.name}@${realPkg.version}`
+		);
+		const declared = new Map(direct.map(pkg => [pkg.alias || pkg.name, pkg]));
+		const bundled = await getBundleDependencies(realPkg, node.sourceDir);
+		node.bundled = bundled;
+		node.unmatched = {};
+		node.frame = {
+			name: realPkg.name,
+			version: realPkg.version,
+			displayName: `${realPkg.name}@${realPkg.version}`,
+			dependencies: deps.prodMap,
+			declared,
+			where: packageWhere(p, node.sourceDir),
+			trustedLocal: isLocal && trusted,
+			scriptIdentity: isLocal
+				? trusted
+					? null
+					: parent.scriptIdentity
+				: allowScripts.identityOf(p.type, realPkg, p.fetchSpec),
+		};
+		const children = ancestors.concat(node.frame);
+		node.frame.resolutionKey = JSON.stringify(options.resolution.contextKey(children));
+		const edges = direct
+			.filter(pkg => !bundled.includes(pkg.alias || pkg.name))
+			.map(async pkg => {
+				const result = await encounter(pkg, children);
+				return { name: pkg.alias || pkg.name, pkg, ...result };
+			});
+		for (const [name, version] of Object.entries(realPkg.peerDependencies || {})) {
+			if (declared.has(name) || bundled.includes(name)) continue;
+			context.nested.update([`${name}@${version}`], p.raw);
+			npa(`${name}@${version}`, { where: options.root, nested: context.nested });
+			node.contextual = true;
+			edges.push(bindPeer(name, version, realPkg, node, ancestors, children));
+		}
+		node.edges = (await Promise.all(edges))
+			.filter(Boolean)
+			.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+	}
+
+	async function bindPeer(name, version, realPkg, node, ancestors, children) {
+		let declared = false;
+		for (let index = ancestors.length - 1; index >= -1; index--) {
+			const provider = (ancestors[index] || root).declared.get(name);
+			if (!provider) continue;
+			declared = true;
+			const result = await encounter(provider, ancestors.slice(0, index + 1));
+			if (!result.node.error && semver.satisfies(result.node.package.version, version)) {
+				return {
+					name,
+					pkg: { name, alias: provider.alias, version },
+					rootPeer: index === -1 && !provider.alias && result.node.package.name === name,
+					...result,
+				};
+			}
+		}
+		if (realPkg.peerDependenciesMeta?.[name]?.optional === true) return;
+		node.unmatched[name] = version;
+		if (declared || options.legacyPeerDeps) return;
+		const pkg = { name, version, optional: true };
+		return { name, pkg, ...(await encounter(pkg, children)) };
+	}
+
+	let inputs;
+	let reachable;
+	do {
+		occurrences = new Map();
+		jobs = [];
+		inputs = await Promise.all(pkgs.map(pkg => encounter(pkg, [])));
+		for (let index = 0; index < jobs.length;) {
+			const batch = jobs.slice(index);
+			index += batch.length;
+			await Promise.all(batch);
+		}
+		reachable = new Set();
+		const queue = inputs.map(input => input.node);
+		for (const node of queue) {
+			if (node.error || reachable.has(node)) continue;
+			reachable.add(node);
+			for (const edge of node.edges) {
+				if (edge.request?.pkg.overridden || options.resolution.mayOverride(edge.pkg)) {
+					node.contextual = true;
+				}
+				queue.push(edge.node);
+			}
+		}
+	} while (installContext.propagateNames(reachable, contextNames));
+	await installContext.assignInstances(reachable, options.storeDir);
+	return pkgs.map((pkg, index) => {
+		const installation = inputs[index];
+		const name =
+			installation.request?.p.type === "git" && installation.node.package
+				? installation.node.package.name
+				: pkg.name;
+		return { ...pkg, name, installation };
+	});
+};
+
+async function materializeInstance(node, options) {
+	const key = `instance:${node.dir}`;
+	if (!options.cache[key]) options.cache[key] = installContext.materialize(node, options);
+	const state = await options.cache[key];
+	return { ...state, package: node.package, dir: node.dir };
+}
 
 async function install(parentDir, pkg, ancestors, options, context) {
 	const state = {};
@@ -55,7 +249,7 @@ async function install(parentDir, pkg, ancestors, options, context) {
 	}
 }
 
-async function _install(parentDir, pkg, ancestors, options, context, state) {
+async function resolveRequest(pkg, ancestors, options, context) {
 	const rootPkgDependencies = options.production
 		? options.rootPkgDependencies.prodMap
 		: options.rootPkgDependencies.allMap;
@@ -70,16 +264,6 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 
 	pkg = options.resolution(pkg, ancestors, context.nested);
 
-	debug(
-		"[%s/%s] install %s@%s in %s",
-		options.progresses.finishedInstallTasks,
-		options.progresses.installTasks,
-		pkg.name,
-		pkg.version,
-		parentDir
-	);
-	options.progresses.current = `${pkg.name}@${pkg.version}`;
-	installProgress.render(options);
 	// 只有根项目, 受信本地包与 overrides / resolutions 声明的依赖受信; 其余依赖声明的本地路径必须按声明者目录解析并按声明者审核脚本, 否则未放行的包能借 file: 依赖执行脚本
 	const parent = ancestors[ancestors.length - 1] || options.rootDeclarer;
 	const trusted = !parent || (!!pkg.overridden && !options.rootDeclarer) || parent.trustedLocal;
@@ -128,55 +312,75 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		p.packageLock = options.packageLock(parent?.packageLockPath || "", pkg.alias || p.name, p);
 	}
 
-	// 不受信的本地路径相对声明者解析, 同一个 spec 在不同声明者下指向不同目录
-	const key = p.packageLock
-		? `install:package-lock:${p.packageLock.pkgPath}`
-		: p.untrustedLocal
-			? `install:${pkg.name}@${p.fetchSpec}#untrusted`
-			: `install:${pkg.name}@${pkg.version}`;
-	const c = options.cache[key]; // {package: packageInfo, dir: realDir}
-	if (c) {
-		const realPkg = c.package;
-		const realPkgDir = c.dir;
-		await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
-		return { exists: true, dir: realPkgDir };
-	}
+	return { pkg, p, parent, trusted, isLocal, displayName, ancestorsWithRoot };
+}
 
-	// cache if two ranges have the same max bound
+async function _install(parentDir, pkg, ancestors, options, context, state) {
+	const planned = pkg.installation;
+	if (planned?.node.error) throw planned.node.error;
+	const request = planned?.request || (await resolveRequest(pkg, ancestors, options, context));
+	pkg = planned
+		? { ...request.pkg, optional: pkg.optional, peer: planned.rootPeer }
+		: request.pkg;
+	const { p, parent, trusted, isLocal, displayName, ancestorsWithRoot } = request;
+	options.progresses.current = `${pkg.name}@${pkg.version}`;
+	installProgress.render(options);
+	let info;
+	let key;
 	let rangeKey;
-	if (
-		p.type === "range" &&
-		!options.lockPackages &&
-		!options.frozenLockfile &&
-		!options.packageLock
-	) {
-		const max = utils.getMaxRange(semver.validRange(p.fetchSpec, true));
-		if (max) {
-			rangeKey = `install:${pkg.name}:range:${max}`;
-			const c = options.cache[rangeKey];
-			if (c) {
-				const realPkg = c.package;
-				if (semver.satisfies(realPkg.version, p.fetchSpec)) {
-					// add to cache.dependenciesTree, keep resolve version data complete
-					options.cache.dependenciesTree[p.raw] = realPkg;
-					if (options.lockPackages) options.lockPackages[p.raw] = realPkg;
-					const realPkgDir = c.dir;
-					await linkModule(
-						pkg,
-						parentDir,
-						realPkg,
-						realPkgDir,
-						options,
-						displayName,
-						ancestors
-					);
-					return { exists: true, dir: realPkgDir };
+
+	if (planned) {
+		info = await materializeInstance(planned.node, options);
+	} else {
+		// 不受信的本地路径相对声明者解析, 同一个 spec 在不同声明者下指向不同目录
+		key = p.packageLock
+			? `install:package-lock:${p.packageLock.pkgPath}`
+			: p.untrustedLocal
+				? `install:${pkg.name}@${p.fetchSpec}#untrusted`
+				: `install:${pkg.name}@${pkg.version}`;
+		const c = options.cache[key]; // {package: packageInfo, dir: realDir}
+		if (c) {
+			const realPkg = c.package;
+			const realPkgDir = c.dir;
+			await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
+			return { exists: true, dir: realPkgDir };
+		}
+
+		// cache if two ranges have the same max bound
+		if (
+			p.type === "range" &&
+			!options.lockPackages &&
+			!options.frozenLockfile &&
+			!options.packageLock
+		) {
+			const max = utils.getMaxRange(semver.validRange(p.fetchSpec, true));
+			if (max) {
+				rangeKey = `install:${pkg.name}:range:${max}`;
+				const c = options.cache[rangeKey];
+				if (c) {
+					const realPkg = c.package;
+					if (semver.satisfies(realPkg.version, p.fetchSpec)) {
+						// add to cache.dependenciesTree, keep resolve version data complete
+						options.cache.dependenciesTree[p.raw] = realPkg;
+						if (options.lockPackages) options.lockPackages[p.raw] = realPkg;
+						const realPkgDir = c.dir;
+						await linkModule(
+							pkg,
+							parentDir,
+							realPkg,
+							realPkgDir,
+							options,
+							displayName,
+							ancestors
+						);
+						return { exists: true, dir: realPkgDir };
+					}
 				}
 			}
 		}
-	}
 
-	const info = await download(p, options);
+		info = await download(p, options);
+	}
 
 	const realPkg = info.package;
 	const realPkgDir = info.dir;
@@ -186,6 +390,11 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	}
 	state.dir = realPkgDir;
 	checkPackage(realPkg, displayName, options);
+	if (planned && options.visitedStoreDirs.has(realPkgDir)) {
+		await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
+		return { exists: true, dir: realPkgDir };
+	}
+	if (planned) options.visitedStoreDirs.add(realPkgDir);
 
 	// record version
 	options.packageVersions[realPkg.name] = options.packageVersions[realPkg.name] || new Set();
@@ -197,7 +406,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		pkg.name = realPkg.name;
 	}
 
-	options.cache[key] = { package: realPkg, dir: realPkgDir };
+	if (key) options.cache[key] = { package: realPkg, dir: realPkgDir };
 
 	if (rangeKey) {
 		options.cache[rangeKey] = { package: realPkg, dir: realPkgDir };
@@ -221,7 +430,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	if (
 		revisit &&
 		((!options.lockPackages && !options.packageLock && !audit) ||
-			options.visitedStoreDirs.has(realPkgDir))
+			(!planned && options.visitedStoreDirs.has(realPkgDir)))
 	) {
 		// make sure bins will be links to ${parentDir}/node_modules/.bin
 		await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
@@ -268,19 +477,30 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	const childDirs = [];
 	// link bundleDependencies' bin
 	// npd fsevents
-	const bundledDependencies = await getBundleDependencies(realPkg, realPkgDir);
+	const bundledDependencies =
+		planned?.node.bundled || (await getBundleDependencies(realPkg, realPkgDir));
 	if (!revisit)
 		await Promise.all(bundledDependencies.map(name => bundleBin(name, realPkgDir, options)));
 
 	const deps = dependencies(realPkg, options, context.nested);
-	const pkgs = deps.prod;
+	const pkgs = planned
+		? planned.node.edges.map(edge => ({ ...edge.pkg, installation: edge }))
+		: deps.prod;
 	const pkgMaps = deps.prodMap;
 
 	const nodeModulesDir = path.join(realPkgDir, "node_modules");
 
 	const peerDependencies = realPkg.peerDependencies || {};
 	const peerDependenciesMeta = realPkg.peerDependenciesMeta || {};
-	if (Object.keys(peerDependencies).length) {
+	if (planned && !revisit && Object.keys(planned.node.unmatched).length > 0) {
+		options.peerDependencies.push({
+			package: realPkg,
+			displayName,
+			parentDir: realPkgDir,
+			peerDependencies: planned.node.unmatched,
+		});
+	}
+	if (!planned && Object.keys(peerDependencies).length) {
 		const unmatched = {};
 		const reverseAncestors = ancestorsWithRoot.slice().reverse();
 		for (const name in peerDependencies) {
@@ -524,6 +744,9 @@ function checkPackage(realPkg, displayName, options) {
 }
 
 module.exports.checkPackage = checkPackage;
+
+module.exports.hasCurrentInstance = installContext.hasCurrentInstance;
+module.exports.acquire = installContext.acquire;
 
 function forceFlatten(pkg) {
 	// 1.x, 1.0.x

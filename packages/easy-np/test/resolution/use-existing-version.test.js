@@ -19,9 +19,9 @@ describe("test/resolution/use-existing-version.test.js", () => {
 			.end();
 		let pkg = require(path.join(cwd, "node_modules/@types/react-dom/package.json"));
 		pkg = require(
-			path.join(
-				cwd,
-				`node_modules/.np/@types+react-dom@${pkg.version}/node_modules/@types/react/package.json`
+			helper.registryStorePath(
+				path.join(cwd, "node_modules"),
+				`@types+react-dom@${pkg.version}/node_modules/@types/react/package.json`
 			)
 		);
 		assert(pkg.version === "15.0.4");

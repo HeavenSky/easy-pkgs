@@ -28,8 +28,15 @@ describe("test/deps/bundled.test.js", () => {
 		await npminstall({ root: tmp, pkgs: [{ name: "nyc", version: "6.4.2" }] });
 		assertFile(path.join(tmp, "node_modules/nyc"));
 		assertFile.fail(path.join(tmp, "node_modules/.np/node_modules/nyc"));
-		assertFile(path.join(tmp, "node_modules/.np/nyc@6.4.2/node_modules/nyc"));
-		assertFile(path.join(tmp, "node_modules/.np/nyc@6.4.2/node_modules/foreground-child"));
+		assertFile(
+			helper.registryStorePath(path.join(tmp, "node_modules"), "nyc@6.4.2/node_modules/nyc")
+		);
+		assertFile(
+			helper.registryStorePath(
+				path.join(tmp, "node_modules"),
+				"nyc@6.4.2/node_modules/foreground-child"
+			)
+		);
 		assertFile(path.join(tmp, "node_modules/.np/node_modules"));
 		assertFile(path.join(tmp, "node_modules/.np/node_modules/glob"));
 	});

@@ -61,7 +61,7 @@ async function get(url, options, globalOptions, hasCache = false) {
 		auth && options.followRedirect
 			? await getAuthenticated(url, options, retry, globalOptions, hasCache)
 			: await _get(url, options, retry, globalOptions, hasCache);
-	debug("Response %s, headers: %j", result.status, result.headers);
+	debug("Response %s, headers: %j", result.status, utils.redact(result.headers));
 	if (result.status < 100 || result.status >= 400) {
 		if (options.streaming) {
 			try {
@@ -204,7 +204,7 @@ async function _get(url, options, retry, globalOptions, hasCache) {
 				err.name,
 				utils.redactUrl(err.message),
 				err.status,
-				err.headers
+				utils.redact(err.headers)
 			);
 			await utils.sleep(delay);
 			return await _get(url, options, retry, globalOptions);

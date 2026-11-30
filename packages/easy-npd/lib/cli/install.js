@@ -19,6 +19,7 @@ const Context = require("../context");
 const mirror = require("../mirror");
 const { createResolver: createPackageLockResolver } = require("../lockfile_resolver");
 const npLock = require("../np_lock");
+const lockUrl = require("../lock_url");
 const proxy = require("../proxy");
 const runtime = require("../runtime");
 const allowScripts = require("../allow_scripts");
@@ -574,6 +575,7 @@ async function main(
 	let lockState = null;
 	// 与 easy-np 共用同一份锁文件, 开关也读同一个 config.np.lockfile
 	const rootPkg = await utils.readJSON(path.join(root, "package.json"));
+	lockUrl.assertManifest(rootPkg, true);
 	const rootConfig = rootPkg.config?.np || {};
 	// 取第一个有配置的来源: --lockfile / --no-lockfile > --frozen-lockfile > 环境变量 np_lockfile > config.np.lockfile > npm 与 pnpm 配置; npd 入口的 --no-lockfile 已作为命令行参数传入
 	const lockfileEnabled =

@@ -231,7 +231,13 @@ describe("test/registry/mirror.test.js", () => {
 		await fs.writeFile(cacheFile, "broken");
 		await install([{ name: "foo", version: "1.0.0" }]);
 		assert(await fs.stat(path.join(tmp, "root/node_modules/foo/package.json")));
-		assert.deepEqual(await fs.readFile(cacheFile), tarball.content);
+		await assert.rejects(fs.stat(cacheFile), { code: "ENOENT" });
+		const [cached] = await fs.readdir(path.dirname(cacheFile));
+		assert.match(cached, /^1\.0\.0-[0-9a-f]{64}\.tgz$/);
+		assert.deepEqual(
+			await fs.readFile(path.join(path.dirname(cacheFile), cached)),
+			tarball.content
+		);
 	});
 
 	it("should ignore and overwrite the cache with refreshCache", async () => {

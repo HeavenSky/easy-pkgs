@@ -10,7 +10,11 @@ async function cleanup() {
 }
 
 async function checkPkg(name, version) {
-	const pkg = await readJSON(path.join(root, "node_modules", name, "package.json"));
+	const modules = path.join(root, "node_modules");
+	const dir = name.startsWith(".np/")
+		? helper.registryStorePath(modules, name.slice(".np/".length))
+		: path.join(modules, name);
+	const pkg = await readJSON(path.join(dir, "package.json"));
 	assert(pkg.version === version);
 }
 
@@ -90,10 +94,9 @@ describe("test/resolution/resolutions.test.js", () => {
 				path.join(root, "node_modules", "object-pipeline/package.json")
 			);
 			const pkgJSON = require(
-				path.join(
-					root,
-					"node_modules",
-					`.np/object-pipeline@${pkgJSON1.version}/node_modules/lodash.has/package.json`
+				helper.registryStorePath(
+					path.join(root, "node_modules"),
+					`object-pipeline@${pkgJSON1.version}/node_modules/lodash.has/package.json`
 				)
 			);
 			assert.strictEqual(pkgJSON.name, "lodash.get");

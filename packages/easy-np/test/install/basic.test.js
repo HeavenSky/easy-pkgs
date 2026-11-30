@@ -19,17 +19,17 @@ describe("test/install/basic.test.js", () => {
 		assert(await isInstallDone(path.join(root, "node_modules/@babel/preset-react")));
 		assert(
 			await exists(
-				path.join(
-					root,
-					"node_modules/.np/@babel+preset-react@7.18.6/node_modules/@babel/preset-react"
+				helper.registryStorePath(
+					path.join(root, "node_modules"),
+					"@babel+preset-react@7.18.6/node_modules/@babel/preset-react"
 				)
 			)
 		);
 		assert(
 			await exists(
-				path.join(
-					root,
-					"node_modules/.np/@babel+preset-react@7.18.6/node_modules/@babel/plugin-transform-react-jsx"
+				helper.registryStorePath(
+					path.join(root, "node_modules"),
+					"@babel+preset-react@7.18.6/node_modules/@babel/plugin-transform-react-jsx"
 				)
 			)
 		);
@@ -130,7 +130,11 @@ describe("test/install/basic.test.js", () => {
 		it("should add _from, _resolved to package.json", async () => {
 			await npminstall({ root });
 			// node_modules/.debug@2.2.0 should exists
-			assert(await exists(path.join(root, "node_modules", ".np/debug@2.2.0")));
+			assert(
+				await exists(
+					helper.registryStorePath(path.join(root, "node_modules"), "debug@2.2.0")
+				)
+			);
 
 			const debugPkg = await readJSON(
 				path.join(root, "node_modules", "debug", "package.json")

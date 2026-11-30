@@ -14,9 +14,12 @@ process.stdout.on("error", function (e) {
 	if (e.code !== "EPIPE") throw e;
 });
 
+var missingContext = false;
 var options = getOptions();
 
-if (options.help) {
+if (missingContext) {
+	fail("Missing value for --context");
+} else if (options.help) {
 	displayHelp();
 } else if (options.version) {
 	console.log(require("../package.json").version);
@@ -27,8 +30,8 @@ if (options.help) {
 }
 
 function getOptions() {
-	var aliases = { h: "help", s: "syntax", c: "context", v: "version" };
-	var flags = { help: true, silent: true, simple: true, version: true };
+	var aliases = { __proto__: null, h: "help", s: "syntax", c: "context", v: "version" };
+	var flags = { __proto__: null, help: true, silent: true, simple: true, version: true };
 	var args = process.argv.slice(2);
 	var result = { _: [] };
 
@@ -54,6 +57,12 @@ function getOptions() {
 			else if (args[i + 1] === "true" || args[i + 1] === "false")
 				result[name] = args[++i] === "true";
 			else result[name] = true;
+		} else if (
+			name === "context" &&
+			(match[2] === "" ||
+				(match[2] === undefined && (!args[i + 1] || args[i + 1].startsWith("-"))))
+		) {
+			missingContext = true;
 		} else {
 			result[name] = match[2] !== undefined ? match[2] : args[++i];
 		}
@@ -171,6 +180,7 @@ function displayHelp() {
 		"        extension, or css when reading stdin.",
 		"    -c, --context",
 		"        Context of code part. See docs on node types for more info.",
+		"        This option requires a value.",
 		"    --simple",
 		"        Print a simplified parse tree structure instead of JSON.",
 		"    --silent",

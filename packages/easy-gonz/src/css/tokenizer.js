@@ -2,20 +2,22 @@
 
 module.exports = function (css, tabSize) {
 	var TokenType = require("../token-types");
+	var lexer = require("../tokenizer");
+	var uri = require("../uri");
 
 	let tokens = [];
-	let urlMode = false;
+	let urlDepth = 0;
+	let urlQuoted = false;
 	let blockMode = 0;
 	let pos = 0;
-	let tn = 0;
-	let ln = 1;
-	let col = 1;
+	var pushToken = lexer.createTokenWriter(tokens, tabSize);
 	let cssLength = 0;
 
 	var Punctuation = {
 		" ": TokenType.Space,
 		"\n": TokenType.Newline,
 		"\r": TokenType.Newline,
+		"\f": TokenType.Newline,
 		"\t": TokenType.Tab,
 		"!": TokenType.ExclamationMark,
 		'"': TokenType.QuotationMark,
@@ -50,24 +52,6 @@ module.exports = function (css, tabSize) {
 	};
 
 	/**
-	 * Add a token to the token list
-	 * @param {string} type
-	 * @param {string} value
-	 */
-	function pushToken(type, value, column) {
-		tokens.push({ tn: tn++, ln: ln, col: column, type: type, value: value });
-	}
-
-	/**
-	 * Check if a character is a decimal digit
-	 * @param {string} c Character
-	 * @returns {boolean}
-	 */
-	function isDecimalDigit(c) {
-		return "0123456789".indexOf(c) >= 0;
-	}
-
-	/**
 	 * Parse spaces
 	 * @param {string} css Unparsed part of CSS string
 	 */
@@ -80,8 +64,7 @@ module.exports = function (css, tabSize) {
 		}
 
 		// Add a substring containing only spaces to tokens:
-		pushToken(TokenType.Space, css.substring(start, pos--), col);
-		col += pos - start;
+		pushToken(TokenType.Space, css.substring(start, pos--));
 	}
 
 	/**
@@ -102,10 +85,8 @@ module.exports = function (css, tabSize) {
 		// Add the string (including quotes) to tokens:
 		pushToken(
 			q === '"' ? TokenType.StringDQ : TokenType.StringSQ,
-			css.substring(start, pos + 1),
-			col
+			css.substring(start, pos + 1)
 		);
-		col += pos - start;
 	}
 
 	/**
@@ -117,21 +98,20 @@ module.exports = function (css, tabSize) {
 
 		// Read the string until we meet a character that's not a digit:
 		for (; pos < cssLength; pos++) {
-			if (!isDecimalDigit(css.charAt(pos))) break;
+			if (!lexer.isDecimalDigit(css.charAt(pos))) break;
 		}
 
 		// Exponent (`12e2`, `1E-3`):
 		var e = css.charAt(pos);
 		var sign = css.charAt(pos + 1) === "+" || css.charAt(pos + 1) === "-" ? 1 : 0;
-		if ((e === "e" || e === "E") && isDecimalDigit(css.charAt(pos + 1 + sign))) {
+		if ((e === "e" || e === "E") && lexer.isDecimalDigit(css.charAt(pos + 1 + sign))) {
 			for (pos += 1 + sign; pos < cssLength; pos++) {
-				if (!isDecimalDigit(css.charAt(pos))) break;
+				if (!lexer.isDecimalDigit(css.charAt(pos))) break;
 			}
 		}
 
 		// Add the number to tokens:
-		pushToken(TokenType.DecimalNumber, css.substring(start, pos--), col);
-		col += pos - start;
+		pushToken(TokenType.DecimalNumber, css.substring(start, pos--));
 	}
 
 	/**
@@ -147,18 +127,19 @@ module.exports = function (css, tabSize) {
 		// Read the string until we meet a punctuation mark:
 		for (; pos < cssLength; pos++) {
 			// Skip all '\':
-			if (css.charAt(pos) === "\\") pos++;
+			if (css.charAt(pos) === "\\") pos = lexer.skipEscape(css, pos);
 			else if (Punctuation[css.charAt(pos)]) break;
 		}
 
 		var ident = css.substring(start, pos--);
+		pushToken(TokenType.Identifier, ident);
 
-		// Enter url mode if parsed substring is `url`:
-		urlMode = urlMode || ident === "url";
-
-		// Add identifier to tokens:
-		pushToken(TokenType.Identifier, ident, col);
-		col += pos - start;
+		if (!urlDepth && css.charAt(pos + 1) === "(" && uri.isUrlStart(css, start, ident, false)) {
+			urlDepth = 1;
+			urlQuoted = uri.isQuoted(css, pos + 2);
+			pushToken(TokenType.LeftParenthesis, "(");
+			pos++;
+		}
 	}
 
 	/**
@@ -180,15 +161,7 @@ module.exports = function (css, tabSize) {
 
 		// Add full comment (including `/*` and `*/`) to the list of tokens:
 		var comment = css.substring(start, pos + 1);
-		pushToken(TokenType.CommentML, comment, col);
-
-		var newlines = comment.split("\n");
-		if (newlines.length > 1) {
-			ln += newlines.length - 1;
-			col = newlines[newlines.length - 1].length;
-		} else {
-			col += pos - start;
-		}
+		pushToken(TokenType.CommentML, comment);
 	}
 
 	function parseSLComment(css) {
@@ -198,14 +171,13 @@ module.exports = function (css, tabSize) {
 		// Since we already know first 2 characters (`//`), start reading
 		// from `pos + 2`:
 		for (pos += 2; pos < cssLength; pos++) {
-			if (css.charAt(pos) === "\n" || css.charAt(pos) === "\r") {
+			if (lexer.newlineLength(css, pos)) {
 				break;
 			}
 		}
 
 		// Add comment (including `//` and line break) to the list of tokens:
-		pushToken(TokenType.CommentSL, css.substring(start, pos--), col);
-		col += pos - start;
+		pushToken(TokenType.CommentSL, css.substring(start, pos--));
 	}
 
 	/**
@@ -221,18 +193,18 @@ module.exports = function (css, tabSize) {
 		cssLength = css.length;
 
 		// Parse string, character by character:
-		for (pos = 0; pos < cssLength; col++, pos++) {
+		for (pos = 0; pos < cssLength; pos++) {
 			c = css.charAt(pos);
 			cn = css.charAt(pos + 1);
 
 			// If we meet `/*`, it's a start of a multiline comment.
 			// Parse following characters as a multiline comment:
-			if (c === "/" && cn === "*") {
+			if ((!urlDepth || urlQuoted) && c === "/" && cn === "*") {
 				parseMLComment(css);
 			}
 
 			// If we meet `//` and it is not a part of url:
-			else if (!urlMode && c === "/" && cn === "/") {
+			else if (!urlDepth && c === "/" && cn === "/") {
 				// If we're currently inside a block, treat `//` as a start
 				// of identifier. Else treat `//` as a start of a single-line
 				// comment:
@@ -252,21 +224,22 @@ module.exports = function (css, tabSize) {
 			}
 
 			// If current character is a punctuation mark:
-			else if (Punctuation[c]) {
-				// Add it to the list of tokens:
-				pushToken(Punctuation[c], c, col);
-				if (c === "\n" || c === "\r") {
-					ln++;
-					col = 0;
-				} // Go to next line
-				else if (c === ")") urlMode = false; // Exit url mode
-				else if (c === "{") blockMode++; // Enter a block
-				else if (c === "}") blockMode--; // Exit a block
-				else if (c === "\t" && tabSize > 1) col += tabSize - 1;
+			else if (c in Punctuation) {
+				var newline = lexer.newlineLength(css, pos);
+				if (newline) {
+					pushToken(TokenType.Newline, css.substr(pos, newline));
+					pos += newline - 1;
+				} else {
+					pushToken(Punctuation[c], c);
+					if (urlDepth && c === "(") urlDepth++;
+					else if (urlDepth && c === ")") urlDepth--;
+					if (c === "{") blockMode++;
+					if (c === "}") blockMode--;
+				}
 			}
 
 			// If current character is a decimal digit:
-			else if (isDecimalDigit(c)) {
+			else if (lexer.isDecimalDigit(c)) {
 				parseDecimalNumber(css);
 			}
 

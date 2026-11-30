@@ -48,19 +48,20 @@ const declaration = gonzales.parse("@color: tomato", { syntax: "less", context: 
 - 空字符串返回一个空的 `stylesheet` 节点，`syntax` 为传入的语法，与 `context` 无关；它的 `start` 和 `end` 是数组 `[0, 0]` 而不是对象，`toString()` 返回 `''`。
 - `css` 不是字符串时抛出 `Error`，消息为 `Please, pass a string to parse`。
 - 传入不支持的 `syntax` 时，`parse` 在控制台打印 `Syntax "<name>" is not supported yet, sorry`，并返回 `undefined`。
+- 输入非空时，如果 `context` 不受支持，或者输入无法匹配指定的上下文，`parse` 会抛出 `ParsingError`。
 
 ### 解析错误
 
 输入无法解析时，`parse` 抛出的是普通对象而不是 `Error` 实例，字段如下：
 
-| 字段      | 值                                                              |
-| --------- | --------------------------------------------------------------- |
-| `name`    | `'Parsing error'`                                               |
-| `line`    | 出错块起始的行号（从 1 开始）。                                 |
-| `syntax`  | 所解析的语法。                                                  |
-| `message` | `Please check validity of the block starting from line #<line>` |
-| `context` | `line` 前后的源码行，出错行用 `*` 标出。                        |
-| `version` | easy-gonz 的版本号。                                            |
+| 字段      | 值                                                                                 |
+| --------- | ---------------------------------------------------------------------------------- |
+| `name`    | `'Parsing error'`                                                                  |
+| `line`    | 出错块起始的行号（从 1 开始）。                                                    |
+| `syntax`  | 所解析的语法。                                                                     |
+| `message` | 诊断消息，通常是 `Please check validity of the block starting from line #<line>`。 |
+| `context` | `line` 前后的源码行，出错行用 `*` 标出。                                           |
+| `version` | easy-gonz 的版本号。                                                               |
 
 它的 `toString()` 把这些字段拼在一起：
 
@@ -181,6 +182,7 @@ console.log(parseTree.toString()); // a {color: tomato}
 `traverse*` 方法会依次访问子节点、孙节点，一直到最深处。
 回调参数是 `(node, index, parent, level)`：`index` 是节点在 `parent` 中的位置，`level` 是从调用方法的节点算起的深度，该节点本身为 `1`。
 回调的返回值会被忽略。
+遍历在父节点的回调结束后记录当时的全部直接子节点。轮到某个子节点前，如果它已被删除，就会跳过。记录之后插入的节点留到下次遍历。传给回调的 `index` 是子节点在父节点中的当前位置。
 
 ### parseTree.traverse(callback)
 

@@ -49,7 +49,7 @@ ParsingError.prototype = {
 		var currentLineNumber = this.line;
 		var start = currentLineNumber - 1 - LINES_AROUND;
 		var end = currentLineNumber + LINES_AROUND;
-		var lines = this.css_.split(/\r\n|\r|\n/);
+		var lines = this.css_.split(/\r\n|[\r\n\f]/);
 
 		for (var i = start; i < end; i++) {
 			var line = lines[i];

@@ -1,8 +1,13 @@
 "use strict";
 
+const comment = require("../comment");
 const Node = require("../node/basic-node");
 const NodeType = require("../node/node-types");
 const TokenType = require("../token-types");
+const helpers = require("../parser-helpers");
+const uri = require("../uri");
+const tokenEnd = helpers.tokenEnd;
+const appendNodes = helpers.appendNodes;
 
 let tokens;
 let tokensLength;
@@ -14,6 +19,7 @@ let blockEnd;
 let scSpansLines = false;
 
 const contexts = {
+	__proto__: null,
 	arguments: () => {
 		return checkArguments(pos) && getArguments();
 	},
@@ -190,7 +196,7 @@ const contexts = {
  * @param {number=} i Token's index number
  */
 function throwError(i) {
-	const ln = tokens[i].ln;
+	const ln = (tokens[i] || tokens[tokensLength - 1]).ln;
 
 	throw { line: ln, syntax: "sass" };
 }
@@ -228,102 +234,6 @@ function joinValues2(start, num) {
 }
 
 /**
- * @param {string|!Array} content
- * @param {number} line
- * @param {number} column
- * @param {number} colOffset
- */
-function getLastPosition(content, line, column, colOffset) {
-	return typeof content === "string"
-		? getLastPositionForString(content, line, column, colOffset)
-		: getLastPositionForArray(content, line, column, colOffset);
-}
-
-/**
- * @param {string} content
- * @param {number} line
- * @param {number} column
- * @param {number} colOffset
- */
-function getLastPositionForString(content, line, column, colOffset) {
-	let position = [];
-
-	if (!content) {
-		position = [line, column];
-		if (colOffset) position[1] += colOffset - 1;
-		return position;
-	}
-
-	const lastLinebreak = content.lastIndexOf("\n");
-	const endsWithLinebreak = lastLinebreak === content.length - 1;
-	const splitContent = content.split("\n");
-	const linebreaksCount = splitContent.length - 1;
-	const prevLinebreak =
-		linebreaksCount === 0 || linebreaksCount === 1
-			? -1
-			: content.length - splitContent[linebreaksCount - 1].length - 2;
-
-	// Line:
-	let offset = endsWithLinebreak ? linebreaksCount - 1 : linebreaksCount;
-	position[0] = line + offset;
-
-	// Column:
-	if (endsWithLinebreak) {
-		offset = prevLinebreak !== -1 ? content.length - prevLinebreak : content.length - 1;
-	} else {
-		offset =
-			linebreaksCount !== 0
-				? content.length - lastLinebreak - column - 1
-				: content.length - 1;
-	}
-	position[1] = column + offset;
-
-	if (!colOffset) return position;
-
-	if (endsWithLinebreak) {
-		position[0]++;
-		position[1] = colOffset;
-	} else {
-		position[1] += colOffset;
-	}
-
-	return position;
-}
-
-/**
- * @param {!Array} content
- * @param {number} line
- * @param {number} column
- * @param {number} colOffset
- */
-function getLastPositionForArray(content, line, column, colOffset) {
-	let position;
-
-	if (content.length === 0) {
-		position = [line, column];
-	} else {
-		const c = content[content.length - 1];
-		if (c.hasOwnProperty("end")) {
-			position = [c.end.line, c.end.column];
-		} else {
-			position = getLastPosition(c.content, line, column);
-		}
-	}
-
-	if (!colOffset) return position;
-
-	// A newline turned into a space by `join` still moves to the next line.
-	if (tokens[pos - 1] && tokens[pos - 1].type !== "Newline" && !tokens[pos - 1].wasNewline) {
-		position[1] += colOffset;
-	} else {
-		position[0]++;
-		position[1] = 1;
-	}
-
-	return position;
-}
-
-/**
  * @param {string} type
  * @param {string|!Array} content
  * @param {number} line
@@ -331,7 +241,14 @@ function getLastPositionForArray(content, line, column, colOffset) {
  * @param {!Array} end
  */
 function newNode(type, content, line, column, end) {
-	if (!end) end = getLastPosition(content, line, column);
+	if (!end) {
+		if (Array.isArray(content)) {
+			const last = content[content.length - 1];
+			end = last ? [last.end.line, last.end.column] : [line, column];
+		} else {
+			end = tokenEnd(tokens[pos - 1]);
+		}
+	}
 	return new Node({
 		type: type,
 		content: content,
@@ -456,7 +373,7 @@ function getArguments() {
 		else throwError(pos);
 	}
 
-	const end = getLastPosition(content, line, column, 1);
+	const end = tokenEnd(tokens[pos]);
 
 	// Skip `)`.
 	pos++;
@@ -733,15 +650,13 @@ function getAtrulers() {
 
 	while (pos < tokensLength && !tokens[pos].atrulers_end) {
 		const childType = tokens[pos].atrulers_child;
-		if (childType === 1) content = content.concat(getSC());
+		if (childType === 1) appendNodes(content, getSC());
 		else if (childType === 2) content.push(getAtrule());
 		else if (childType === 3) content.push(getRuleset());
 		else break;
 	}
 
-	const end = getLastPosition(content, line, column);
-
-	return newNode(type, content, line, column, end);
+	return newNode(type, content, line, column);
 }
 
 /**
@@ -804,7 +719,7 @@ function getBlock() {
 	while (pos < end) {
 		// Any statement may end with `;`.
 		if (tokens[pos].type === TokenType.Semicolon) content.push(getDeclDelim());
-		else if (checkBlockdecl(pos)) content = content.concat(getBlockdecl());
+		else if (checkBlockdecl(pos)) appendNodes(content, getBlockdecl());
 		else if (checkBareRuleset(pos)) content.push(getBareRuleset());
 		else throwError(pos);
 	}
@@ -1191,24 +1106,7 @@ function getBlockdecl7() {
  * @returns {number}
  */
 function checkBrackets(i) {
-	if (i >= tokensLength) return 0;
-
-	const start = i;
-
-	// Skip `[`.
-	if (tokens[i].type === TokenType.LeftSquareBracket) i++;
-	else return 0;
-
-	if (i < tokens[start].right) {
-		const l = checkTsets(i);
-		if (l) i += l;
-		else return 0;
-	}
-
-	// Skip `]`.
-	i++;
-
-	return i - start;
+	return helpers.checkGroup(tokens, i, TokenType.LeftSquareBracket, checkTsets);
 }
 
 /**
@@ -1217,26 +1115,26 @@ function checkBrackets(i) {
  * @returns {!Node}
  */
 function getBrackets() {
-	const type = NodeType.BracketsType;
-	const token = tokens[pos];
-	const line = token.ln;
-	const column = token.col;
+	return getGroup(NodeType.BracketsType);
+}
+
+function getGroup(type) {
+	const token = tokens[pos++];
 	const right = token.right;
+	const start = pos;
 	let content = [];
+	if (!token.groupRaw && pos < right) content = getTsets();
+	if (pos !== right) content = [getRaw(start, right)];
 
-	// Skip `[`.
-	pos++;
+	pos = right + 1;
+	return newNode(type, content, token.ln, token.col, tokenEnd(tokens[right]));
+}
 
-	if (pos < right) {
-		content = getTsets();
-	}
-
-	const end = getLastPosition(content, line, column, 1);
-
-	// Skip `]`.
-	pos++;
-
-	return newNode(type, content, line, column, end);
+function getRaw(start, end) {
+	const token = tokens[start];
+	const content = joinValues(start, end - 1);
+	const last = tokenEnd(tokens[end - 1]);
+	return newNode(NodeType.RawType, content, token.ln, token.col, last);
 }
 
 /**
@@ -1489,22 +1387,12 @@ function checkCommentML(i) {
  *      is the comment's text (without `/*` and `* /`).
  */
 function getCommentML() {
-	const type = NodeType.CommentMLType;
-	const token = tokens[pos];
-	const line = token.ln;
-	const column = token.col;
-	let content = tokens[pos].value.substring(2);
-
-	// 内容为空(单独的 `/*`)时 end 落在 `*` 上
-	const end = content ? getLastPosition(content, line, column + 2) : [line, column + 1];
-
-	if (content.endsWith("*/")) {
-		content = content.substring(0, content.length - 2);
-	}
-
-	pos++;
-
-	return newNode(type, content, line, column, end);
+	const token = tokens[pos++];
+	const body = token.value.substring(2);
+	const closed = body.endsWith("*/");
+	const content = closed ? body.slice(0, -2) : body;
+	const node = newNode(NodeType.CommentMLType, content, token.ln, token.col);
+	return comment.setClosed(node, closed);
 }
 
 /**
@@ -1527,9 +1415,8 @@ function getCommentSL() {
 	const line = token.ln;
 	const column = token.col;
 	const content = tokens[pos++].value.substring(2);
-	const end = !content ? [line, column + 1] : getLastPosition(content, line, column + 2);
 
-	return newNode(type, content, line, column, end);
+	return newNode(type, content, line, column);
 }
 
 /**
@@ -1599,7 +1486,7 @@ function getCondition() {
 
 		if (!_checkCondition(_pos)) break;
 
-		if (s) content = content.concat(getSC());
+		if (s) appendNodes(content, getSC());
 		content.push(_getCondition());
 	}
 
@@ -2035,9 +1922,7 @@ function getExpression() {
 	pos++;
 
 	const content = joinValues(pos + 1, tokens[pos].right - 1);
-	const end = getLastPosition(content, line, column, 1);
-
-	if (end[0] === line) end[1] += 11;
+	const end = tokenEnd(tokens[tokens[pos].right]);
 	pos = tokens[pos].right + 1;
 
 	return newNode(type, content, line, column, end);
@@ -2198,7 +2083,7 @@ function getFunctionsList() {
 	const line = token.ln;
 	const column = token.col;
 	const content = [getFunction()];
-	const end = getLastPosition(content, line, column, 3);
+	const end = tokenEnd(tokens[pos + 2]);
 
 	// Skip `...`.
 	pos += 3;
@@ -2398,7 +2283,7 @@ function getModule() {
 	const line = token.ln;
 	const column = token.col;
 	const content = [getIdent()];
-	const end = getLastPosition(content, line, column, 1);
+	const end = tokenEnd(tokens[pos]);
 
 	// Skip `.`.
 	pos++;
@@ -3094,7 +2979,7 @@ function getInterpolation() {
 		else content = content.concat(body);
 	}
 
-	const end = getLastPosition(content, line, column, 1);
+	const end = tokenEnd(tokens[pos]);
 
 	// Skip `}`:
 	pos++;
@@ -3181,7 +3066,7 @@ function getKeyframesBlocks() {
 	let content = [];
 
 	while (pos < keyframesBlocksEnd) {
-		if (checkSC(pos)) content = content.concat(getSC());
+		if (checkSC(pos)) appendNodes(content, getSC());
 		else if (checkKeyframesBlock(pos)) content.push(getKeyframesBlock());
 		else if (checkAtrule(pos)) content.push(getAtrule()); // @content
 		else break;
@@ -3433,7 +3318,7 @@ function getLoop() {
 		else if (checkIdent(pos)) content.push(getIdent());
 		else if (checkOperator(pos)) content.push(getOperator());
 		else if (checkCombinator(pos)) content.push(getCombinator());
-		else if (checkSC(pos)) content = content.concat(getSC());
+		else if (checkSC(pos)) appendNodes(content, getSC());
 		else if (checkString(pos)) content.push(getString());
 	}
 
@@ -3504,13 +3389,13 @@ function getMixin1() {
 
 	if (checkIdentOrInterpolation(pos)) content = content.concat(getIdentOrInterpolation());
 
-	content = content.concat(getSC());
+	appendNodes(content, getSC());
 
 	if (checkBlock(pos)) content.push(getBlock());
 	else {
 		if (checkArguments(pos)) content.push(getArguments());
 
-		content = content.concat(getSC());
+		appendNodes(content, getSC());
 
 		content.push(getBlock());
 	}
@@ -3565,13 +3450,13 @@ function getMixin2() {
 
 	if (checkIdentOrInterpolation(pos)) content = content.concat(getIdentOrInterpolation());
 
-	content = content.concat(getSC());
+	appendNodes(content, getSC());
 
 	if (checkBlock(pos)) content.push(getBlock());
 	else {
 		if (checkArguments(pos)) content.push(getArguments());
 
-		content = content.concat(getSC());
+		appendNodes(content, getSC());
 
 		if (checkBlock(pos)) content.push(getBlock());
 	}
@@ -3797,25 +3682,7 @@ function getOptional() {
  * @returns {number}
  */
 function checkParentheses(i) {
-	if (i >= tokensLength) return 0;
-
-	const start = i;
-	const right = tokens[i].right;
-	let l;
-
-	// Skip `(`.
-	if (tokens[i].type === TokenType.LeftParenthesis) i++;
-	else return 0;
-
-	if (i < right) {
-		if ((l = checkTsets(i))) i += l;
-		else return 0;
-	}
-
-	// Skip `)`.
-	i++;
-
-	return i - start;
+	return helpers.checkGroup(tokens, i, TokenType.LeftParenthesis, checkTsets);
 }
 
 /**
@@ -3823,26 +3690,7 @@ function checkParentheses(i) {
  * @returns {Node}
  */
 function getParentheses() {
-	const type = NodeType.ParenthesesType;
-	const token = tokens[pos];
-	const line = token.ln;
-	const column = token.col;
-	const right = token.right;
-	let content = [];
-
-	// Skip `(`.
-	pos++;
-
-	if (pos < right) {
-		content = getTsets();
-	}
-
-	const end = getLastPosition(content, line, column, 1);
-
-	// Skip `)`.
-	pos++;
-
-	return newNode(type, content, line, column, end);
+	return getGroup(NodeType.ParenthesesType);
 }
 
 /**
@@ -3976,7 +3824,7 @@ function getPercentage() {
 	const line = token.ln;
 	const column = token.col;
 	const content = getNumberOrInterpolation();
-	const end = getLastPosition(content, line, column, 1);
+	const end = tokenEnd(tokens[pos]);
 
 	// Skip `%`.
 	pos++;
@@ -4401,7 +4249,7 @@ function getPseudoElement1() {
 
 		const selectorContent = [].concat(getSC(), getSelectorsGroup(), getSC());
 
-		const end = getLastPosition(selectorContent, line, column, 1);
+		const end = tokenEnd(tokens[pos]);
 		const args = newNode(type, selectorContent, line, column, end);
 		content.push(args);
 
@@ -4590,12 +4438,12 @@ function getPseudoClass8() {
 	value = value.concat(getAnPlusB(), getSC());
 
 	// `of`:
-	value.push(newNode(NodeType.IdentType, tokens[pos].value, tokens[pos].ln, tokens[pos].col));
-	pos++;
+	const of = tokens[pos++];
+	value.push(newNode(NodeType.IdentType, of.value, of.ln, of.col, tokenEnd(of)));
 
 	value = value.concat(getSC(), getSelectorsGroup(), getSC());
 
-	const end = getLastPosition(value, l, c, 1);
+	const end = tokenEnd(tokens[pos]);
 	content.push(newNode(NodeType.ArgumentsType, value, l, c, end));
 
 	// Skip `)`.
@@ -4675,14 +4523,14 @@ function getAnPlusB() {
 	// `odd`, `even`:
 	if (token.type === TokenType.Identifier && token.value.toLowerCase() !== "n") {
 		pos++;
-		return [newNode(NodeType.IdentType, token.value, token.ln, token.col)];
+		return [newNode(NodeType.IdentType, token.value, token.ln, token.col, tokenEnd(token))];
 	}
 
 	if (checkUnary(pos)) value.push(getUnary());
 
 	if (tokens[pos].type === TokenType.DecimalNumber) {
 		const t = tokens[pos];
-		value.push(newNode(NodeType.NumberType, t.value, t.ln, t.col));
+		value.push(newNode(NodeType.NumberType, t.value, t.ln, t.col, tokenEnd(t)));
 		pos++;
 	}
 
@@ -4692,7 +4540,7 @@ function getAnPlusB() {
 		tokens[pos].value.toLowerCase() === "n"
 	) {
 		const t = tokens[pos];
-		value.push(newNode(NodeType.IdentType, t.value, t.ln, t.col));
+		value.push(newNode(NodeType.IdentType, t.value, t.ln, t.col, tokenEnd(t)));
 		pos++;
 	}
 
@@ -4703,7 +4551,7 @@ function getAnPlusB() {
 	value = value.concat(getSC());
 
 	const t = tokens[pos];
-	value.push(newNode(NodeType.NumberType, t.value, t.ln, t.col));
+	value.push(newNode(NodeType.NumberType, t.value, t.ln, t.col, tokenEnd(t)));
 	pos++;
 
 	return value;
@@ -4772,7 +4620,7 @@ function getPseudoClass1() {
 
 		const selectorContent = [].concat(getSC(), getSelectorsGroup(), getSC());
 
-		const end = getLastPosition(selectorContent, line, column, 1);
+		const end = tokenEnd(tokens[pos]);
 		const args = newNode(type, selectorContent, line, column, end);
 		content.push(args);
 
@@ -4842,7 +4690,7 @@ function getPseudoClass2() {
 
 	const value = [].concat(getSC(), getIdentOrInterpolation(), getSC());
 
-	const end = getLastPosition(value, l, c, 1);
+	const end = tokenEnd(tokens[pos]);
 	const args = newNode(NodeType.ArgumentsType, value, l, c, end);
 	content.push(args);
 
@@ -4937,7 +4785,7 @@ function getPseudoClass3() {
 			const l = token.ln;
 			const c = token.col;
 			const content = token.value;
-			const ident = newNode(NodeType.IdentType, content, l, c);
+			const ident = newNode(NodeType.IdentType, content, l, c, tokenEnd(tokens[pos]));
 			value.push(ident);
 			pos++;
 		}
@@ -4953,7 +4801,7 @@ function getPseudoClass3() {
 
 	value = value.concat(getSC());
 
-	const end = getLastPosition(value, l, c, 1);
+	const end = tokenEnd(tokens[pos]);
 	const args = newNode(NodeType.ArgumentsType, value, l, c, end);
 	content.push(args);
 
@@ -5035,7 +4883,7 @@ function getPseudoClass4() {
 
 	value = value.concat(getSC());
 
-	const end = getLastPosition(value, l, c, 1);
+	const end = tokenEnd(tokens[pos]);
 	const args = newNode(NodeType.ArgumentsType, value, l, c, end);
 	content.push(args);
 
@@ -5110,7 +4958,7 @@ function getPseudoClass5() {
 
 	value = value.concat(getSC());
 
-	const end = getLastPosition(value, l, c, 1);
+	const end = tokenEnd(tokens[pos]);
 	const args = newNode(NodeType.ArgumentsType, value, l, c, end);
 	content.push(args);
 
@@ -5526,7 +5374,7 @@ function getStylesheet() {
 		else throwError(pos);
 
 		wasDeclaration = node.type === NodeType.DeclarationType;
-		if (Array.isArray(node)) content = content.concat(node);
+		if (Array.isArray(node)) appendNodes(content, node);
 		else content.push(node);
 	}
 
@@ -5589,7 +5437,8 @@ function getTsets() {
 
 	while (tokens[pos - 1].type !== TokenType.Newline && (t = getTset())) {
 		if (typeof t.content === "string") content.push(t);
-		else content = content.concat(t);
+		else if (Array.isArray(t)) appendNodes(content, t);
+		else content.push(t);
 	}
 
 	return content;
@@ -5667,7 +5516,7 @@ function getUnicodeRange() {
 	let content = [];
 
 	while (pos < tokensLength) {
-		if (checkSC(pos)) content = content.concat(getSC());
+		if (checkSC(pos)) appendNodes(content, getSC());
 		else if (checkDelim(pos)) content.push(getDelim());
 		else if (checkUrange(pos)) content.push(getUrange());
 		else break;
@@ -5808,38 +5657,17 @@ function _checkUnicodeWildcard(i) {
  * @returns {number} Length of URI
  */
 function checkUri(i) {
-	const start = i;
-	let l;
+	if (i >= tokensLength || !uri.isUrlName(tokens[i].value)) return 0;
+	const left = tokens[i + 1];
+	if (!left || left.type !== TokenType.LeftParenthesis || left.right === undefined) return 0;
 
-	if (i >= tokensLength || tokens[i].value !== "url") return 0;
-
-	// Skip `url`.
-	i++;
-
-	if (i >= tokensLength || tokens[i].type !== TokenType.LeftParenthesis) return 0;
-
-	// Store the opening parenthesis token as we will reference it's `right`
-	// property to determine when the parentheses close
-	const leftParenthesis = tokens[i];
-
-	// Skip `(`.
-	i++;
-
-	// Determine the type of URI
-	while (i < leftParenthesis.right) {
-		if ((l = checkUri1(i))) {
-			i += l;
-			tokens[start].uriType = 1; // Raw based URI (without quotes)
-		} else if ((l = checkUri2(i))) {
-			i += l;
-			tokens[start].uriType = 2; // Non-raw based URI (with quotes)
-		} else return 0;
+	if (i + 2 < left.right) {
+		if (checkUri1(i + 2)) tokens[i].uriType = 1;
+		else if (checkUri2(i + 2)) tokens[i].uriType = 2;
+		else return 0;
 	}
 
-	// Skip `)`.
-	i++;
-
-	return i - start;
+	return left.right - i + 1;
 }
 
 /**
@@ -5847,29 +5675,20 @@ function checkUri(i) {
  * @returns {Node} Specific type of URI node
  */
 function getUri() {
-	const startPos = pos;
-	const type = NodeType.UriType;
-	const token = tokens[startPos];
-	const line = token.ln;
-	const column = token.col;
-	let content = [];
-	let end;
-
-	const uriType = tokens[startPos].uriType;
-
-	// Skip `url` and `(`.
+	const token = tokens[pos];
+	const right = tokens[pos + 1].right;
 	pos += 2;
+	const start = pos;
+	let content = [];
 
-	if (uriType === 1) content = content.concat(getUri1());
-	else if (uriType === 2) content = content.concat(getUri2());
-	else end = getLastPosition(content, line, column, 4);
+	if (token.uriType === 1) content = getUri1();
+	else if (token.uriType === 2) content = getUri2();
+	if (pos !== right) content = [getRaw(start, right)];
 
-	if (!end) end = getLastPosition(content, line, column, 1);
-
-	// Skip `)`.
-	pos++;
-
-	return newNode(type, content, line, column, end);
+	pos = right + 1;
+	const end = tokenEnd(tokens[right]);
+	const node = newNode(NodeType.UriType, content, token.ln, token.col, end);
+	return uri.setName(node, token.value);
 }
 
 /**
@@ -5990,7 +5809,7 @@ function checkUri1(i) {
 	if ((l = checkSC(i))) i += l;
 
 	// Check that we are at the end of the uri
-	if (i < tokens[start - 1].right) return 0;
+	if (i !== tokens[start - 1].right) return 0;
 
 	tokens[start].uri_end = i;
 
@@ -6006,7 +5825,7 @@ function getUri1() {
 	const startPos = pos;
 	let content = [];
 
-	if (checkSC(pos)) content = content.concat(getSC());
+	if (checkSC(pos)) appendNodes(content, getSC());
 
 	while (pos < tokens[startPos].uri_end) {
 		if (checkInterpolation(pos)) content.push(getInterpolation());
@@ -6014,7 +5833,7 @@ function getUri1() {
 		else break;
 	}
 
-	if (checkSC(pos)) content = content.concat(getSC());
+	if (checkSC(pos)) appendNodes(content, getSC());
 
 	return content;
 }
@@ -6042,7 +5861,7 @@ function checkUri2(i) {
 	}
 
 	// Check that we are at the end of the uri
-	if (i < tokens[start - 1].right) return 0;
+	if (i !== tokens[start - 1].right) return 0;
 
 	tokens[start].uri_end = i;
 
@@ -6058,7 +5877,7 @@ function getUri2() {
 	let content = [];
 
 	while (pos < tokens[startPos].uri_end) {
-		if (checkSC(pos)) content = content.concat(getSC());
+		if (checkSC(pos)) appendNodes(content, getSC());
 		else if (checkUnary(pos)) content.push(getUnary());
 		else if (_checkValue(pos)) content.push(_getValue());
 		else break;
@@ -6364,7 +6183,7 @@ function getVariablesList() {
 	const line = token.ln;
 	const column = token.col;
 	const content = [getVariable()].concat(getSC());
-	const end = getLastPosition(content, line, column, 3);
+	const end = tokenEnd(tokens[pos + 2]);
 
 	// Skip `...`.
 	pos += 3;
@@ -6409,7 +6228,7 @@ function getVhash() {
 	pos++;
 
 	const content = getNmName2();
-	const end = getLastPosition(content, line, column + 1);
+	const end = tokenEnd(tokens[pos - 1]);
 	return newNode(type, content, line, column, end);
 }
 
@@ -6529,9 +6348,9 @@ function getSelector1() {
 	let content = getCompoundSelector();
 
 	while (pos < selectorEnd) {
-		if (checkSC(pos)) content = content.concat(getSC());
+		if (checkSC(pos)) appendNodes(content, getSC());
 		else if (checkCombinator(pos)) content.push(getCombinator());
-		else if (checkCompoundSelector(pos)) content = content.concat(getCompoundSelector());
+		else if (checkCompoundSelector(pos)) appendNodes(content, getCompoundSelector());
 	}
 
 	return newNode(type, content, line, column);
@@ -6575,9 +6394,9 @@ function getSelector2() {
 	let content = [getCombinator()];
 
 	while (pos < selectorEnd) {
-		if (checkSC(pos)) content = content.concat(getSC());
+		if (checkSC(pos)) appendNodes(content, getSC());
 		else if (checkCombinator(pos)) content.push(getCombinator());
-		else if (checkCompoundSelector(pos)) content = content.concat(getCompoundSelector());
+		else if (checkCompoundSelector(pos)) appendNodes(content, getCompoundSelector());
 	}
 
 	return newNode(type, content, line, column);
@@ -6747,15 +6566,9 @@ function getUniversalSelector() {
 	const line = token.ln;
 	const column = token.col;
 	const content = [];
-	let end;
+	if (checkNamePrefix(pos)) content.push(getNamePrefix());
 
-	if (checkNamePrefix(pos)) {
-		content.push(getNamePrefix());
-		end = getLastPosition(content, line, column, 1);
-	}
-
-	pos++;
-
+	const end = tokenEnd(tokens[pos++]);
 	return newNode(type, content, line, column, end);
 }
 
@@ -6801,18 +6614,8 @@ function getEscapedPseudoFunction() {
 	const ident = getIdent();
 	const left = tokens[pos];
 	const right = left.right;
-	const args =
-		right > pos + 1
-			? [
-					newNode(
-						NodeType.RawType,
-						joinValues(pos + 1, right - 1),
-						tokens[pos + 1].ln,
-						tokens[pos + 1].col
-					),
-				]
-			: [];
-	const end = getLastPosition(args, left.ln, left.col, 1);
+	const args = right > pos + 1 ? [getRaw(pos + 1, right)] : [];
+	const end = tokenEnd(tokens[right]);
 
 	pos = right + 1;
 
@@ -6935,13 +6738,13 @@ function getAttributeSelector1() {
 
 	if (checkAttributeFlags(pos)) {
 		content.push(getAttributeFlags());
-		content = content.concat(getSC());
+		appendNodes(content, getSC());
 	}
 
 	// Skip `]`.
 	pos++;
 
-	const end = getLastPosition(content, line, column, 1);
+	const end = tokenEnd(tokens[pos - 1]);
 	return newNode(type, content, line, column, end);
 }
 
@@ -6983,7 +6786,7 @@ function getAttributeSelector2() {
 	// Skip `]`.
 	pos++;
 
-	const end = getLastPosition(content, line, column, 1);
+	const end = tokenEnd(tokens[pos - 1]);
 	return newNode(type, content, line, column, end);
 }
 
@@ -7194,7 +6997,7 @@ function getNamespacePrefix() {
 	let content = [];
 
 	if (token.type === TokenType.Asterisk) {
-		const asteriskNode = newNode(NodeType.IdentType, "*", line, column);
+		const asteriskNode = newNode(NodeType.IdentType, "*", line, column, tokenEnd(token));
 		content.push(asteriskNode);
 		pos++;
 	} else if (checkIdentOrInterpolation(pos)) content = content.concat(getIdentOrInterpolation());
@@ -7228,6 +7031,11 @@ function getNamespaceSeparator() {
 }
 
 module.exports = function (_tokens, context) {
+	const parseContext = typeof context === "string" && contexts[context];
+	if (!parseContext) {
+		throw { line: 1, syntax: "sass", message: 'Unsupported context "' + String(context) + '"' };
+	}
+
 	tokens = _tokens;
 	tokensLength = tokens.length;
 	pos = 0;
@@ -7235,5 +7043,10 @@ module.exports = function (_tokens, context) {
 	inCustomPropertyValue = false;
 	scSpansLines = false;
 
-	return contexts[context]();
+	try {
+		return parseContext();
+	} finally {
+		tokens = null;
+		tokensLength = 0;
+	}
 };

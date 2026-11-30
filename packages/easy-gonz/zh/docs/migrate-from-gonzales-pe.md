@@ -44,7 +44,7 @@ API 保持不变：下面这些在 easy-gonz 中的行为与 gonzales-pe 4.3.0 �
 
 - SCSS 和缩进 Sass 的模块成员：两种语法下 4.3.0 都把 `math.div(10px, 3)` 读成 `ident` `math`、`class` `.div` 和 `parentheses`；SCSS 的 `@include ns.mixin` 在 `ns` 之后就截断了，缩进 Sass 遇到其他模块成员则直接报错。**easy-gonz 返回一个 `module` 节点（内含 `ident` `math`），后面跟 `function`、`variable` 或 `ident`**，因此命名空间不再是 `value`、`include` 或 `atrule` 的直接 `ident` 子节点。用了 `@use` 的 SCSS 和缩进 Sass 代码大多会遇到这一变化。
 - 带引号插值的 SCSS 字符串（`"#{"a"}"`）过去在内层引号处被截断，剩余部分成了单独的节点；现在是一个完整的 `string`。
-- 科学计数法：`1e3px` 过去是 `number` `1` 加单位 `e3px`，`1.5E-2` 过去是 `number` `1.5` 加 `ident` `E-2`；现在分别是 `dimension` `1e3px` 和 `number` `1.5E-2`。指数之后数字即结束：`3e-2.1` 是 `number` `3e-2` 后跟 `number` `.1`。
+- 在 CSS 和 SCSS 中，科学计数法的指数部分现在保留在数字节点内。`1e3px` 是 `dimension`，`1.5E-2` 是 `number`，`3e-2.1` 则生成 `3e-2` 和 `.1` 两个 `number` 节点。在 Less 和缩进 Sass 中，`1e3px` 仍会生成 `number` `1` 和 `ident` `e3px`。
 - SCSS 和缩进 Sass 自定义属性的值如果不是普通值（如 `--x: {a: b}`），整个值是一个 `raw` 节点，与 Sass 和 postcss-scss 一致；CSS 和 Less 仍会把这样的值拆成 `block` 等子节点。对 SCSS，4.3.0 会把花括号解析成 `block` 和 `declaration` 节点；对缩进 Sass，4.3.0 直接报错。
 - 缩进 Sass：
     - `declarationDelimiter` 保留原文写法（`;`、`\r\n`），不再一律是 `\n`。

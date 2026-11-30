@@ -1,8 +1,11 @@
 "use strict";
 
-// 到 EOF 仍未闭合的多行注释(`/* x`)没有 `*/`: 解析时 end 落在注释最后一个字符上,
-// 闭合注释的 end 落在 `*/` 的 `/` 上; stringify 据 end 判断是否补 `*/`, 以便逐字还原.
-// CSS, Less, SCSS 共用; 缩进 Sass 的注释由缩进结束, 另有判断.
+var closures = new WeakMap();
+
+function setClosed(node, closed) {
+	closures.set(node, closed);
+	return node;
+}
 
 /**
  * 未闭合注释最后一个字符的位置
@@ -28,12 +31,20 @@ function unclosedEnd(content, line, column) {
  * @param {!Object} node multilineComment 节点
  * @returns {boolean}
  */
-function isUnclosed(node) {
+function isUnclosed(node, syntax) {
+	if (closures.has(node)) return !closures.get(node);
 	if (!node.start || !node.end || typeof node.content !== "string") return false;
+	if (typeof node.start.column !== "number" || typeof node.end.column !== "number") return false;
+
+	if (syntax === "sass") {
+		var lines = node.content.split("\n");
+		if (lines.length > 1) return lines[lines.length - 1].length >= node.end.column;
+		return node.content.length + 4 !== node.end.column - node.start.column + 1;
+	}
 
 	var end = unclosedEnd(node.content, node.start.line, node.start.column);
 
 	return node.end.line === end[0] && node.end.column === end[1];
 }
 
-module.exports = { unclosedEnd: unclosedEnd, isUnclosed: isUnclosed };
+module.exports = { setClosed: setClosed, isUnclosed: isUnclosed };

@@ -1,6 +1,7 @@
 "use strict";
 
 var comment = require("../comment");
+var uri = require("../uri");
 
 module.exports = function stringify(tree) {
 	// 只经 node.toString() 调用, tree 总是节点; 保留检查防止直接调用时报出难懂的 TypeError
@@ -24,6 +25,7 @@ module.exports = function stringify(tree) {
 	}
 
 	var _unique = {
+		__proto__: null,
 		arguments: function (t) {
 			return "(" + _composite(t.content) + ")";
 		},
@@ -76,7 +78,7 @@ module.exports = function stringify(tree) {
 			return _composite(t.content) + "*";
 		},
 		uri: function (t) {
-			return "url(" + _composite(t.content) + ")";
+			return uri.getName(t) + "(" + _composite(t.content) + ")";
 		},
 	};
 

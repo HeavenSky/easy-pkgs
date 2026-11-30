@@ -728,7 +728,7 @@ stylesheet 1:1-2:12 {sass}
     selector 1:1-1:5
       id 1:1-1:5
         ident 1:2-1:5 "test"
-    space 1:6-1:7 "\r\n"
+    space 1:6-1:6 "\r\n"
     block 2:1-2:12
       space 2:1-2:2 "  "
       declaration 2:3-2:12
@@ -769,11 +769,11 @@ stylesheet 1:1-3:14 {sass}
     selector 1:1-1:1
       typeSelector 1:1-1:1
         ident 1:1-1:1 "p"
-    space 1:2-1:3 "\r\n"
+    space 1:2-1:2 "\r\n"
     block 2:1-3:14
       space 2:1-2:4 "    "
       singlelineComment 2:5-2:11 " test"
-      space 2:12-2:13 "\r\n"
+      space 2:12-2:12 "\r\n"
       space 3:1-3:4 "    "
       declaration 3:5-3:14
         property 3:5-3:9
@@ -795,11 +795,11 @@ stylesheet 1:1-5:14 {sass}
     selector 1:1-1:1
       typeSelector 1:1-1:1
         ident 1:1-1:1 "p"
-    space 1:2-1:3 "\r\n"
+    space 1:2-1:2 "\r\n"
     block 2:1-5:14
       space 2:1-2:4 "    "
       multilineComment 2:5-4:7 "\r\n     * test\r\n     "
-      space 4:8-4:9 "\r\n"
+      space 4:8-4:8 "\r\n"
       space 5:1-5:4 "    "
       declaration 5:5-5:14
         property 5:5-5:9

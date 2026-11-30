@@ -173,45 +173,35 @@ class Node {
 	}
 
 	toString() {
-		let stringify;
-
-		try {
-			stringify = require("../" + this.syntax + "/stringify");
-		} catch (e) {
-			// Node 6 不支持省略 catch 参数; 加载失败一律按不支持的语法处理
-			void e;
+		let syntax = typeof this.syntax === "string" && require("../syntaxes")[this.syntax];
+		if (!syntax) {
 			var message = `Syntax "${this.syntax}" is not supported yet, sorry`;
 			return console.error(message);
 		}
 
-		return stringify(this);
+		return syntax.stringify(this);
 	}
 
 	/**
 	 * @param {Function} callback
 	 */
 	traverse(callback, index, level = 0, parent = null) {
-		var breakLoop;
-		var x;
-
 		level++;
 
 		callback(this, index, parent, level);
 
 		if (!Array.isArray(this.content)) return;
 
-		for (let i = 0, l = this.content.length; i < l; i++) {
-			breakLoop = this.content[i].traverse(callback, i, level, this);
-			if (breakLoop === null) break;
-
-			// If some nodes were removed or added:
-			if ((x = this.content.length - l)) {
-				l += x;
-				i += x;
-			}
+		const children = this.content.slice();
+		let nextIndex = 0;
+		for (let i = 0; i < children.length && Array.isArray(this.content); i++) {
+			const child = children[i];
+			const currentIndex =
+				this.content[nextIndex] === child ? nextIndex : this.content.indexOf(child);
+			if (currentIndex === -1) continue;
+			child.traverse(callback, currentIndex, level, this);
+			nextIndex = currentIndex + 1;
 		}
-
-		if (breakLoop === null) return null;
 	}
 
 	traverseByType(type, callback) {

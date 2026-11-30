@@ -240,7 +240,7 @@ function startsContinued(next, name) {
 
 /**
  * 把语句未结束处的换行改成空白 token, value 保持原样以便逐字还原.
- * `wasNewline` 供位置计算识别原换行; `joined` 标记圆括号与插值花括号内(剩余参数 `...` 之前除外)
+ * `joined` 标记圆括号与插值花括号内(剩余参数 `...` 之前除外)
  * 与紧邻 `,`, 括号的换行, 旧解析器本就支持这些位置, 保留其独立空白节点以免 AST 形态变化.
  * @param {!Array} tokens
  * @returns {!Array}
@@ -277,7 +277,6 @@ module.exports = function join(tokens) {
 		var next = nextLine.first === -1 ? null : tokens[nextLine.first];
 
 		nl.type = TokenType.Space;
-		nl.wasNewline = true;
 		nl.joined = Boolean(
 			(line.inGroup && !(next && next.type === TokenType.FullStop)) ||
 			(last && (last.type === TokenType.Comma || last.type === TokenType.LeftParenthesis)) ||

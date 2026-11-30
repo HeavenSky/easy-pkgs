@@ -25,7 +25,7 @@ function parser(css, options) {
 	var tabSize = options && options.tabSize;
 	if (!isInteger(tabSize) || tabSize < 1) tabSize = 1;
 
-	let syntaxParser = syntaxes[syntax];
+	let syntaxParser = typeof syntax === "string" && syntaxes[syntax];
 
 	if (!syntaxParser) {
 		let message = 'Syntax "' + syntax + '" is not supported yet, sorry';
@@ -37,17 +37,17 @@ function parser(css, options) {
 	var parse = syntaxParser.parse;
 
 	var tokens = getTokens(css, tabSize);
-	mark(tokens);
-
-	var ast;
 	try {
-		ast = parse(tokens, context, !(options && options.recover === false));
+		mark(tokens);
+		var ast = parse(tokens, context, !(options && options.recover === false));
+		if (ast) return ast;
+		throw { line: tokens[0].ln, syntax: syntax };
 	} catch (e) {
 		if (!e.syntax) throw e;
-		throw new ParsingError(e, css);
+		var error = new ParsingError(e, css);
+		if (e.message) error.message = e.message;
+		throw error;
 	}
-
-	return ast;
 }
 
 module.exports = parser;

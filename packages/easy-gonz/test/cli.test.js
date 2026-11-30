@@ -12,6 +12,7 @@ function run(args, input) {
 		input: input || "",
 		encoding: "utf8",
 		maxBuffer: 64 * 1024 * 1024,
+		timeout: 10000,
 	});
 }
 
@@ -131,6 +132,27 @@ describe("bin/gonzales", function () {
 		var r = run([fixture, "-s"]);
 		assert.strictEqual(r.status, 1);
 		assert.ok(r.stderr.indexOf("Missing value for --syntax") !== -1, r.stderr);
+	});
+
+	it("rejects a missing context value and respects --silent", function () {
+		[["--context"], ["-c", "-"], [fixture, "--context"], ["--context=", "-"]].forEach(
+			function (args) {
+				var r = run(args, "a{b:c}");
+				assert.strictEqual(r.status, 1);
+				assert.strictEqual(r.stdout, "");
+				assert.match(r.stderr, /Missing value for --context/);
+			}
+		);
+		var quiet = run(["-c", "--silent", "-"], "a{b:c}");
+		assert.strictEqual(quiet.status, 1);
+		assert.strictEqual(quiet.stderr, "");
+	});
+
+	it("reports an unmatched context as a parse error", function () {
+		var r = run(["--context", "number", "-"], "bold");
+		assert.strictEqual(r.status, 1);
+		assert.strictEqual(r.stdout, "");
+		assert.match(r.stderr, /Parsing error/);
 	});
 
 	it("rejects a file extension that is not a syntax", function () {

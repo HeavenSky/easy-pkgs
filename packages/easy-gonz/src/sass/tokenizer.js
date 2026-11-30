@@ -2,15 +2,16 @@
 
 module.exports = function (css, tabSize) {
 	var TokenType = require("../token-types");
+	var lexer = require("../tokenizer");
+	var uri = require("../uri");
 
 	let tokens = [];
-	let urlMode = false;
+	let urlDepth = 0;
+	let urlQuoted = false;
 	let c; // Current character
 	let cn; // Next character
 	let pos = 0;
-	let tn = 0;
-	let ln = 1;
-	let col = 1;
+	var pushToken = lexer.createTokenWriter(tokens, tabSize);
 
 	var Punctuation = {
 		" ": TokenType.Space,
@@ -54,24 +55,6 @@ module.exports = function (css, tabSize) {
 	};
 
 	/**
-	 * Add a token to the token list
-	 * @param {string} type
-	 * @param {string} value
-	 */
-	function pushToken(type, value, column) {
-		tokens.push({ tn: tn++, ln: ln, col: column, type: type, value: value });
-	}
-
-	/**
-	 * Check if a character is a decimal digit
-	 * @param {string} c Character
-	 * @returns {boolean}
-	 */
-	function isDecimalDigit(c) {
-		return "0123456789".indexOf(c) >= 0;
-	}
-
-	/**
 	 * Parse spaces
 	 * @param {string} css Unparsed part of CSS string
 	 */
@@ -84,8 +67,7 @@ module.exports = function (css, tabSize) {
 		}
 
 		// Add a substring containing only spaces to tokens:
-		pushToken(TokenType.Space, css.substring(start, pos--), col);
-		col += pos - start;
+		pushToken(TokenType.Space, css.substring(start, pos--));
 	}
 
 	/**
@@ -110,8 +92,7 @@ module.exports = function (css, tabSize) {
 
 		// Add the string (including quotes) to tokens:
 		let type = q === '"' ? TokenType.StringDQ : TokenType.StringSQ;
-		pushToken(type, css.substring(start, pos + 1), col);
-		col += pos - start;
+		pushToken(type, css.substring(start, pos + 1));
 	}
 
 	/**
@@ -151,12 +132,11 @@ module.exports = function (css, tabSize) {
 
 		// Read the string until we meet a character that's not a digit:
 		for (; pos < css.length; pos++) {
-			if (!isDecimalDigit(css.charAt(pos))) break;
+			if (!lexer.isDecimalDigit(css.charAt(pos))) break;
 		}
 
 		// Add the number to tokens:
-		pushToken(TokenType.DecimalNumber, css.substring(start, pos--), col);
-		col += pos - start;
+		pushToken(TokenType.DecimalNumber, css.substring(start, pos--));
 	}
 
 	/**
@@ -172,182 +152,109 @@ module.exports = function (css, tabSize) {
 		// Read the string until we meet a punctuation mark:
 		for (; pos < css.length; pos++) {
 			// Skip all '\':
-			if (css.charAt(pos) === "\\") pos++;
+			if (css.charAt(pos) === "\\") pos = lexer.skipEscape(css, pos);
 			else if (css.charAt(pos) in Punctuation) break;
 		}
 
 		var ident = css.substring(start, pos--);
+		pushToken(TokenType.Identifier, ident);
 
-		// Enter url mode if parsed substring is `url`:
-		if (!urlMode && ident === "url" && css.charAt(pos + 1) === "(") {
-			urlMode = true;
+		if (!urlDepth && css.charAt(pos + 1) === "(" && uri.isUrlStart(css, start, ident, true)) {
+			urlDepth = 1;
+			urlQuoted = uri.isQuoted(css, pos + 2);
+			pushToken(TokenType.LeftParenthesis, "(");
+			pos++;
 		}
-
-		// Add identifier to tokens:
-		pushToken(TokenType.Identifier, ident, col);
-		col += pos - start;
 	}
 
 	/**
 	 * Parse equality sign
 	 */
 	function parseEquality() {
-		pushToken(TokenType.EqualitySign, "==", col);
+		pushToken(TokenType.EqualitySign, "==");
 		pos++;
-		col++;
 	}
 
 	/**
 	 * Parse inequality sign
 	 */
 	function parseInequality() {
-		pushToken(TokenType.InequalitySign, "!=", col);
+		pushToken(TokenType.InequalitySign, "!=");
 		pos++;
-		col++;
 	}
 
 	function isIndent(ch) {
 		return ch === " " || ch === "\t";
 	}
 
-	/**
-	 * Parse a multiline comment
-	 * @param {string} css Unparsed part of CSS string
-	 */
+	function getCommentIndent(css, start) {
+		var index = start - 1;
+		while (index >= 0 && isIndent(css.charAt(index))) index--;
+		return index < 0 || lexer.newlineLength(css, index) ? start - index - 1 : -1;
+	}
+
 	function parseMLComment(css) {
 		var start = pos;
-		var col_ = col;
-
-		// Get current indent level:
-		var il = 0;
-		var _pos = pos - 1;
-		// Sass 允许用空格或 tab 缩进(同一文件内不能混用), 两者都按一个字符计
-		for (; _pos > -1; _pos--) {
-			if (isIndent(css.charAt(_pos))) il++;
-			else break;
-		}
-
-		// A comment after other content on its line is closed by `*/` only,
-		// like in CSS. A comment starting a line also ends where the
-		// indentation drops.
-		var inline = _pos > -1 && css.charAt(_pos) !== "\n" && css.charAt(_pos) !== "\r";
-		var close = inline ? css.indexOf("*/", pos + 2) : -1;
+		var indent = getCommentIndent(css, start);
+		var close = indent === -1 ? css.indexOf("*/", start + 2) : -1;
 
 		if (close !== -1) {
 			pos = close + 1;
 		} else {
 			for (pos += 2; pos < css.length; pos++) {
-				let ch = css.charAt(pos);
-				if (ch === "\n") {
-					let _pos;
-					// Get next non-blank line's indent level:
-					var _il = 0;
-					for (_pos = pos + 1; _pos < css.length; _pos++) {
-						if (isIndent(css.charAt(_pos))) _il++;
-						else if (css.charAt(_pos) === "\n") _il = 0;
-						else if (css.charAt(_pos) !== "\r") break;
-					}
-
-					if (_il > il) {
-						col = 0;
-						pos += _pos - pos;
-					} else if (css.charAt(_pos) === "*" && css.charAt(_pos + 1) === "/") {
-						// Closing `*/` on its own line at the comment's indent level.
-						pos = _pos + 1;
-						break;
-					} else {
-						pos--;
-						break;
-					}
-				} else if (ch === "*" && css.charAt(pos + 1) === "/") {
+				if (css.charAt(pos) === "*" && css.charAt(pos + 1) === "/") {
 					pos++;
 					break;
 				}
-			}
-		}
 
-		// If CRLF is used, we need to adjust pos
-		if (css.charAt(pos) === "\r") pos--;
+				var newline = lexer.newlineLength(css, pos);
+				if (!newline) continue;
 
-		// Add full comment (including `/*`) to the list of tokens:
-		var comment = css.substring(start, pos + 1);
-		pushToken(TokenType.CommentML, comment, col_);
+				var next = pos + newline;
+				var level = 0;
+				while (next < css.length) {
+					newline = lexer.newlineLength(css, next);
+					if (newline) {
+						level = 0;
+						next += newline;
+					} else if (isIndent(css.charAt(next))) {
+						level++;
+						next++;
+					} else break;
+				}
 
-		var newlines = comment.split("\n");
-		if (newlines.length > 1) {
-			ln += newlines.length - 1;
-			col = newlines[newlines.length - 1].length;
-		} else {
-			col += pos - start;
-		}
-	}
-
-	/**
-	 * Parse a single line comment
-	 * @param {string} css Unparsed part of CSS string
-	 */
-	function parseSLComment(css) {
-		var start = pos;
-		var col_ = col;
-		var _pos;
-
-		// Check if comment is the only token on the line, and if so,
-		// get current indent level:
-		var il = 0;
-		var onlyToken = false;
-		for (_pos = pos - 1; _pos > -1; _pos--) {
-			if (isIndent(css.charAt(_pos))) il++;
-			else if (css.charAt(_pos) === "\n") {
-				onlyToken = true;
-				break;
-			} else break;
-		}
-		if (_pos === -1) onlyToken = true;
-
-		// Read the string until we meet comment end.
-		// Since we already know first 2 characters (`//`), start reading
-		// from `pos + 2`:
-		if (!onlyToken) {
-			for (pos += 2; pos < css.length; pos++) {
-				if (css.charAt(pos) === "\n" || css.charAt(pos) === "\r") {
+				if (next < css.length && level > Math.max(indent, 0)) {
+					pos = next - 1;
+				} else if (css.charAt(next) === "*" && css.charAt(next + 1) === "/") {
+					pos = next + 1;
+					break;
+				} else {
+					pos--;
 					break;
 				}
 			}
-		} else {
-			for (pos += 2; pos < css.length; pos++) {
-				var ch = css.charAt(pos);
-				if (ch === "\n") {
-					// Get new line's indent level:
-					var _il = 0;
-					for (_pos = pos + 1; _pos < css.length; _pos++) {
-						if (isIndent(css.charAt(_pos))) _il++;
-						else break;
-					}
-
-					if (_il > il) {
-						col = 0;
-						pos += _pos - pos;
-					} else {
-						break;
-					}
-				}
-			}
 		}
 
-		// If CRLF is used, we need to adjust pos
-		if (css.charAt(pos - 1) === "\r") pos--;
+		pushToken(TokenType.CommentML, css.substring(start, pos + 1));
+	}
 
-		// Add comment (including `//` and line break) to the list of tokens:
-		var comment = css.substring(start, pos--);
-		pushToken(TokenType.CommentSL, comment, col_);
+	function parseSLComment(css) {
+		var start = pos;
+		var indent = getCommentIndent(css, start);
 
-		var newlines = comment.split("\n");
-		if (newlines.length > 1) {
-			ln += newlines.length - 1;
-			col = newlines[newlines.length - 1].length;
-		} else {
-			col += pos - start;
+		for (pos += 2; pos < css.length; pos++) {
+			var newline = lexer.newlineLength(css, pos);
+			if (!newline) continue;
+			if (indent === -1) break;
+
+			var next = pos + newline;
+			var indentStart = next;
+			while (isIndent(css.charAt(next))) next++;
+			if (next - indentStart <= indent) break;
+			pos = next - 1;
 		}
+
+		pushToken(TokenType.CommentSL, css.substring(start, pos--));
 	}
 
 	/**
@@ -358,18 +265,18 @@ module.exports = function (css, tabSize) {
 	 */
 	function getTokens(css) {
 		// Parse string, character by character:
-		for (pos = 0; pos < css.length; col++, pos++) {
+		for (pos = 0; pos < css.length; pos++) {
 			c = css.charAt(pos);
 			cn = css.charAt(pos + 1);
 
 			// If we meet `/*`, it's a start of a multiline comment.
 			// Parse following characters as a multiline comment:
-			if (c === "/" && cn === "*") {
+			if ((!urlDepth || urlQuoted) && c === "/" && cn === "*") {
 				parseMLComment(css);
 			}
 
 			// If we meet `//` and it is not a part of url:
-			else if (!urlMode && c === "/" && cn === "/") {
+			else if (!urlDepth && c === "/" && cn === "/") {
 				// If we're currently inside a block, treat `//` as a start
 				// of identifier. Else treat `//` as a start of a single-line
 				// comment:
@@ -399,29 +306,19 @@ module.exports = function (css, tabSize) {
 
 			// If current character is a punctuation mark:
 			else if (c in Punctuation) {
-				// CRLF, LF, a lone CR and FF are all line breaks
-				if (Punctuation[c] === TokenType.Newline) {
-					if (c === "\r" && cn === "\n") {
-						// Push CRLF as one token and skip `\n` so as not to double
-						// count newlines or columns
-						pushToken(TokenType.Newline, "\r\n", col);
-						pos++;
-					} else {
-						pushToken(TokenType.Newline, c, col);
-					}
-
-					ln++; // Go to next line
-					col = 0; // Reset the column count
+				var newline = lexer.newlineLength(css, pos);
+				if (newline) {
+					pushToken(TokenType.Newline, css.substr(pos, newline));
+					pos += newline - 1;
 				} else {
-					// Handle all other punctuation and add to list of tokens
-					pushToken(Punctuation[c], c, col);
+					pushToken(Punctuation[c], c);
+					if (urlDepth && c === "(") urlDepth++;
+					else if (urlDepth && c === ")") urlDepth--;
 				}
-				if (c === ")") urlMode = false; // Exit url mode
-				else if (c === "\t" && tabSize > 1) col += tabSize - 1;
 			}
 
 			// If current character is a decimal digit:
-			else if (isDecimalDigit(c)) {
+			else if (lexer.isDecimalDigit(c)) {
 				parseDecimalNumber(css);
 			}
 

@@ -178,7 +178,7 @@ include 1:1-2:13 {scss}
   ident 1:10-1:10 "a"
   arguments 1:11-1:12
   space 1:13-1:13 " "
-  singlelineComment 1:14-1:16 ""
+  singlelineComment 1:14-1:15 ""
   space 1:16-2:2 "\n  "
   ident 2:3-2:7 "UsInG"
   space 2:8-2:8 " "

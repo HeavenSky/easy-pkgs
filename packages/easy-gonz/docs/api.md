@@ -48,19 +48,20 @@ Other inputs:
 - An empty string returns an empty `stylesheet` node with the requested `syntax`, whatever the `context`; its `start` and `end` are the array `[0, 0]` instead of an object, and `toString()` returns `''`.
 - A `css` that is not a string throws an `Error` with the message `Please, pass a string to parse`.
 - With an unsupported `syntax`, `parse` prints `Syntax "<name>" is not supported yet, sorry` to the console and returns `undefined`.
+- For non-empty input, an unsupported `context` or input that cannot match the requested context throws a `ParsingError`.
 
 ### Parsing errors
 
 When the input cannot be parsed, `parse` throws a plain object, not an `Error` instance, with these fields:
 
-| Field     | Value                                                           |
-| --------- | --------------------------------------------------------------- |
-| `name`    | `'Parsing error'`                                               |
-| `line`    | Line where the failing block starts (1-based).                  |
-| `syntax`  | Syntax that was parsed.                                         |
-| `message` | `Please check validity of the block starting from line #<line>` |
-| `context` | Source lines around `line`, the failing line marked with `*`.   |
-| `version` | easy-gonz version.                                              |
+| Field     | Value                                                                                  |
+| --------- | -------------------------------------------------------------------------------------- |
+| `name`    | `'Parsing error'`                                                                      |
+| `line`    | Line where the failing block starts (1-based).                                         |
+| `syntax`  | Syntax that was parsed.                                                                |
+| `message` | A diagnostic, usually `Please check validity of the block starting from line #<line>`. |
+| `context` | Source lines around `line`, the failing line marked with `*`.                          |
+| `version` | easy-gonz version.                                                                     |
 
 Its `toString()` combines them:
 
@@ -181,6 +182,7 @@ console.log(parseTree.toString()); // a {color: tomato}
 The `traverse*` methods visit children, grandchildren and so on.
 Their callback gets `(node, index, parent, level)`: `index` is the position inside `parent`, and `level` is the depth counted from the node the method is called on, which is level `1`.
 The return value of the callback is ignored.
+After each parent callback, traversal takes a snapshot of that parent's children. Children removed before their turn are skipped, and children inserted after the snapshot are left for a later traversal. The callback receives the child's current index.
 
 ### parseTree.traverse(callback)
 

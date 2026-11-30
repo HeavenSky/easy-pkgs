@@ -44,7 +44,7 @@ Code that matches on node types or child positions may need an update.
 
 - SCSS and indented Sass module members: 4.3.0 read `math.div(10px, 3)` as `ident` `math`, `class` `.div` and `parentheses` in both syntaxes, cut `@include ns.mixin` short after `ns` in SCSS, and threw on other module members in indented Sass. **easy-gonz returns a `module` node (holding `ident` `math`) followed by a `function`, `variable` or `ident`**, so the namespace is no longer a direct `ident` child of `value`, `include` or `atrule`. Most SCSS and indented Sass code that uses `@use` sees this change.
 - SCSS strings with quoted interpolation (`"#{"a"}"`) were cut at the inner quote, the rest becoming separate nodes; they are now one `string`.
-- Scientific notation: `1e3px` was `number` `1` with unit `e3px`, and `1.5E-2` was `number` `1.5` plus `ident` `E-2`; they are now `dimension` `1e3px` and `number` `1.5E-2`. A number ends after its exponent: `3e-2.1` is `number` `3e-2` followed by `number` `.1`.
+- In CSS and SCSS, scientific notation now stays in the number node. `1e3px` is a `dimension`, and `1.5E-2` is a `number`. Parsing `3e-2.1` produces two `number` nodes, `3e-2` and `.1`. In Less and indented Sass, `1e3px` still produces `number` `1` and `ident` `e3px`.
 - If the value of an SCSS or indented Sass custom property is not a plain value (such as `--x: {a: b}`), the whole value is one `raw` node, matching Sass and postcss-scss; CSS and Less still parse such a value into `block` and other child nodes. For SCSS, 4.3.0 parsed the braces into `block` and `declaration` nodes; for indented Sass, it threw.
 - Indented Sass:
     - `declarationDelimiter` keeps what was written (`;`, `\r\n`) instead of always `\n`.

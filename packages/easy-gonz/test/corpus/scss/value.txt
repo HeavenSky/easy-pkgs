@@ -85,10 +85,8 @@ value 1:1-1:20 {scss}
     arguments 1:5-1:13
       raw 1:6-1:12 "@#$%^&*"
   space 1:14-1:14 " "
-  function 1:15-1:20
-    ident 1:15-1:17 "URL"
-    arguments 1:18-1:20
-      raw 1:19-1:19 "!"
+  uri 1:15-1:20
+    raw 1:19-1:19 "!"
 
 === number.scientific
 1e3px 1.5E-2 12e+1%

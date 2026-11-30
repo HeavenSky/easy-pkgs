@@ -1,4 +1,4 @@
-const assert = require("node:assert/strict");
+const assert = require("assert").strict;
 const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");

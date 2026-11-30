@@ -3,7 +3,9 @@
 const path = require("path");
 const fs = require("fs/promises");
 const { randomUUID } = require("crypto");
-const { setTimeout: sleep } = require("timers/promises");
+const { promisify } = require("util");
+
+const sleep = promisify(setTimeout);
 
 const STATE_DIR = ".npd-state";
 const OLD_STATE_FILE = ".npd-state.json";

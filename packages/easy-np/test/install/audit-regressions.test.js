@@ -131,23 +131,32 @@ describe("安装与回收回归", () => {
 			});
 		await install("1.0.0");
 		const installed = path.join(modules, "entry");
+		const dependency = path.join(installed, "node_modules/build-dep");
 		const savedBuild = await helper.readJSON(path.join(installed, "build.json"));
 		assert.equal(savedBuild.cwd, await fs.realpath(installed));
 		assert.equal(
 			savedBuild.dependency,
-			await fs.realpath(path.join(installed, "node_modules/build-dep/package.json"))
+			await fs.realpath(path.join(dependency, "package.json"))
 		);
-		await fs.access(savedBuild.dependency);
 		const shim = path.join(binDir, "entry");
-		const oldShim = await fs.readFile(shim);
+		const shims = process.platform === "win32" ? [shim, `${shim}.cmd`, `${shim}.ps1`] : [shim];
+		const readShims = () => Promise.all(shims.map(file => fs.readFile(file)));
+		const oldShims = await readShims();
+		const assertRestored = async () => {
+			assert.equal((await readPackage(installed)).version, "1.0.0");
+			assert.deepEqual(await helper.readJSON(path.join(installed, "build.json")), savedBuild);
+			assert.equal(
+				await fs.realpath(path.join(dependency, "package.json")),
+				savedBuild.dependency
+			);
+			assert.deepEqual(await readShims(), oldShims);
+		};
 		await writeJSON(path.join(modules, "entry_tmp/package.json"), { name: "entry_tmp" });
 		await assert.rejects(install("2.0.0"), /run postinstall error/);
+		await assertRestored();
 		await assert.rejects(install("3.0.0"), /absent/);
-		assert.equal((await readPackage(installed)).version, "1.0.0");
-		assert.deepEqual(await helper.readJSON(path.join(installed, "build.json")), savedBuild);
+		await assertRestored();
 		assert.equal((await readPackage(path.join(modules, "entry_tmp"))).name, "entry_tmp");
-		assert.deepEqual(await fs.readFile(shim), oldShim);
-		await fs.access(savedBuild.dependency);
 	});
 
 	it("完整安装保留项目外共享的旧 store", async () => {

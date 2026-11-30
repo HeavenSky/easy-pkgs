@@ -248,36 +248,64 @@ describe("安装审查回归", () => {
 
 	it("全局重装或本地更新失败后恢复已有包和 bin", async () => {
 		const name = "sample";
+		const buildDep = await helper.packTarball(root, { name: "build-dep", version: "1.0.0" });
 		const old = await helper.packTarball(
 			root,
-			{ name, version: "1.0.0", bin: { sample: "cli.js" } },
-			{ "cli.js": "#!/usr/bin/env node\nconsole.log('previous');\n" }
+			{
+				name,
+				version: "1.0.0",
+				bin: { sample: "cli.js" },
+				dependencies: { "build-dep": "1.0.0" },
+				scripts: { postinstall: "node build.js" },
+			},
+			{
+				"cli.js": "#!/usr/bin/env node\nconsole.log('previous');\n",
+				"build.js": `require("fs").writeFileSync("build.json", JSON.stringify({
+				cwd: process.cwd(),
+				dependency: require.resolve("build-dep/package.json"),
+			}));`,
+			}
 		);
 		const broken = await helper.packTarball(
 			root,
 			{
 				name,
 				version: "2.0.0",
-				bin: { sample: "cli.js" },
-				scripts: { postinstall: 'node -e "process.exit(1)"' },
+				bin: { sample: "candidate.js" },
+				scripts: { postinstall: "node fail.js" },
 			},
-			{ "cli.js": "#!/usr/bin/env node\nconsole.log('candidate');\n" }
+			{ "candidate.js": "#!/usr/bin/env node\n", "fail.js": "process.exitCode = 1;" }
 		);
 		const prefix = path.join(root, "global");
 		const globalMeta = utils.getGlobalInstallMeta(prefix);
-		await withRegistry({ sample: { "1.0.0": old, "2.0.0": broken } }, async registry => {
+		const packages = {
+			sample: { "1.0.0": old, "2.0.0": broken },
+			"build-dep": { "1.0.0": buildDep },
+		};
+		await withRegistry(packages, async registry => {
 			const source = `--registry=${registry.prefix}`;
-			const globalArgs = [source, "--global", `--prefix=${prefix}`];
+			const globalArgs = [source, "--global", `--prefix=${prefix}`, "--allow-scripts=sample"];
 			await run(helper.npminstall, [...globalArgs, "sample@1.0.0"])
 				.expect("code", 0)
 				.end();
+			const globalPkg = path.join(globalMeta.targetDir, "node_modules/sample");
+			const dependency = path.join(globalPkg, "node_modules/build-dep/package.json");
+			const buildFile = path.join(globalPkg, "build.json");
+			const savedBuild = await helper.readJSON(buildFile);
+			assert.equal(savedBuild.cwd, await fs.realpath(globalPkg));
+			assert.equal(savedBuild.dependency, await fs.realpath(dependency));
+			const bin = path.join(globalMeta.binDir, "sample");
+			const shims = process.platform === "win32" ? [bin, `${bin}.cmd`, `${bin}.ps1`] : [bin];
+			const readShims = () => Promise.all(shims.map(file => fs.readFile(file)));
+			const oldShims = await readShims();
 			await run(helper.npminstall, [...globalArgs, "sample@2.0.0"])
 				.expect("code", 1)
+				.expect("stderr", /run postinstall error/)
 				.end();
-			const globalPkg = path.join(globalMeta.targetDir, "node_modules/sample");
-			const bin = path.join(globalMeta.binDir, "sample");
 			assert.match(await fs.readFile(path.join(globalPkg, "cli.js"), "utf8"), /previous/);
-			assert(await utils.exists(bin));
+			assert.deepEqual(await helper.readJSON(buildFile), savedBuild);
+			assert.equal(await fs.realpath(dependency), savedBuild.dependency);
+			assert.deepEqual(await readShims(), oldShims);
 			if (process.platform !== "win32") {
 				assert.equal(
 					await fs.realpath(bin),

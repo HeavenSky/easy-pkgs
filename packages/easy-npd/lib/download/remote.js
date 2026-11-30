@@ -2,7 +2,7 @@
 
 const path = require("path");
 const { Transform } = require("stream");
-const { randomUUID, createHash } = require("crypto");
+const { createHash } = require("crypto");
 const chalk = require("chalk");
 const utils = require("../utils");
 const npLock = require("../np_lock");
@@ -35,22 +35,18 @@ module.exports = async (pkg, options) => {
 			`[${displayName}] install ${name || ""} from remote ${remoteUrl}, may be very slow, please be patient`
 		)
 	);
-	const response = await utils.getTarballStream(remoteUrl, options);
-	// 安装前用归档输入计算完整性摘要。
-	const hash = createHash("sha512");
-	const readstream = response.pipe(
-		new Transform({
+	const ungzipDir = await utils.makeSourceWorkDir(options);
+	try {
+		const response = await utils.getTarballStream(remoteUrl, options);
+		// 安装前用归档输入计算完整性摘要。
+		const hash = createHash("sha512");
+		const checkDigest = new Transform({
 			transform(chunk, encoding, callback) {
 				hash.update(chunk);
 				callback(null, chunk);
 			},
-		})
-	);
-	response.on("error", err => readstream.destroy(err));
-	const ungzipDir = path.join(options.storeDir, ".tmp", randomUUID());
-	await utils.mkdirp(ungzipDir);
-	try {
-		await utils.unpack(readstream, ungzipDir, pkg);
+		});
+		await utils.unpack(response, ungzipDir, pkg, checkDigest);
 		// 同一个 url 的内容被替换时报错, 不静默装上与锁定时不同的代码
 		const integrity = `sha512-${hash.digest("base64")}`;
 		if (lockedIntegrity && lockedIntegrity !== integrity) {

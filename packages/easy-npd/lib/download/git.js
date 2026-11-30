@@ -2,7 +2,6 @@
 
 const path = require("path");
 const fs = require("fs/promises");
-const { randomUUID } = require("crypto");
 const chalk = require("chalk");
 const npa = require("npm-package-arg");
 const semver = require("semver");
@@ -101,7 +100,7 @@ module.exports = async (pkg, options) => {
 			`[${displayName}] install ${name || ""} from git ${raw}, may be very slow, please be patient`
 		)
 	);
-	const tmpDir = path.join(options.storeDir, ".tmp", randomUUID());
+	const tmpDir = await utils.makeSourceWorkDir(options);
 	const repoDir = path.join(tmpDir, "repo");
 	const packageDir = path.join(tmpDir, "package");
 	try {

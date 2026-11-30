@@ -1,7 +1,6 @@
 "use strict";
 
 const debug = require("debug")("npd:download:local");
-const { randomUUID } = require("crypto");
 const fs = require("fs/promises");
 const { createReadStream } = require("fs");
 const path = require("path");
@@ -38,8 +37,7 @@ module.exports = async (pkg, options) => {
 async function localFolder(filepath, pkg, meta, source, options) {
 	debug(`install ${pkg.name}@${pkg.rawSpec} from local folder ${filepath}`);
 	// everytime copy to a different directory to avoid parallel install
-	const tmpDir = path.join(options.storeDir, ".tmp", randomUUID());
-	await utils.mkdirp(tmpDir);
+	const tmpDir = await utils.makeSourceWorkDir(options);
 	try {
 		// 不受信的本地包只在放行后执行 preinstall / install / postinstall; npm 8 的 npm pack --ignore-scripts 仍会执行 prepack, 不能交给 npm pack
 		if (!pkg.untrustedLocal && !options.ignoreScripts && (await npmMajor()) >= 7) {
@@ -100,12 +98,10 @@ async function npmPack(filepath, dest) {
 
 async function localTarball(filepath, pkg, meta, source, options) {
 	debug(`install ${pkg.name}@${pkg.rawSpec} from local tarball ${filepath}`);
-	const readstream = createReadStream(filepath);
 	// everytime unpack to a different directory
-	const ungzipDir = path.join(options.storeDir, ".tmp", randomUUID());
-	await utils.mkdirp(ungzipDir);
+	const ungzipDir = await utils.makeSourceWorkDir(options);
 	try {
-		await utils.unpack(readstream, ungzipDir, pkg);
+		await utils.unpack(createReadStream(filepath), ungzipDir, pkg);
 		const pkgFile = path.join(ungzipDir, "package.json");
 		if (await utils.exists(pkgFile)) {
 			await utils.addMetaToJSONFile(pkgFile, {

@@ -299,6 +299,17 @@ exports.mkdirp = async dir => {
 	await fs.mkdir(dir, { recursive: true });
 };
 
+exports.makeWorkDir = async (dir, prefix) => {
+	const root = path.resolve(dir);
+	await exports.mkdirp(root);
+	const temporary = await fs.mkdtemp(path.toNamespacedPath(path.join(root, prefix)));
+	// mkdtemp 在 Windows 需要扩展路径；后续的包声明解析和子进程仍使用普通路径。
+	return path.join(root, path.basename(temporary));
+};
+
+exports.makeSourceWorkDir = options =>
+	exports.makeWorkDir(options.sourceWorkRoot || path.join(options.storeDir, ".tmp"), ".s-");
+
 exports.rimraf = async dest => {
 	await fs.rm(dest, { force: true, recursive: true });
 };

@@ -499,7 +499,8 @@ async function downloadToStore(pkg, options, ungzipDir, registry, identity) {
 
 	const parent = path.dirname(ungzipDir);
 	await utils.mkdirp(parent);
-	const workDir = await fs.mkdtemp(path.join(parent, ".npd-download-"));
+	const stagingRoot = options.ungzipDir ? parent : utils.getPackagesDir(options.storeDir);
+	const workDir = await utils.makeWorkDir(stagingRoot, ".d-");
 	try {
 		const stagedDir = await extractTarball(pkg, options, workDir);
 		await finishTarball(pkg, options, stagedDir, registry, identity);

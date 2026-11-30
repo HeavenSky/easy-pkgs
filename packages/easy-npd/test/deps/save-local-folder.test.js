@@ -15,42 +15,39 @@ describe("test/deps/save-local-folder.test.js", () => {
 	afterEach(cleanup);
 
 	it("should save to dependencies by default", async () => {
-		await coffee
-			.fork(helper.npminstall, [demo], { cwd: root })
-			// .debug()
-			.end();
+		await coffee.fork(helper.npminstall, [demo], { cwd: root }).expect("code", 0).end();
 
 		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert(pkg.dependencies.demo, "^1.0.0");
+		assert.equal(pkg.dependencies.demo, "^1.0.0");
 		assert(await exists(path.join(root, "node_modules/demo")));
 	});
 
 	it("should --write=dev install work", async () => {
 		await coffee
 			.fork(helper.npminstall, ["--write=dev", demo], { cwd: root })
-			// .debug()
+			.expect("code", 0)
 			.end();
 
 		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert(pkg.devDependencies.demo, "^1.0.0");
+		assert.equal(pkg.devDependencies.demo, "^1.0.0");
 		assert(await exists(path.join(root, "node_modules/demo")));
 	});
 
 	it("should --write=client install work", async () => {
 		await coffee
 			.fork(helper.npminstall, ["--write=client", demo], { cwd: root })
-			// .debug()
+			.expect("code", 0)
 			.end();
 
 		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert(pkg.clientDependencies.demo, "^1.0.0");
+		assert.equal(pkg.clientDependencies.demo, "^1.0.0");
 		assert(await exists(path.join(root, "node_modules/demo")));
 	});
 
 	it("should --write=build --write-exact install work", async () => {
 		await coffee
 			.fork(helper.npminstall, ["--write=build", "--write-exact", demo], { cwd: root })
-			// .debug()
+			.expect("code", 0)
 			.end();
 
 		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
@@ -61,11 +58,11 @@ describe("test/deps/save-local-folder.test.js", () => {
 	it("should --write=isomorphic install work", async () => {
 		await coffee
 			.fork(helper.npminstall, ["--write=isomorphic", demo], { cwd: root })
-			// .debug()
+			.expect("code", 0)
 			.end();
 
 		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert(pkg.isomorphicDependencies.demo, "^1.0.0");
+		assert.equal(pkg.isomorphicDependencies.demo, "^1.0.0");
 		assert(await exists(path.join(root, "node_modules/demo")));
 	});
 });

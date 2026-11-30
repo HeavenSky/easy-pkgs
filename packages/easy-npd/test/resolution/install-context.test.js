@@ -3,6 +3,7 @@
 const assert = require("assert");
 const path = require("path");
 const fs = require("fs/promises");
+const mm = require("mm");
 const { installLocal } = require("../..");
 const helper = require("../support/helper");
 const { spawnWithTimeout } = require("../../lib/utils");
@@ -40,7 +41,7 @@ describe("依赖安装实例", () => {
 
 	async function publish(name, version, manifest = {}, files = {}) {
 		const pkg = { name, version, ...manifest };
-		registry.packages[name] ||= {};
+		registry.packages[name] = registry.packages[name] || {};
 		registry.packages[name][version] = {
 			...(await helper.packTarball(root, pkg, files)),
 			manifest,
@@ -193,6 +194,50 @@ describe("依赖安装实例", () => {
 		await install();
 		assert.equal(await fs.realpath(installed("sample")), old);
 		assert.equal(await fs.readFile(path.join(old, "artifact"), "utf8"), "preserve");
+	});
+
+	it("在独立暂存根解包长 scoped 路径，并在最终实例中运行脚本", async () => {
+		const name = "@win-path-regression/long-scoped-package";
+		const cacheDir = path.join(root, "a".repeat(45));
+		await publish("host", "1.0.0");
+		await publish(
+			name,
+			"1.0.0",
+			{ peerDependencies: { host: "1.0.0" }, scripts: { install: "node build.js" } },
+			{ "build.js": "require('fs').writeFileSync('working-dir', process.cwd())" }
+		);
+		await project({
+			dependencies: { [name]: "1.0.0", host: "1.0.0" },
+			allowScripts: { [name]: true },
+		});
+		const cache = path.toNamespacedPath(cacheDir);
+		const store = path.toNamespacedPath(path.join(root, "node_modules", ".npd"));
+		const staging = [];
+		const mkdtemp = fs.mkdtemp;
+		mm(fs, "mkdtemp", async prefix => {
+			staging.push(prefix);
+			return await mkdtemp(prefix);
+		});
+		try {
+			await install({ cacheDir });
+		} finally {
+			mm.restore();
+		}
+		const archiveStages = staging.filter(prefix => prefix.startsWith(cache));
+		assert(archiveStages.length > 0);
+		for (const prefix of archiveStages) {
+			const relative = path.relative(cache, prefix).split(path.sep);
+			assert.deepEqual(relative.slice(0, 1), ["np-content"]);
+			assert.match(relative[1], /^[a-f0-9]{64}$/);
+			assert.deepEqual(relative.slice(2), [".npd", ".d-"]);
+		}
+		const instanceStages = staging.filter(prefix => prefix.startsWith(store));
+		assert(instanceStages.length > 0);
+		assert(instanceStages.every(prefix => path.relative(store, prefix) === ".i-"));
+		const instance = await fs.realpath(installed(name));
+		assert.match((await json(instance))._npdRegistryIdentity, /^[a-f0-9]{64}$/);
+		assert.match((await installState.get(instance)).context, /^[a-f0-9]{64}$/);
+		assert.equal(await fs.readFile(path.join(instance, "working-dir"), "utf8"), instance);
 	});
 
 	it("并发进程复用同一实例，只执行一次脚本", async function () {

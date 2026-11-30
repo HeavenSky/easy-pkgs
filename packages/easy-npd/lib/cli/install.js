@@ -883,7 +883,7 @@ async function updateDependencies(root, pkgs, propName, saveExact, remoteNames) 
 			if (item.arg.type === "tag" && item.arg.rawSpec) {
 				saveSpec = item.arg.rawSpec;
 			} else {
-				savePrefix ??= getVersionSavePrefix();
+				savePrefix = savePrefix ?? getVersionSavePrefix();
 				saveSpec = `${savePrefix}${version}`;
 			}
 		}

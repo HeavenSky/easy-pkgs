@@ -96,12 +96,14 @@ exports.contentOptions = (options, request) => {
 	const provenance = registry
 		? ["registry", binary, binary && options.mirror?.binaryOrder[0]]
 		: ["project", project];
-	const storeDir = options.cacheDir
-		? path.join(options.cacheDir, "np-content", hash(provenance))
-		: path.join(utils.getPackagesDir(options.storeDir), ".content", hash(provenance));
+	const contentRoot = options.cacheDir
+		? path.join(options.cacheDir, "np-content")
+		: path.join(utils.getPackagesDir(options.storeDir), ".content");
+	const storeDir = path.join(contentRoot, hash(provenance));
 	return new Proxy(options, {
 		get(target, name) {
 			if (name === "storeDir") return storeDir;
+			if (name === "sourceWorkRoot") return contentRoot;
 			if (name === "pristineContent") return true;
 			if (name === "ungzipDir" || name === "rebuild") return undefined;
 			return target[name];
@@ -313,7 +315,7 @@ exports.materialize = async (node, options) => {
 
 	const parent = path.dirname(node.dir);
 	await fs.mkdir(parent, { recursive: true });
-	const staging = await fs.mkdtemp(path.join(parent, ".npd-context-"));
+	const staging = await utils.makeWorkDir(utils.getPackagesDir(options.storeDir), ".i-");
 	const candidate = path.join(staging, "contents");
 	const backup = path.join(staging, "previous");
 	let keepBackup = false;

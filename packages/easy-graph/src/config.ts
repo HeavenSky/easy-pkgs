@@ -35,6 +35,21 @@ import {
 	ToolbarButtonVisibility
 } from './types';
 
+export const GITLAB_COM_TOKEN_ENV = 'EASY_GRAPH_GITLAB_COM_TOKEN';
+
+export function getGitLabComAvatarToken(): string | null {
+	const token = process.env[GITLAB_COM_TOKEN_ENV];
+	return token && !/[^!-~]/.test(token) ? token : null;
+}
+
+export function getGitProcessEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+	const environment = { ...process.env, ...overrides };
+	for (const key of Object.keys(environment)) {
+		if ((process.platform === 'win32' ? key.toUpperCase() : key) === GITLAB_COM_TOKEN_ENV) delete environment[key];
+	}
+	return environment;
+}
+
 const VIEW_COLUMN_MAPPING: { [column: string]: vscode.ViewColumn } = {
 	'Active': vscode.ViewColumn.Active,
 	'Beside': vscode.ViewColumn.Beside,

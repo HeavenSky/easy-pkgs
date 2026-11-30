@@ -41,10 +41,12 @@ To get the extension from its original maintainer, use [Git Graph 2](https://mar
 
 ## Learn more
 
+To authenticate GitLab.com avatar lookups when avatar fetching is enabled, set the optional `EASY_GRAPH_GITLAB_COM_TOKEN` environment variable in the VS Code extension host’s launch environment and restart VS Code. For example, `example-token` is a placeholder for your token. With no valid value, Easy Graph tries GitLab.com anonymously and falls back to Gravatar when needed.
+
 - The [changelog](./CHANGELOG.md) lists what changed in each release; its 0.0.1 entry lists every difference from Git Graph 1.30.0, including the bugs fixed.
 - The **Feature Contributions** tab of the extension's page in the Extensions view lists every command and setting.
 
-To try a change that isn't released yet, build the package in `packages/easy-graph`, then install `artifacts/easy-graph-0.0.1.vsix` with **Install from VSIX...** from the **...** menu of the Extensions view:
+To try a change that isn't released yet, build the package in `packages/easy-graph`, then use **Install from VSIX...** in the Extensions view’s **...** menu to install the file printed on the `artifact:` line.
 
 ```sh
 npm ci && npm run package

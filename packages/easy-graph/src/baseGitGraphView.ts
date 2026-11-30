@@ -12,6 +12,15 @@ import { ErrorInfo, GitConfigLocation, GitGraphViewInitialState, GitPushBranchMo
 import { UNABLE_TO_FIND_GIT_MSG, UNCOMMITTED, applyPatch, archive, browseFilesAtCommit, copyFilePathToClipboard, copyToClipboard, createPullRequest, getNonce, getPathFromUri, openExtensionSettings, openExternalUrl, openFile, pathWithTrailingSlash, savePatch, showErrorMessage, viewAllChanges, viewCommitPatch, viewDiff, viewDiffWithWorkingFile, viewFileAtRevision, viewScm } from './utils';
 import { Disposable, toDisposable } from './utils/disposable';
 
+const OPERATION_CHANGING_COMMANDS = new Set<RequestMessage['command']>([
+	'cherrypickCommit', 'cherrypickCommits', 'dropCommit', 'dropCommits', 'editCommitMessage',
+	'merge', 'operationAction', 'pullBranch', 'rebase', 'rebaseInteractive', 'rebaseOnto', 'revertCommit', 'revertCommits'
+]);
+
+function serializeScriptData(value: unknown): string {
+	return JSON.stringify(value)?.replace(/</g, '\\u003c') ?? 'undefined';
+}
+
 /** The contents of the built webview stylesheet, read once per extension host session (shared by all views). */
 let webviewCss: string | null = null;
 
@@ -39,6 +48,8 @@ export abstract class BaseGitGraphView extends Disposable {
 
 	private loadRepoInfoRefreshId: number = 0;
 	private loadCommitsRefreshId: number = 0;
+	private viewGeneration = 0;
+	private activeRequests = 0;
 
 	private attached: { readonly webview: vscode.Webview, readonly messages: vscode.Disposable } | null = null;
 
@@ -179,6 +190,7 @@ export abstract class BaseGitGraphView extends Disposable {
 		if (this.attached === null) return;
 		this.attached.messages.dispose();
 		this.attached = null;
+		this.viewGeneration++;
 		this.currentRepo = null;
 		this.repoFileWatcher.stop();
 	}
@@ -255,7 +267,22 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * @param msg The message that was received.
 	 */
 	private async respondToMessage(msg: RequestMessage) {
-		this.repoFileWatcher.mute();
+		const generation = this.viewGeneration;
+		if (this.activeRequests++ === 0) this.repoFileWatcher.mute();
+		try {
+			await this.handleMessage(msg, generation);
+		} finally {
+			if (--this.activeRequests === 0) this.repoFileWatcher.unmute();
+			if ('repo' in msg && this.currentRepo === msg.repo && OPERATION_CHANGING_COMMANDS.has(msg.command)) {
+				const operation = await Promise.resolve(this.dataSource.getOperationInProgress(msg.repo)).catch(() => null);
+				if (generation === this.viewGeneration && this.currentRepo === msg.repo) {
+					this.sendMessage({ command: 'loadOperationInProgress', repo: msg.repo, operation: operation });
+				}
+			}
+		}
+	}
+
+	private async handleMessage(msg: RequestMessage, generation: number) {
 		let errorInfos: ErrorInfo[];
 
 		switch (msg.command) {
@@ -282,13 +309,13 @@ export abstract class BaseGitGraphView extends Disposable {
 			case 'applyStash':
 				this.sendMessage({
 					command: 'applyStash',
-					error: await this.dataSource.applyStash(msg.repo, msg.selector, msg.reinstateIndex)
+					error: await this.dataSource.applyStash(msg.repo, msg.stashHash, msg.reinstateIndex)
 				});
 				break;
 			case 'branchFromStash':
 				this.sendMessage({
 					command: 'branchFromStash',
-					error: await this.dataSource.branchFromStash(msg.repo, msg.selector, msg.branchName)
+					error: await this.dataSource.branchFromStash(msg.repo, msg.selector, msg.branchName, msg.stashHash)
 				});
 				break;
 			case 'checkoutBranch':
@@ -337,8 +364,12 @@ export abstract class BaseGitGraphView extends Disposable {
 							: this.dataSource.getStashDetails(msg.repo, msg.commitHash, msg.stash),
 					msg.avatarEmail !== null ? this.avatarManager.getAvatarImage(msg.avatarEmail) : Promise.resolve(null)
 				]);
+				if (generation !== this.viewGeneration) break;
 				this.sendMessage({
 					command: 'commitDetails',
+					repo: msg.repo,
+					requestId: msg.requestId,
+					uncommittedGroup: msg.uncommittedGroup,
 					...data[0],
 					avatar: data[1],
 					codeReview: msg.commitHash !== UNCOMMITTED ? this.extensionState.getCodeReview(msg.repo, msg.commitHash) : null,
@@ -368,6 +399,12 @@ export abstract class BaseGitGraphView extends Disposable {
 					error: await this.dataSource.applyCommits(msg.repo, msg.command === 'revertCommits', msg.commitHashes, !!msg.allowEmpty)
 				});
 				break;
+			case 'loadCommitParents': {
+				const parents = await this.dataSource.getCommitParents(msg.repo, msg.commitHash);
+				if (generation !== this.viewGeneration) break;
+				this.sendMessage({ command: 'loadCommitParents', repo: msg.repo, commitHash: msg.commitHash, requestId: msg.requestId, parents: parents });
+				break;
+			}
 			case 'loadCommitNotes':
 				this.sendMessage({
 					command: 'loadCommitNotes',
@@ -520,7 +557,9 @@ export abstract class BaseGitGraphView extends Disposable {
 				errorInfos = [await this.dataSource.deleteBranch(msg.repo, msg.branchName, msg.forceDelete)];
 				if (errorInfos[0] === null) {
 					for (let i = 0; i < msg.deleteOnRemotes.length; i++) {
-						errorInfos.push(await this.dataSource.deleteRemoteBranch(msg.repo, msg.branchName, msg.deleteOnRemotes[i]));
+						const remote = msg.deleteOnRemotes[i];
+						errorInfos.push(await this.dataSource.checkRemoteTrackingBranch(msg.repo, 'refs/remotes/' + remote + '/' + msg.branchName, remote, msg.branchName)
+							?? await this.dataSource.deleteRemoteBranch(msg.repo, msg.branchName, remote));
 					}
 				}
 				this.sendMessage({
@@ -538,7 +577,8 @@ export abstract class BaseGitGraphView extends Disposable {
 					errorInfos.push(error !== null ? 'Branch "' + branchName + '": ' + error : null);
 					if (error === null && Array.isArray(msg.deleteOnRemotes[branchName])) {
 						for (const remote of msg.deleteOnRemotes[branchName]) {
-							const remoteError = await this.dataSource.deleteRemoteBranch(msg.repo, branchName, remote);
+							const remoteError = await this.dataSource.checkRemoteTrackingBranch(msg.repo, 'refs/remotes/' + remote + '/' + branchName, remote, branchName)
+								?? await this.dataSource.deleteRemoteBranch(msg.repo, branchName, remote);
 							errorInfos.push(remoteError !== null ? 'Branch "' + remote + '/' + branchName + '": ' + remoteError : null);
 						}
 					}
@@ -557,7 +597,8 @@ export abstract class BaseGitGraphView extends Disposable {
 			case 'deleteRemoteBranch':
 				this.sendMessage({
 					command: 'deleteRemoteBranch',
-					error: await this.dataSource.deleteRemoteBranch(msg.repo, msg.branchName, msg.remote)
+					error: await this.dataSource.checkRemoteTrackingBranch(msg.repo, msg.trackingRef, msg.remote, msg.branchName)
+						?? await this.dataSource.deleteRemoteBranch(msg.repo, msg.branchName, msg.remote)
 				});
 				break;
 			case 'deleteTag':
@@ -594,7 +635,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			case 'dropStash':
 				this.sendMessage({
 					command: 'dropStash',
-					error: await this.dataSource.dropStash(msg.repo, msg.selector)
+					error: await this.dataSource.dropStash(msg.repo, msg.selector, msg.stashHash)
 				});
 				break;
 			case 'squashCommits':
@@ -648,13 +689,15 @@ export abstract class BaseGitGraphView extends Disposable {
 			case 'fetchIntoLocalBranch':
 				this.sendMessage({
 					command: 'fetchIntoLocalBranch',
-					error: await this.dataSource.fetchIntoLocalBranch(msg.repo, msg.remote, msg.remoteBranch, msg.localBranch, msg.force)
+					error: await this.dataSource.checkRemoteTrackingBranch(msg.repo, msg.trackingRef, msg.remote, msg.remoteBranch)
+						?? await this.dataSource.fetchIntoLocalBranch(msg.repo, msg.remote, msg.remoteBranch, msg.localBranch, msg.force)
 				});
 				break;
 			case 'loadCommits': {
 				this.loadCommitsRefreshId = msg.refreshId;
 				const loadCommitsStartedAt = (new Date()).getTime();
 				const commitData = await this.dataSource.getCommits(msg.repo, msg.branches, msg.authors, msg.maxCommits, msg.showTags, msg.scope, msg.onlyFollowFirstParent, msg.commitOrdering, msg.remotes, msg.hideRemotes, msg.stashes, msg.simplifyByDecoration, msg.pathFilter, msg.messageFilter || null, msg.logFilter || {});
+				if (generation !== this.viewGeneration || msg.refreshId !== this.loadCommitsRefreshId) break;
 				this.logger.log('Loaded ' + (commitData && commitData.commits ? commitData.commits.length : 0) + ' commits in ' + ((new Date()).getTime() - loadCommitsStartedAt) + 'ms');
 				this.sendMessage({
 					command: 'loadCommits',
@@ -689,9 +732,10 @@ export abstract class BaseGitGraphView extends Disposable {
 				this.logger.log('Loaded repository info in ' + ((new Date()).getTime() - loadRepoInfoStartedAt) + 'ms');
 				if (repoInfo.error) {
 					// If an error occurred, check to make sure the repo still exists
-					isRepo = (await this.dataSource.repoRoot(msg.repo)) !== null;
+					isRepo = (await this.dataSource.repoRoot(msg.repo, true)) !== null;
 					if (!isRepo) repoInfo.error = null; // If the error is caused by the repo no longer existing, clear the error message
 				}
+				if (generation !== this.viewGeneration || msg.refreshId !== this.loadRepoInfoRefreshId) break;
 				this.sendMessage({
 					command: 'loadRepoInfo',
 					refreshId: msg.refreshId,
@@ -765,7 +809,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			case 'popStash':
 				this.sendMessage({
 					command: 'popStash',
-					error: await this.dataSource.popStash(msg.repo, msg.selector, msg.reinstateIndex)
+					error: await this.dataSource.popStash(msg.repo, msg.selector, msg.reinstateIndex, msg.stashHash)
 				});
 				break;
 			case 'pruneRemote':
@@ -777,7 +821,8 @@ export abstract class BaseGitGraphView extends Disposable {
 			case 'pullBranch':
 				this.sendMessage({
 					command: 'pullBranch',
-					error: await this.dataSource.pullBranch(msg.repo, msg.branchName, msg.remote, msg.createNewCommit, msg.squash, msg.noVerify)
+					error: await this.dataSource.checkRemoteTrackingBranch(msg.repo, msg.trackingRef, msg.remote, msg.branchName)
+						?? await this.dataSource.pullBranch(msg.repo, msg.branchName, msg.remote, msg.createNewCommit, msg.squash, msg.noVerify)
 				});
 				break;
 			case 'pushBranch':
@@ -820,17 +865,14 @@ export abstract class BaseGitGraphView extends Disposable {
 				break;
 			case 'getRebaseTodoList': {
 				const todoResult = await this.dataSource.getRebaseTodoList(msg.repo, msg.obj, msg.actionOn);
-				this.sendMessage({
-					command: 'getRebaseTodoList',
-					items: todoResult.items,
-					error: todoResult.error
-				});
+				if (generation !== this.viewGeneration) break;
+				this.sendMessage({ command: 'getRebaseTodoList', repo: msg.repo, obj: msg.obj, ...todoResult });
 				break;
 			}
 			case 'rebaseInteractive':
 				this.sendMessage({
 					command: 'rebaseInteractive',
-					error: await this.dataSource.rebaseInteractiveWithTodo(msg.repo, msg.obj, msg.actionOn, msg.entries, msg.signoff, msg.updateRefs === true)
+					error: await this.dataSource.rebaseInteractiveWithTodo(msg.repo, msg.obj, msg.actionOn, msg.entries, msg.signoff, msg.updateRefs === true, msg.preview)
 				});
 				break;
 			case 'rebaseOnto':
@@ -887,7 +929,11 @@ export abstract class BaseGitGraphView extends Disposable {
 				});
 				break;
 			case 'setRepoState':
-				this.repoManager.setRepoState(msg.repo, msg.state);
+				if (this.repoManager.setRepoState(msg.repo, msg.state)) {
+					BaseGitGraphView.openViews.forEach((view) => {
+						view.sendMessage({ command: 'repoStateChanged', repo: msg.repo, state: msg.state });
+					});
+				}
 				break;
 			case 'setWorkspaceViewState':
 				this.sendMessage({
@@ -951,8 +997,6 @@ export abstract class BaseGitGraphView extends Disposable {
 				});
 				break;
 		}
-
-		this.repoFileWatcher.unmute();
 	}
 
 	/**
@@ -984,6 +1028,7 @@ export abstract class BaseGitGraphView extends Disposable {
 	protected update() {
 		// Without an attached webview there is nothing to render, `attachWebview` renders the view when one is attached
 		if (this.attached === null) return;
+		this.viewGeneration++;
 		this.attached.webview.html = this.getHtmlForWebview();
 	}
 
@@ -1090,7 +1135,7 @@ export abstract class BaseGitGraphView extends Disposable {
 				</div>
 				<div id="footer"></div>
 			</div>
-			<script nonce="${nonce}">var initialState = ${JSON.stringify(initialState)}, globalState = ${JSON.stringify(globalState)}, workspaceState = ${JSON.stringify(workspaceState)};</script>
+			<script nonce="${nonce}">var initialState = ${serializeScriptData(initialState)}, globalState = ${serializeScriptData(globalState)}, workspaceState = ${serializeScriptData(workspaceState)};</script>
 			<script nonce="${nonce}" src="${this.getWebUri('out.min.js')}"></script>
 			</body>`;
 		} else {

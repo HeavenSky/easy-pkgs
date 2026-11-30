@@ -15,6 +15,7 @@ import * as https from 'https';
 import { URL } from 'url';
 import { ConfigurationChangeEvent } from 'vscode';
 import { AvatarEvent, AvatarManager } from '../src/avatarManager';
+import { GITLAB_COM_TOKEN_ENV } from '../src/config';
 import { DataSource } from '../src/dataSource';
 import { ExtensionState } from '../src/extensionState';
 import { Logger } from '../src/logger';
@@ -56,6 +57,7 @@ afterAll(() => {
 describe('AvatarManager', () => {
 	let avatarManager: AvatarManager;
 	beforeEach(() => {
+		vi.stubEnv(GITLAB_COM_TOKEN_ENV, undefined);
 		vi.spyOn(extensionState, 'getAvatarStoragePath').mockReturnValueOnce('/path/to/avatars');
 		vi.spyOn(extensionState, 'getAvatarCache').mockReturnValueOnce({
 			'user1@mhutchie.com': {
@@ -80,6 +82,7 @@ describe('AvatarManager', () => {
 	});
 	afterEach(() => {
 		avatarManager.dispose();
+		vi.unstubAllEnvs();
 	});
 
 	it('Should construct an AvatarManager, and be disposed', () => {
@@ -91,6 +94,25 @@ describe('AvatarManager', () => {
 
 		// Assert
 		expect(avatarManager['disposables']).toHaveLength(0);
+	});
+
+	it('头像连接超过截止时间时被销毁', async () => {
+		useFakeTimers();
+		const destroy = vi.fn();
+		spyOnHttpsGet.mockReturnValueOnce({ on: vi.fn(), destroy } as unknown as ClientRequest);
+		try {
+			const result = avatarManager['downloadAvatarImage']('author@example.invalid', 'https://avatar.example.invalid/image');
+			await vi.advanceTimersByTimeAsync(15000);
+			expect(await result).toBeNull();
+			expect(destroy).toHaveBeenCalledOnce();
+		} finally {
+			useRealTimers();
+		}
+	});
+
+	it('非图片响应不会写入头像缓存', async () => {
+		mockHttpsResponse(200, 'unexpected text', { 'content-type': '' });
+		expect(await avatarManager['downloadAvatarImage']('author@example.invalid', 'https://avatar.example.invalid/image')).toBeNull();
 	});
 
 	describe('fetchAvatarImage', () => {
@@ -487,6 +509,50 @@ describe('AvatarManager', () => {
 		});
 
 		describe('GitLab', () => {
+			it('仅固定的 GitLab.com 查询携带可选凭据', async () => {
+				vi.stubEnv(GITLAB_COM_TOKEN_ENV, 'example-token');
+				spyOnGetRemoteUrl.mockResolvedValueOnce('https://gitlab.com/example/project.git');
+				mockHttpsResponse(200, '[{"avatar_url":"https://avatar.example.invalid/image"}]');
+				mockHttpsResponse(200, 'binary-image-data');
+				mockWriteFile(null);
+				mockReadFile('binary-image-data');
+				const avatarEvents = waitForEvents(avatarManager, 1);
+
+				avatarManager.fetchAvatarImage('user4@mhutchie.com', 'test-repo', 'test-remote', []);
+
+				expect(await avatarEvents).toHaveLength(1);
+				expect(spyOnHttpsGet).toHaveBeenCalledTimes(2);
+				expect(spyOnHttpsGet).toHaveBeenNthCalledWith(1, expect.objectContaining({
+					hostname: 'gitlab.com', path: '/api/v4/users?search=user4%40mhutchie.com',
+					headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'example-token' }
+				}), expect.anything());
+				expect(spyOnHttpsGet).toHaveBeenNthCalledWith(2, expect.objectContaining({
+					hostname: 'avatar.example.invalid', path: '/image',
+					headers: { 'User-Agent': 'vscode-git-graph' }
+				}), expect.anything());
+			});
+
+			it('GitLab.com 响应重定向时走 Gravatar 回退', async () => {
+				vi.stubEnv(GITLAB_COM_TOKEN_ENV, 'example-token');
+				spyOnGetRemoteUrl.mockResolvedValueOnce('https://gitlab.com/example/project.git');
+				mockHttpsResponse(302, '', { location: 'https://redirect.example.invalid/users' });
+				mockHttpsResponse(200, 'binary-image-data');
+				mockWriteFile(null);
+				mockReadFile('binary-image-data');
+				const avatarEvents = waitForEvents(avatarManager, 1);
+
+				avatarManager.fetchAvatarImage('user4@mhutchie.com', 'test-repo', 'test-remote', []);
+
+				expect(await avatarEvents).toHaveLength(1);
+				expect(spyOnHttpsGet).toHaveBeenCalledTimes(2);
+				expect(spyOnHttpsGet).toHaveBeenNthCalledWith(1, expect.objectContaining({
+					hostname: 'gitlab.com', headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'example-token' }
+				}), expect.anything());
+				expect(spyOnHttpsGet).toHaveBeenNthCalledWith(2, expect.objectContaining({
+					hostname: 'secure.gravatar.com', headers: { 'User-Agent': 'vscode-git-graph' }
+				}), expect.anything());
+			});
+
 			it('Should fetch a new avatar from GitLab (HTTPS Remote)', async () => {
 				// Setup
 				spyOnGetRemoteUrl.mockResolvedValueOnce('https://gitlab.com/mhutchie/test-repo.git');
@@ -507,8 +573,8 @@ describe('AvatarManager', () => {
 				expect(spyOnGetRemoteUrl).toHaveBeenCalledWith('test-repo', 'test-remote');
 				expect(spyOnHttpsGet).toHaveBeenCalledWith({
 					hostname: 'gitlab.com',
-					path: '/api/v4/users?search=user4@mhutchie.com',
-					headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'w87U_3gAxWWaPtFgCcus' },
+					path: '/api/v4/users?search=user4%40mhutchie.com',
+					headers: { 'User-Agent': 'vscode-git-graph' },
 					agent: false,
 					timeout: 15000
 				}, expect.anything());
@@ -548,8 +614,8 @@ describe('AvatarManager', () => {
 				expect(spyOnGetRemoteUrl).toHaveBeenCalledWith('test-repo', 'test-remote');
 				expect(spyOnHttpsGet).toHaveBeenCalledWith({
 					hostname: 'gitlab.com',
-					path: '/api/v4/users?search=user4@mhutchie.com',
-					headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'w87U_3gAxWWaPtFgCcus' },
+					path: '/api/v4/users?search=user4%40mhutchie.com',
+					headers: { 'User-Agent': 'vscode-git-graph' },
 					agent: false,
 					timeout: 15000
 				}, expect.anything());
@@ -589,8 +655,8 @@ describe('AvatarManager', () => {
 				expect(spyOnGetRemoteUrl).toHaveBeenCalledWith('test-repo', 'test-remote');
 				expect(spyOnHttpsGet).toHaveBeenCalledWith({
 					hostname: 'gitlab.com',
-					path: '/api/v4/users?search=user4@mhutchie.com',
-					headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'w87U_3gAxWWaPtFgCcus' },
+					path: '/api/v4/users?search=user4%40mhutchie.com',
+					headers: { 'User-Agent': 'vscode-git-graph' },
 					agent: false,
 					timeout: 15000
 				}, expect.anything());
@@ -630,8 +696,8 @@ describe('AvatarManager', () => {
 				expect(spyOnGetRemoteUrl).toHaveBeenCalledWith('test-repo', 'test-remote');
 				expect(spyOnHttpsGet).toHaveBeenCalledWith({
 					hostname: 'gitlab.com',
-					path: '/api/v4/users?search=user4@mhutchie.com',
-					headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'w87U_3gAxWWaPtFgCcus' },
+					path: '/api/v4/users?search=user4%40mhutchie.com',
+					headers: { 'User-Agent': 'vscode-git-graph' },
 					agent: false,
 					timeout: 15000
 				}, expect.anything());
@@ -667,8 +733,8 @@ describe('AvatarManager', () => {
 				expect(spyOnGetRemoteUrl).toHaveBeenCalledWith('test-repo', 'test-remote');
 				expect(spyOnHttpsGet).toHaveBeenCalledWith({
 					hostname: 'gitlab.com',
-					path: '/api/v4/users?search=user4@mhutchie.com',
-					headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'w87U_3gAxWWaPtFgCcus' },
+					path: '/api/v4/users?search=user4%40mhutchie.com',
+					headers: { 'User-Agent': 'vscode-git-graph' },
 					agent: false,
 					timeout: 15000
 				}, expect.anything());

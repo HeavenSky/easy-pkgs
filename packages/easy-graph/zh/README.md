@@ -43,10 +43,12 @@ rebase、merge、cherry-pick 或 revert 中途停下时，提交图上方会出�
 
 ## 延伸阅读
 
+启用头像获取后，可以在 VS Code 扩展宿主的启动环境中设置可选变量 `EASY_GRAPH_GITLAB_COM_TOKEN`，然后重启 VS Code，以便为 GitLab.com 头像查询提供认证。`example-token` 仅为填写示例。缺少有效值时，Easy Graph 会匿名查询 GitLab.com，并在需要时回退到 Gravatar。
+
 - [更新日志](CHANGELOG.md)列出每个版本的变化，其中 0.0.1 一节列出与 Git Graph 1.30.0 相比的全部差异，包括修复的问题。
 - 在扩展视图中打开本扩展的详情页，**Feature Contributions** 标签页列出全部命令和设置。
 
-想试用尚未发布的改动，在 `packages/easy-graph` 下构建安装包，再在扩展视图的 **...** 菜单里选择 **Install from VSIX...** 安装 `artifacts/easy-graph-0.0.1.vsix`：
+想试用尚未发布的改动，在 `packages/easy-graph` 下构建安装包，然后在扩展视图的 **...** 菜单中选择 **Install from VSIX...**，安装打包命令在 `artifact:` 一行输出的文件。
 
 ```sh
 npm ci && npm run package

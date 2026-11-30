@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { Disposable } from './utils/disposable';
 
+import { redactRemoteUrls } from './utils/remoteUrl';
+
 const DOUBLE_QUOTE_REGEXP = /"/g;
 
 /**
@@ -25,7 +27,7 @@ export class Logger extends Disposable {
 	public log(message: string) {
 		const date = new Date();
 		const timestamp = date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) + ' ' + pad2(date.getHours()) + ':' + pad2(date.getMinutes()) + ':' + pad2(date.getSeconds()) + '.' + pad3(date.getMilliseconds());
-		this.channel.appendLine('[' + timestamp + '] ' + message);
+		this.channel.appendLine('[' + timestamp + '] ' + redactRemoteUrls(message));
 	}
 
 	/**

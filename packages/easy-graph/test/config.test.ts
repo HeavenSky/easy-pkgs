@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from './mocks/vscode';
 vi.mock('vscode', () => import('./mocks/vscode'));
 
-import { getConfig, getRepoScopeFromLegacyOverrides, setGraphViewColumn } from '../src/config';
+import { GITLAB_COM_TOKEN_ENV, getConfig, getGitLabComAvatarToken, getGitProcessEnvironment, getRepoScopeFromLegacyOverrides, setGraphViewColumn } from '../src/config';
 import { configDefaults } from '../src/generated/configDefaults';
 import { BooleanOverride, CommitDetailsViewLocation, CommitOrdering, DateFormatType, DateType, FileViewType, GitPushBranchMode, GitResetMode, GraphStyle, GraphUncommittedChangesStyle, KeybindingModifier, RepoDropdownOrder, SquashMessageFormat, TagType } from '../src/types';
 
@@ -11,6 +11,31 @@ import { expectExtensionSettingToHaveBeenCalled } from './helpers/expectations';
 const workspaceConfiguration = vscode.mocks.workspaceConfiguration;
 
 type Config = ReturnType<typeof getConfig>;
+
+describe('GitLab.com 头像凭据', () => {
+	it.each([undefined, '', ' ', 'example token', 'example-token\n', 'example-token\r', 'example-token\t', '头像'])('忽略缺失或不符合请求头要求的值 %#', (value) => {
+		vi.stubEnv(GITLAB_COM_TOKEN_ENV, value);
+		try {
+			expect(getGitLabComAvatarToken()).toBeNull();
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it('读取合法值，生成的 Git 环境只保留其他变量', () => {
+		const token = 'example-token';
+		vi.stubEnv(GITLAB_COM_TOKEN_ENV, token);
+		try {
+			expect(getGitLabComAvatarToken()).toBe(token);
+			const environment = getGitProcessEnvironment({ [GITLAB_COM_TOKEN_ENV]: 'another-example-token', LC_ALL: 'C' });
+			expect(environment[GITLAB_COM_TOKEN_ENV]).toBeUndefined();
+			expect(environment.LC_ALL).toBe('C');
+			expect(getGitLabComAvatarToken()).toBe(token);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+});
 
 describe('Config', () => {
 	let config: Config;

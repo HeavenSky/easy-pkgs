@@ -10,7 +10,7 @@ import { DataSource } from '../src/dataSource';
 import { DiffDocProvider, DiffSide, decodeDiffDocUri, encodeDiffDocUri, encodePatchDocUri } from '../src/diffDocProvider';
 import { Logger } from '../src/logger';
 import { GitFileStatus } from '../src/types';
-import { GitExecutable, UNCOMMITTED } from '../src/utils';
+import { GitExecutable, INDEX, UNCOMMITTED } from '../src/utils';
 import { EventEmitter } from '../src/utils/event';
 
 let onDidChangeConfiguration: EventEmitter<ConfigurationChangeEvent>;
@@ -55,6 +55,29 @@ describe('DiffDocProvider', () => {
 		expect(disposables[0].dispose).toHaveBeenCalled();
 		expect(disposables[1].dispose).toHaveBeenCalled();
 		expect(diffDocProvider['docs'].size).toBe(0);
+	});
+
+	it('索引变更时刷新暂存区文档并重新读取内容', async () => {
+		const uri = encodeDiffDocUri('/repo', 'file.txt', INDEX, GitFileStatus.Modified, DiffSide.New);
+		vi.spyOn(dataSource, 'getIndexPath').mockResolvedValueOnce('/git/worktrees/repo/index');
+		const read = vi.spyOn(dataSource, 'getCommitFile').mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+		const watcher = { onDidCreate: vi.fn(), onDidChange: vi.fn(), onDidDelete: vi.fn(), dispose: vi.fn() };
+		vscode.workspace.createFileSystemWatcher.mockReturnValueOnce(watcher);
+		const provider = new DiffDocProvider(dataSource);
+		const fire = vi.fn();
+		Object.assign(provider['onDidChangeEventEmitter'], { fire });
+
+		try {
+			expect(await provider.provideTextDocumentContent(uri)).toBe('first');
+			expect(watcher.onDidChange).toHaveBeenCalledTimes(1);
+			watcher.onDidChange.mock.calls[0][0]();
+			expect(fire).toHaveBeenCalledWith(uri);
+			expect(await provider.provideTextDocumentContent(uri)).toBe('second');
+			expect(read).toHaveBeenCalledTimes(2);
+		} finally {
+			provider.dispose();
+		}
+		expect(watcher.dispose).toHaveBeenCalledOnce();
 	});
 
 	it('Should provide the patch of a commit', async () => {

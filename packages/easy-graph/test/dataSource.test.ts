@@ -22,9 +22,9 @@ import * as iconv from 'iconv-lite';
 import * as os from 'os';
 import * as path from 'path';
 import { ConfigurationChangeEvent } from 'vscode';
-import { DataSource, GitConfigKey, convertCygwinPath, rebaseTodoActionEditor, selectDanglingCommits } from '../src/dataSource';
+import { DataSource, GitConfigKey, checkedRebaseTodoEditor, convertCygwinPath, getRemoteBranchSource, rebaseTodoActionEditor, selectDanglingCommits } from '../src/dataSource';
 import { Logger } from '../src/logger';
-import { CommitOrdering, GitConfigLocation, GitPushBranchMode, GitResetMode, GitSignature, GitSignatureStatus, GitStash, MergeActionOn, RebaseActionOn, RepoScope, TagType } from '../src/types';
+import { CommitOrdering, GitConfigLocation, GitPushBranchMode, GitResetMode, GitSignature, GitSignatureStatus, GitStash, MergeActionOn, RebaseActionOn, RebaseTodoAction, RepoScope, TagType } from '../src/types';
 import * as utils from '../src/utils';
 import { EventEmitter } from '../src/utils/event';
 
@@ -56,9 +56,16 @@ describe('DataSource', () => {
 	let dataSource: DataSource;
 	beforeEach(() => {
 		dataSource = new DataSource({ path: '/path/to/git', version: '2.25.0' }, onDidChangeConfiguration.subscribe, onDidChangeGitExecutable.subscribe, logger);
+		vi.spyOn(dataSource as any, 'getRemoteFetchSpecs').mockResolvedValue(new Map(
+			['origin', 'upstream', 'other-remote'].map((remote) => [remote, ['+refs/heads/*:refs/remotes/' + remote + '/*']])
+		));
+		vi.spyOn(dataSource as any, 'getHiddenRemoteRefs').mockImplementation((_repo, _specs, hidden) => Promise.resolve(
+			Array.isArray(hidden) && hidden.includes('other-remote') ? ['refs/remotes/other-remote/master'] : []
+		));
 	});
 	afterEach(() => {
 		dataSource.dispose();
+		if (vi.isFakeTimers()) useRealTimers();
 	});
 
 	const mockGitSuccessOnce = (stdout?: string, stderr?: string) => {
@@ -92,6 +99,108 @@ describe('DataSource', () => {
 			onCallbacks['exit'](1);
 		});
 	};
+
+	describe('防御性边界', () => {
+		const repo = '/path/to/repo';
+		const hash = 'a'.repeat(40);
+
+		it('按 fetch refspec 解析源分支并拒绝歧义', () => {
+			const ref = 'refs/remotes/team/qa/build';
+			const specs = new Map([
+				['team', ['+refs/heads/*:refs/remotes/team/*']],
+				['team/qa', ['+refs/heads/release/*:refs/remotes/team/qa/*']]
+			]);
+
+			expect(getRemoteBranchSource(ref, specs)).toBeNull();
+			specs.get('team')!.push('^refs/heads/qa/*');
+			expect(getRemoteBranchSource(ref, specs)).toEqual({ remote: 'team/qa', branch: 'release/build' });
+		});
+
+		it('保留资源管理器路径的边界和字面量', async () => {
+			mockGitSuccessOnce();
+			mockGitSuccessOnce();
+			mockGitSuccessOnce();
+			const filter = [' space, here ', 'name[1].txt'];
+
+			const result = await dataSource.getCommits(repo, null, null, 20, false, ['local'], false, CommitOrdering.Date, [], [], [], false, filter);
+
+			expect(result.error).toBeNull();
+			const logCommands = spyOnSpawn.mock.calls.map((call) => call[1] as string[]).filter((args) => args.includes('log'));
+			expect(logCommands).toHaveLength(2);
+			for (const args of logCommands) {
+				expect(args.slice(-3)).toEqual(['--', ':(top,literal) space, here ', ':(top,literal)name[1].txt']);
+			}
+		});
+
+		it('标签消失后返回错误响应', async () => {
+			mockGitSuccessOnce();
+			const result = await dataSource.getTagDetails(repo, 'deleted-tag');
+
+			expect(result).toEqual({ details: null, error: 'The selected tag no longer exists.' });
+		});
+
+		it('暂存区有已有改动时只查询索引', async () => {
+			mockGitSuccessOnce('staged.txt\0');
+
+			expect(await dataSource.merge(repo, 'feature', MergeActionOn.Branch, false, false, true, false, false)).toContain('index already contains changes');
+			expect(spyOnSpawn).toHaveBeenCalledExactlyOnceWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.anything());
+		});
+
+		it('Stash 标识变化时不执行删除', async () => {
+			mockGitSuccessOnce('b'.repeat(40) + '\n');
+
+			expect(await dataSource.dropStash(repo, 'refs/stash@{0}', hash)).toContain('The stash has changed');
+			expect(spyOnSpawn).toHaveBeenCalledTimes(1);
+		});
+
+		it('已有 Git am 会话时只探测路径', async () => {
+			mockGitSuccessOnce('.git/rebase-apply\n');
+			const stat = vi.spyOn(fs.promises, 'stat').mockResolvedValueOnce({} as fs.Stats);
+			try {
+				expect(await dataSource.applyPatch(repo, '/path/to/input.patch', 'am', false)).toContain('already in progress');
+				expect(spyOnSpawn).toHaveBeenCalledExactlyOnceWith('/path/to/git', ['rev-parse', '--git-path', 'rebase-apply'], expect.anything());
+			} finally {
+				stat.mockRestore();
+			}
+		});
+
+		it('有非邮箱格式内容时保存失败且保持目标文件', async () => {
+			const merge = 'b'.repeat(40);
+			mockGitSuccessOnce('From ' + hash + ' Mon Sep 17 00:00:00 2001\n');
+			mockGitSuccessOnce('');
+			const write = vi.spyOn(fs, 'writeFileSync');
+			try {
+				expect(await dataSource.savePatch(repo, [merge, hash], '/path/to/selection.patch')).toContain('cannot be exported as a mailbox patch');
+				expect(write).not.toHaveBeenCalled();
+			} finally {
+				write.mockRestore();
+			}
+		});
+
+		it.skipIf(process.platform === 'win32')('顺序编辑器完整核对 Git 清单并保留关联引用', () => {
+			const head = cp.execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 3000 }).trim();
+			const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'easy-graph-checked-todo-'));
+			const todo = path.join(dir, 'todo');
+			const other = 'b'.repeat(40);
+			const editor = checkedRebaseTodoEditor('git', { head: head, onto: other, commits: [hash, other] }, [
+				{ action: RebaseTodoAction.Pick, hash: other }, { action: RebaseTodoAction.Reword, hash: hash }
+			]);
+			try {
+				fs.writeFileSync(todo, 'pick ' + hash + ' Subject\nupdate-ref refs/heads/feature\npick ' + other + ' Other\n');
+				const ok = cp.spawnSync('sh', ['-c', editor + ' "$@"', 'sh', todo], { timeout: 3000, encoding: 'utf8' });
+				expect(ok.status, ok.stderr).toBe(0);
+				expect(fs.readFileSync(todo, 'utf8')).toBe('pick ' + other + '\nreword ' + hash + '\nupdate-ref refs/heads/feature\n');
+
+				const topology = 'label base\npick ' + hash + ' Subject\npick ' + other + ' Other\n';
+				fs.writeFileSync(todo, topology);
+				const rejected = cp.spawnSync('sh', ['-c', editor + ' "$@"', 'sh', todo], { timeout: 3000, encoding: 'utf8' });
+				expect(rejected.status).toBe(1);
+				expect(fs.readFileSync(todo, 'utf8')).toBe(topology);
+			} finally {
+				fs.rmSync(dir, { recursive: true, force: true });
+			}
+		});
+	});
 
 	describe('isGitExecutableUnknown', () => {
 		it('Should return FALSE when the Git executable is known', () => {
@@ -342,6 +451,8 @@ describe('DataSource', () => {
 		it('Should return the repository info (hidden remote and an invalid branch)', async () => {
 			// Setup
 			mockBuiltinGitStateOnce();
+			mockGitSuccessOnce('origin\n');
+			mockGitSuccessOnce('\n');
 			mockGitSuccessOnce(
 				'* develop\n' +
 				'  master\n' +
@@ -349,8 +460,6 @@ describe('DataSource', () => {
 				'  remotes/origin/develop\n' +
 				'  remotes/origin/master\n'
 			);
-			mockGitSuccessOnce('origin\n');
-			mockGitSuccessOnce('\n');
 			vscode.mockExtensionSettingReturnValue('repository.showRemoteHeads', true);
 
 			// Run
@@ -2050,7 +2159,7 @@ describe('DataSource', () => {
 				moreCommitsAvailable: false, pathFilterActive: false,
 				error: null
 			});
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--max-count=301', '--format=%HXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%PXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%anXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%aeXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%atXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%s', '--date-order', '--branches', '--tags', '--glob=refs/remotes/origin', 'HEAD', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--max-count=301', '--format=%HXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%PXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%anXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%aeXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%atXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb%s', '--date-order', '--branches', '--tags', '--exclude=other-remote/master', '--remotes', 'HEAD', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['show-ref', '-d', '--head'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['status', '--untracked-files=all', '--porcelain'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
@@ -2994,8 +3103,8 @@ describe('DataSource', () => {
 				'user.email\nglobal@mhutchie.com\0'
 			);
 			mockGitSuccessOnce(
-				'    10\tTest Name <test@mhutchie.com>\n' +
-				'     2\tAnother Name <another@mhutchie.com>\n'
+				'Test Name\0test@mhutchie.com\n' +
+				'Another Name\0another@mhutchie.com\n'
 			);
 
 			// Run
@@ -3005,8 +3114,8 @@ describe('DataSource', () => {
 			expect(result).toStrictEqual({
 				config: {
 					authors: [
-						{ name: 'Another Name', email: 'another@mhutchie.com' },
-						{ name: 'Test Name', email: 'test@mhutchie.com' }
+						{ name: 'Another Name', email: 'another@mhutchie.com', id: '\0another@mhutchie.com' },
+						{ name: 'Test Name', email: 'test@mhutchie.com', id: '\0test@mhutchie.com' }
 					],
 					branches: {
 						master: {
@@ -3061,7 +3170,7 @@ describe('DataSource', () => {
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--local'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--global'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['shortlog', '-e', '-s', '-n', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--all', '--reflog', '--format=%an%x00%ae', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return the config values', async () => {
@@ -3113,7 +3222,7 @@ describe('DataSource', () => {
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--local'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--global'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['shortlog', '-e', '-s', '-n', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--all', '--reflog', '--format=%an%x00%ae', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return NULL values when the config variables aren\'t set', async () => {
@@ -3157,7 +3266,7 @@ describe('DataSource', () => {
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--local'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--global'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['shortlog', '-e', '-s', '-n', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--all', '--reflog', '--format=%an%x00%ae', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return the repositories settings (ignoring Git exception when either the global or local .gitconfig file doesn\'t exist)', async () => {
@@ -3212,7 +3321,7 @@ describe('DataSource', () => {
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--local'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--global'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['shortlog', '-e', '-s', '-n', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--all', '--reflog', '--format=%an%x00%ae', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return an error message thrown by git', async () => {
@@ -3590,8 +3699,8 @@ describe('DataSource', () => {
 		it('Should return the commit details (handling unexpected response format returned by git diff --numstat)', async () => {
 			// Setup
 			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2bXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPba1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2XX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbTest AuthorXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbtest-author@mhutchie.comXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb1587559258XX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbTest CommitterXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbtest-committer@mhutchie.comXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb1587559259XX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbXX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPbCommit Message.\r\nSecond Line.');
-			mockGitSuccessOnce(['D', 'dir/deleted.txt', 'M', 'dir/modified.txt', 'R100', 'dir/renamed-old.txt', 'dir/renamed-new.txt', ''].join('\0'));
-			mockGitSuccessOnce(['0	0	dir/deleted.txt', '1	1', '2	3	', 'dir/renamed-old.txt', 'dir/renamed-new.txt', ''].join('\0'));
+			mockGitSuccessOnce(['D', 'dir/deleted.txt', 'M', 'dir/modified\tfile.txt', 'R100', 'dir/renamed-old.txt', 'dir/renamed-new.txt', ''].join('\0'));
+			mockGitSuccessOnce(['-\t-\tdir/deleted.txt', 'bad record', '1\t1\tdir/modified\tfile.txt', '2	3	', 'dir/renamed-old.txt', 'dir/renamed-new.txt', ''].join('\0'));
 
 			// Run
 			const result = await dataSource.getCommitDetails('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true);
@@ -3611,22 +3720,22 @@ describe('DataSource', () => {
 					body: 'Commit Message.\nSecond Line.',
 					fileChanges: [
 						{
-							additions: 0,
-							deletions: 0,
+							additions: null,
+							deletions: null,
 							newFilePath: 'dir/deleted.txt',
 							oldFilePath: 'dir/deleted.txt',
 							type: 'D'
 						},
 						{
-							additions: null,
-							deletions: null,
-							newFilePath: 'dir/modified.txt',
-							oldFilePath: 'dir/modified.txt',
+							additions: 1,
+							deletions: 1,
+							newFilePath: 'dir/modified\tfile.txt',
+							oldFilePath: 'dir/modified\tfile.txt',
 							type: 'M'
 						},
 						{
-							additions: null,
-							deletions: null,
+							additions: 2,
+							deletions: 3,
 							newFilePath: 'dir/renamed-new.txt',
 							oldFilePath: 'dir/renamed-old.txt',
 							type: 'R'
@@ -6197,6 +6306,7 @@ describe('DataSource', () => {
 		it('Should skip the hooks of the squashed commit (not of the pull) when No Verify is enabled', async () => {
 			// Setup
 			mockGitSuccessOnce();
+			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
 			vscode.mockExtensionSettingReturnValue('builtin', { 'commit.gpgSign': true });
@@ -6207,7 +6317,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledTimes(4);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['pull', 'origin', 'master', '--squash', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-S', '--no-verify', '-m', 'Merge branch \'origin/master\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
@@ -6255,6 +6365,7 @@ describe('DataSource', () => {
 		it('Should pull a remote branch into the current branch (squash and staged changes exist)', async () => {
 			// Setup
 			mockGitSuccessOnce();
+			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
 			vscode.mockExtensionSettingReturnValue('dialog.pullBranch.squashMessageFormat', 'Default');
@@ -6266,14 +6377,15 @@ describe('DataSource', () => {
 			expect(result).toBe(null);
 			expect(workspaceConfiguration.get).toBeCalledTimes(6);
 			expect(workspaceConfiguration.get).toBeCalledWith('dialog.pullBranch.squashMessageFormat', expect.anything());
-			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledTimes(4);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['pull', 'origin', 'master', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-m', 'Merge branch \'origin/master\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should pull a remote branch into the current branch (squash and staged changes exist, signing merge commit)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6287,9 +6399,9 @@ describe('DataSource', () => {
 			expect(result).toBe(null);
 			expect(workspaceConfiguration.get).toBeCalledTimes(6);
 			expect(workspaceConfiguration.get).toBeCalledWith('dialog.pullBranch.squashMessageFormat', expect.anything());
-			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledTimes(4);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['pull', 'origin', 'master', '--squash', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-S', '-m', 'Merge branch \'origin/master\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
@@ -6297,19 +6409,21 @@ describe('DataSource', () => {
 			// Setup
 			mockGitSuccessOnce();
 			mockGitSuccessOnce();
+			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(2);
+			expect(spyOnSpawn).toBeCalledTimes(3);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['pull', 'origin', 'master', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
-		it('Should pull a remote branch into the current branch (squash and when diff-index fails)', async () => {
+		it('Should pull a remote branch into the current branch (squash and when the post-merge index query fails)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitThrowingErrorOnce();
 
@@ -6317,14 +6431,15 @@ describe('DataSource', () => {
 			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
-			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(2);
+			expect(result).toBe('error message');
+			expect(spyOnSpawn).toBeCalledTimes(3);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['pull', 'origin', 'master', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should pull a remote branch into the current branch (ignore create new commit when squashing)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6335,14 +6450,15 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledTimes(4);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['pull', 'origin', 'master', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-m', 'Merge branch \'origin/master\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should pull a remote branch into the current branch (squash and staged changes exist, dialog.pullBranch.squashMessageFormat === "Git SQUASH_MSG")', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6353,9 +6469,9 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledTimes(4);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['pull', 'origin', 'master', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '--no-edit'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
@@ -6374,6 +6490,7 @@ describe('DataSource', () => {
 		it('Should return an error message thrown by git (when commit fails)', async () => {
 			// Setup
 			mockGitSuccessOnce();
+			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitThrowingErrorOnce();
 			vscode.mockExtensionSettingReturnValue('dialog.pullBranch.squashMessageFormat', 'Default');
@@ -6383,7 +6500,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe('error message');
-			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledTimes(4);
 		});
 	});
 
@@ -6423,11 +6540,12 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--no-ff', '--no-verify'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--no-ff', '--no-verify'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should skip the hooks of the squashed commit (not of the merge) when No Verify is enabled', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6438,8 +6556,8 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(3);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledTimes(4);
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '--no-verify', '-m', 'Merge branch \'develop\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
@@ -6453,7 +6571,7 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch', async () => {
@@ -6466,7 +6584,7 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (always creating a new commit)', async () => {
@@ -6479,7 +6597,7 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--no-ff'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--no-ff'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (signing the new commit)', async () => {
@@ -6493,11 +6611,12 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--no-ff', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--no-ff', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (squash and staged changes exist)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6510,14 +6629,15 @@ describe('DataSource', () => {
 			expect(result).toBe(null);
 			expect(workspaceConfiguration.get).toBeCalledTimes(6);
 			expect(workspaceConfiguration.get).toBeCalledWith('dialog.merge.squashMessageFormat', expect.anything());
-			expect(spyOnSpawn).toBeCalledTimes(3);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledTimes(4);
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-m', 'Merge branch \'develop\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a remote-tracking branch into the current branch (squash and staged changes exist)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6528,14 +6648,15 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(3);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'origin/develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledTimes(4);
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/remotes/origin/develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-m', 'Merge remote-tracking branch \'origin/develop\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a commit into the current branch (squash and staged changes exist)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6546,14 +6667,15 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledTimes(4);
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-m', 'Merge commit \'1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (squash and staged changes exist, signing merge commit)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6567,14 +6689,15 @@ describe('DataSource', () => {
 			expect(result).toBe(null);
 			expect(workspaceConfiguration.get).toBeCalledTimes(6);
 			expect(workspaceConfiguration.get).toBeCalledWith('dialog.merge.squashMessageFormat', expect.anything());
-			expect(spyOnSpawn).toBeCalledTimes(3);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledTimes(4);
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-S', '-m', 'Merge branch \'develop\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (squash and staged changes exist, dialog.merge.squashMessageFormat === "Git SQUASH_MSG")', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitSuccessOnce();
@@ -6585,14 +6708,15 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(3);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledTimes(4);
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '--no-edit'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (squash and no staged changes)', async () => {
 			// Setup
+			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 			mockGitSuccessOnce();
 
@@ -6601,9 +6725,9 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledTimes(2);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledTimes(3);
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (without committing)', async () => {
@@ -6616,7 +6740,7 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (squash without committing)', async () => {
@@ -6629,7 +6753,7 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should merge a branch into the current branch (ignore create new commit when squashing)', async () => {
@@ -6642,7 +6766,7 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toBeCalledTimes(1);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash', '--no-commit'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return an error message thrown by git (when merge fails)', async () => {
@@ -6660,6 +6784,7 @@ describe('DataSource', () => {
 		it('Should return an error message thrown by git (when commit fails)', async () => {
 			// Setup
 			mockGitSuccessOnce();
+			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 f592752b794040422c9d3b884f15564e6143954b 0000000000000000000000000000000000000000 M      README.md');
 			mockGitThrowingErrorOnce();
 
@@ -6668,9 +6793,9 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe('error message');
-			expect(spyOnSpawn).toBeCalledTimes(3);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff-index', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledTimes(4);
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['merge', 'refs/heads/develop', '--squash'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['diff', '--cached', '--name-only', '-z', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-m', 'Merge branch \'develop\''], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 	});
@@ -6685,7 +6810,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '--interactive', '--autosquash', 'develop'], expect.objectContaining({ cwd: '/path/to/repo', env: expect.objectContaining({ GIT_SEQUENCE_EDITOR: 'true', GIT_EDITOR: 'true' }) }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '--interactive', '--autosquash', 'refs/heads/develop'], expect.objectContaining({ cwd: '/path/to/repo', env: expect.objectContaining({ GIT_SEQUENCE_EDITOR: 'true', GIT_EDITOR: 'true' }) }));
 		});
 
 		it('Should create a fixup commit of the staged changes', async () => {
@@ -6723,7 +6848,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'develop', '--update-refs', '--ignore-whitespace'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'refs/heads/develop', '--update-refs', '--ignore-whitespace'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should rebase the current branch on a branch', async () => {
@@ -6735,7 +6860,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'develop'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'refs/heads/develop'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should rebase the current branch on a branch (ignoring date)', async () => {
@@ -6747,7 +6872,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'develop', '--ignore-date'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'refs/heads/develop', '--ignore-date'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should rebase the current branch on a branch (signing the new commits)', async () => {
@@ -6760,7 +6885,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'develop', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', 'refs/heads/develop', '-S'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return an error message thrown by git', async () => {
@@ -6787,7 +6912,7 @@ describe('DataSource', () => {
 			for (let i = 0; i < 20; i++) await Promise.resolve();
 
 			// Assert
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '-1', '--format=%H', 'develop', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '-1', '--format=%H', 'refs/heads/develop', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1000);
 
 			// Run
@@ -6849,7 +6974,7 @@ describe('DataSource', () => {
 			for (let i = 0; i < 20; i++) await Promise.resolve();
 
 			// Assert
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '-1', '--format=%H', 'develop', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '-1', '--format=%H', 'refs/heads/develop', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1000);
 
 			// Run
@@ -7105,8 +7230,15 @@ describe('DataSource', () => {
 	});
 
 	describe('dropCommit', () => {
+		const HEAD = '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', BASE = '4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e';
+
 		it('Should drop a commit', async () => {
 			// Setup
+			mockGitSuccessOnce(HEAD + '\n');
+			mockGitSuccessOnce(HEAD + ' ' + BASE + '\n');
+			mockGitSuccessOnce(HEAD + ' ' + BASE + '\n');
+			mockGitSuccessOnce('.git/rebase-merge\n.git/rebase-apply\n.git/MERGE_HEAD\n.git/CHERRY_PICK_HEAD\n.git/REVERT_HEAD\n');
+			mockGitSuccessOnce(HEAD + '\n');
 			mockGitSuccessOnce();
 
 			// Run
@@ -7114,11 +7246,16 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '--onto', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b~1', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '--onto', BASE, HEAD], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should drop a commit (signing any new commits)', async () => {
 			// Setup
+			mockGitSuccessOnce(HEAD + '\n');
+			mockGitSuccessOnce(HEAD + ' ' + BASE + '\n');
+			mockGitSuccessOnce(HEAD + ' ' + BASE + '\n');
+			mockGitSuccessOnce('.git/rebase-merge\n.git/rebase-apply\n.git/MERGE_HEAD\n.git/CHERRY_PICK_HEAD\n.git/REVERT_HEAD\n');
+			mockGitSuccessOnce(HEAD + '\n');
 			mockGitSuccessOnce();
 			vscode.mockExtensionSettingReturnValue('builtin', { 'commit.gpgSign': true });
 
@@ -7127,11 +7264,16 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '-S', '--onto', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b~1', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '-S', '--onto', BASE, HEAD], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return an error message thrown by git', async () => {
 			// Setup
+			mockGitSuccessOnce(HEAD + '\n');
+			mockGitSuccessOnce(HEAD + ' ' + BASE + '\n');
+			mockGitSuccessOnce(HEAD + ' ' + BASE + '\n');
+			mockGitSuccessOnce('.git/rebase-merge\n.git/rebase-apply\n.git/MERGE_HEAD\n.git/CHERRY_PICK_HEAD\n.git/REVERT_HEAD\n');
+			mockGitSuccessOnce(HEAD + '\n');
 			mockGitThrowingErrorOnce();
 
 			// Run
@@ -7149,10 +7291,12 @@ describe('DataSource', () => {
 		describe('dropCommits', () => {
 			it('Should drop several commits with one interactive rebase from the parent of the oldest commit', async () => {
 				// Setup
+				mockGitSuccessOnce(NEWEST + '\n');
 				mockGitSuccessOnce(OLDEST + '\n');
 				mockGitSuccessOnce(OLDEST + ' ' + BASE + '\n');
 				mockGitSuccessOnce(NEWEST + ' ' + MIDDLE + '\n' + MIDDLE + ' ' + OLDEST + '\n' + OLDEST + ' ' + BASE + '\n');
 				mockGitSuccessOnce(GIT_PATHS);
+				mockGitSuccessOnce(NEWEST + '\n');
 				mockGitSuccessOnce();
 
 				// Run
@@ -7160,22 +7304,24 @@ describe('DataSource', () => {
 
 				// Assert
 				expect(result).toBe(null);
-				expect(spyOnSpawn).toHaveBeenNthCalledWith(1, '/path/to/git', ['merge-base', '--octopus', NEWEST, OLDEST], expect.anything());
-				expect(spyOnSpawn).toHaveBeenNthCalledWith(3, '/path/to/git', ['rev-list', '--parents', 'HEAD', '--not', BASE, '--'], expect.anything());
-				expect(spyOnSpawn).toHaveBeenNthCalledWith(5, '/path/to/git', ['rebase', '-i', BASE], expect.objectContaining({
+				expect(spyOnSpawn).toHaveBeenNthCalledWith(2, '/path/to/git', ['merge-base', '--octopus', NEWEST, OLDEST], expect.anything());
+				expect(spyOnSpawn).toHaveBeenNthCalledWith(4, '/path/to/git', ['rev-list', '--parents', NEWEST, '--not', BASE, '--'], expect.anything());
+				expect(spyOnSpawn).toHaveBeenNthCalledWith(7, '/path/to/git', ['rebase', '-i', BASE], expect.objectContaining({
 					cwd: '/path/to/repo',
 					env: expect.objectContaining({ GIT_SEQUENCE_EDITOR: expect.stringContaining('-v action=drop -v hashes=' + NEWEST + ',' + OLDEST + ' '), GIT_EDITOR: 'true' })
 				}));
-				expect(spyOnSpawn).toHaveBeenCalledTimes(5);
+				expect(spyOnSpawn).toHaveBeenCalledTimes(7);
 			});
 
 			it('Should sign the rebased commits when enabled', async () => {
 				// Setup
+				mockGitSuccessOnce(NEWEST + '\n');
 				vscode.mockExtensionSettingReturnValue('builtin', { 'commit.gpgSign': true });
 				mockGitSuccessOnce(MIDDLE + '\n');
 				mockGitSuccessOnce(MIDDLE + ' ' + OLDEST + '\n');
 				mockGitSuccessOnce(NEWEST + ' ' + MIDDLE + '\n' + MIDDLE + ' ' + OLDEST + '\n');
 				mockGitSuccessOnce(GIT_PATHS);
+				mockGitSuccessOnce(NEWEST + '\n');
 				mockGitSuccessOnce();
 
 				// Run
@@ -7183,11 +7329,16 @@ describe('DataSource', () => {
 
 				// Assert
 				expect(result).toBe(null);
-				expect(spyOnSpawn).toHaveBeenNthCalledWith(5, '/path/to/git', ['rebase', '-i', '-S', OLDEST], expect.anything());
+				expect(spyOnSpawn).toHaveBeenNthCalledWith(7, '/path/to/git', ['rebase', '-i', '-S', OLDEST], expect.anything());
 			});
 
 			it('Should drop a single commit with a non-interactive rebase', async () => {
 				// Setup
+				mockGitSuccessOnce(NEWEST + '\n');
+				mockGitSuccessOnce(MIDDLE + ' ' + OLDEST + '\n');
+				mockGitSuccessOnce(NEWEST + ' ' + MIDDLE + '\n' + MIDDLE + ' ' + OLDEST + '\n');
+				mockGitSuccessOnce(GIT_PATHS);
+				mockGitSuccessOnce(NEWEST + '\n');
 				mockGitSuccessOnce();
 
 				// Run
@@ -7195,11 +7346,12 @@ describe('DataSource', () => {
 
 				// Assert
 				expect(result).toBe(null);
-				expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '--onto', MIDDLE + '~1', MIDDLE], expect.anything());
+				expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '--onto', OLDEST, MIDDLE], expect.anything());
 			});
 
 			it('Should refuse when there is a merge commit between the oldest commit and HEAD', async () => {
 				// Setup
+				mockGitSuccessOnce(NEWEST + '\n');
 				mockGitSuccessOnce(OLDEST + '\n');
 				mockGitSuccessOnce(OLDEST + ' ' + BASE + '\n');
 				mockGitSuccessOnce(NEWEST + ' ' + MIDDLE + ' ' + BASE + '\n' + MIDDLE + ' ' + OLDEST + '\n' + OLDEST + ' ' + BASE + '\n');
@@ -7209,11 +7361,12 @@ describe('DataSource', () => {
 
 				// Assert
 				expect(result).toBe('The selected commits must all be on the current branch, without merge commits between them.');
-				expect(spyOnSpawn).toHaveBeenCalledTimes(3);
+				expect(spyOnSpawn).toHaveBeenCalledTimes(4);
 			});
 
 			it('Should refuse when a commit is not on the history of HEAD', async () => {
 				// Setup
+				mockGitSuccessOnce(NEWEST + '\n');
 				mockGitSuccessOnce(OLDEST + '\n');
 				mockGitSuccessOnce(OLDEST + ' ' + BASE + '\n');
 				mockGitSuccessOnce(MIDDLE + ' ' + OLDEST + '\n' + OLDEST + ' ' + BASE + '\n');
@@ -7223,11 +7376,12 @@ describe('DataSource', () => {
 
 				// Assert
 				expect(result).toBe('Commit 1a2b3c4 is not on the current branch.');
-				expect(spyOnSpawn).toHaveBeenCalledTimes(3);
+				expect(spyOnSpawn).toHaveBeenCalledTimes(4);
 			});
 
 			it('Should refuse when the commits aren\'t on one line of history', async () => {
 				// Setup
+				mockGitSuccessOnce(NEWEST + '\n');
 				mockGitSuccessOnce(BASE + '\n');
 
 				// Run
@@ -7235,7 +7389,7 @@ describe('DataSource', () => {
 
 				// Assert
 				expect(result).toBe('The selected commits must all be on the current branch, without merge commits between them.');
-				expect(spyOnSpawn).toHaveBeenCalledTimes(1);
+				expect(spyOnSpawn).toHaveBeenCalledTimes(2);
 			});
 
 			it('Should refuse invalid commit hashes and an empty selection', async () => {
@@ -7988,7 +8142,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['checkout', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '--', 'path/to/file'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--literal-pathspecs', 'checkout', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '--', 'path/to/file'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return an error message thrown by git', async () => {
@@ -8009,11 +8163,11 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.applyStash('/path/to/repo', 'refs/stash@{0}', false);
+			const result = await dataSource.applyStash('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', false);
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['stash', 'apply', 'refs/stash@{0}'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['stash', 'apply', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should apply a stash and reinstate the index', async () => {
@@ -8021,11 +8175,11 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.applyStash('/path/to/repo', 'refs/stash@{0}', true);
+			const result = await dataSource.applyStash('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true);
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['stash', 'apply', '--index', 'refs/stash@{0}'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['stash', 'apply', '--index', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return an error message thrown by git', async () => {
@@ -8033,7 +8187,7 @@ describe('DataSource', () => {
 			mockGitThrowingErrorOnce();
 
 			// Run
-			const result = await dataSource.applyStash('/path/to/repo', 'refs/stash@{0}', false);
+			const result = await dataSource.applyStash('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', false);
 
 			// Assert
 			expect(result).toBe('error message');
@@ -8043,10 +8197,11 @@ describe('DataSource', () => {
 	describe('branchFromStash', () => {
 		it('Should create a branch from a stash', async () => {
 			// Setup
+			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' + '\n');
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.branchFromStash('/path/to/repo', 'refs/stash@{0}', 'stash-branch');
+			const result = await dataSource.branchFromStash('/path/to/repo', 'refs/stash@{0}', 'stash-branch', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 
 			// Assert
 			expect(result).toBe(null);
@@ -8055,10 +8210,11 @@ describe('DataSource', () => {
 
 		it('Should return an error message thrown by git', async () => {
 			// Setup
+			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' + '\n');
 			mockGitThrowingErrorOnce();
 
 			// Run
-			const result = await dataSource.branchFromStash('/path/to/repo', 'refs/stash@{0}', 'stash-branch');
+			const result = await dataSource.branchFromStash('/path/to/repo', 'refs/stash@{0}', 'stash-branch', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 
 			// Assert
 			expect(result).toBe('error message');
@@ -8070,10 +8226,11 @@ describe('DataSource', () => {
 
 		it('Should log the hash of a dropped stash', async () => {
 			// Setup
+			mockGitSuccessOnce(HASH + '\n');
 			mockGitSuccessOnce('Dropped refs/stash@{0} (' + HASH + ')\n');
 
 			// Run
-			const result = await dataSource.dropStash('/path/to/repo', 'refs/stash@{0}');
+			const result = await dataSource.dropStash('/path/to/repo', 'refs/stash@{0}', HASH);
 
 			// Assert
 			expect(result).toBe(null);
@@ -8082,10 +8239,11 @@ describe('DataSource', () => {
 
 		it('Should log the hash of a popped stash', async () => {
 			// Setup
+			mockGitSuccessOnce(HASH + '\n');
 			mockGitSuccessOnce('On branch main\nDropped refs/stash@{1} (' + HASH + ')\n');
 
 			// Run
-			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{1}', false);
+			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{1}', false, HASH);
 
 			// Assert
 			expect(result).toBe(null);
@@ -8163,7 +8321,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toStrictEqual({ patch: 'From ' + HASH + ' Mon Sep 17 00:00:00 2001\nSubject: [PATCH] Subject\n\ndiff\n', error: null });
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'format-patch', '-1', '--stdout', '--no-signature', HASH], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'format-patch', '-1', '--stdout', '--no-signature', '--no-zero-commit', HASH], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should get the patch of a merge commit relative to its first parent', async () => {
@@ -8190,8 +8348,8 @@ describe('DataSource', () => {
 
 		it('Should save the patches of multiple commits to a file, oldest first', async () => {
 			// Setup
-			mockGitSuccessOnce('patch2\n');
-			mockGitSuccessOnce('patch1\n');
+			mockGitSuccessOnce('From ' + HASH2 + ' Mon Sep 17 00:00:00 2001\npatch2\n');
+			mockGitSuccessOnce('From ' + HASH + ' Mon Sep 17 00:00:00 2001\npatch1\n');
 			const spyOnWriteFileSync = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { });
 
 			// Run
@@ -8200,19 +8358,23 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toBe(null);
 			expect(spyOnSpawn).toHaveBeenNthCalledWith(1, '/path/to/git', expect.arrayContaining([HASH2]), expect.anything());
-			expect(spyOnWriteFileSync).toHaveBeenCalledWith('/path/to/file.patch', 'patch2\npatch1\n');
+			expect(spyOnWriteFileSync).toHaveBeenCalledWith('/path/to/file.patch', 'From ' + HASH2 + ' Mon Sep 17 00:00:00 2001\npatch2\nFrom ' + HASH + ' Mon Sep 17 00:00:00 2001\npatch1\n');
 		});
 
 		it('Should apply a patch with git am, and abort it if it fails', async () => {
 			// Setup
-			mockGitThrowingErrorOnce();
+			mockGitSuccessOnce('.git/rebase-apply\n');
+			const stat = vi.spyOn(fs.promises, 'stat').mockRejectedValueOnce(Object.assign(new Error(), { code: 'ENOENT' })).mockResolvedValueOnce({} as fs.Stats);
+			mockGitThrowingErrorOnce('Patch failed at 0001 Example');
 			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.applyPatch('/path/to/repo', '/path/to/file.patch', 'am', true);
 
+			stat.mockRestore();
+
 			// Assert
-			expect(result).toBe('error message\n\nThe patch was not applied ("git am --abort" was run).');
+			expect(result).toBe('Patch failed at 0001 Example\n\nThe patch operation was rolled back.');
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['am', '--3way', '--', '/path/to/file.patch'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['am', '--abort'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
@@ -8319,6 +8481,7 @@ describe('DataSource', () => {
 		it('Should create a squash commit with the branch name and commit subjects', async () => {
 			// Setup
 			mockGitSuccessOnce();
+			mockGitSuccessOnce();
 			mockGitSuccessOnce(':100644 100644 abc def M\tfile.txt\n');
 			mockGitSuccessOnce('* First\n* Second\n');
 			mockGitSuccessOnce();
@@ -8329,7 +8492,7 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--format=* %s', 'HEAD..develop', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'log.showSignature=false', 'log', '--format=* %s', 'HEAD..refs/heads/develop', '--'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['commit', '-m', 'Merge branch \'develop\'\n\n* First\n* Second'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
@@ -8366,17 +8529,19 @@ describe('DataSource', () => {
 
 		it('Should keep the "update-ref" lines when rebasing with the Todo Editor, with --update-refs (Rebase Todo Editor)', async () => {
 			// Setup
+			mockGitSuccessOnce(HASH + '\n');
 			mockGitSuccessOnce(HASH2 + '\n');
+			mockGitSuccessOnce('.git/rebase-merge\n.git/rebase-apply\n.git/MERGE_HEAD\n.git/CHERRY_PICK_HEAD\n.git/REVERT_HEAD\n');
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.rebaseInteractiveWithTodo('/path/to/repo', HASH2, RebaseActionOn.Commit, [{ hash: '1a2b3c4', action: 'pick' as any }], false, true);
+			const result = await dataSource.rebaseInteractiveWithTodo('/path/to/repo', HASH2, RebaseActionOn.Commit, [{ hash: HASH, action: 'pick' as any }], false, true, { head: HASH, onto: HASH2, commits: [HASH] });
 
 			// Assert
 			expect(result).toBe(null);
-			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['rebase', '-i', '--update-refs', HASH2], expect.objectContaining({
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['-c', 'rebase.abbreviateCommands=false', '-c', 'core.abbrev=40', 'rebase', '-i', '--no-autosquash', '--update-refs', HASH2], expect.objectContaining({
 				cwd: '/path/to/repo',
-				env: expect.objectContaining({ GIT_SEQUENCE_EDITOR: expect.stringContaining('awk -f') })
+				env: expect.objectContaining({ GIT_SEQUENCE_EDITOR: expect.stringContaining('awk -v expected=') })
 			}));
 		});
 
@@ -8474,10 +8639,11 @@ describe('DataSource', () => {
 	describe('dropStash', () => {
 		it('Should drop a stash', async () => {
 			// Setup
+			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' + '\n');
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.dropStash('/path/to/repo', 'refs/stash@{0}');
+			const result = await dataSource.dropStash('/path/to/repo', 'refs/stash@{0}', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 
 			// Assert
 			expect(result).toBe(null);
@@ -8486,10 +8652,11 @@ describe('DataSource', () => {
 
 		it('Should return an error message thrown by git', async () => {
 			// Setup
+			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' + '\n');
 			mockGitThrowingErrorOnce();
 
 			// Run
-			const result = await dataSource.dropStash('/path/to/repo', 'refs/stash@{0}');
+			const result = await dataSource.dropStash('/path/to/repo', 'refs/stash@{0}', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 
 			// Assert
 			expect(result).toBe('error message');
@@ -8499,10 +8666,11 @@ describe('DataSource', () => {
 	describe('popStash', () => {
 		it('Should pop a stash', async () => {
 			// Setup
+			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' + '\n');
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{0}', false);
+			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{0}', false, '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 
 			// Assert
 			expect(result).toBe(null);
@@ -8511,10 +8679,11 @@ describe('DataSource', () => {
 
 		it('Should pop a stash and reinstate the index', async () => {
 			// Setup
+			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' + '\n');
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{0}', true);
+			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{0}', true, '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 
 			// Assert
 			expect(result).toBe(null);
@@ -8523,17 +8692,18 @@ describe('DataSource', () => {
 
 		it('Should return an error message thrown by git', async () => {
 			// Setup
+			mockGitSuccessOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' + '\n');
 			mockGitThrowingErrorOnce();
 
 			// Run
-			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{0}', false);
+			const result = await dataSource.popStash('/path/to/repo', 'refs/stash@{0}', false, '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 
 			// Assert
 			expect(result).toBe('error message');
 		});
 	});
 
-	describe('pushStash', () => {
+		describe('pushStash', () => {
 		it('Should push the uncommitted changes to a stash', async () => {
 			// Setup
 			onDidChangeGitExecutable.emit({ path: '/path/to/git', version: '2.13.2' });

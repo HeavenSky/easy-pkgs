@@ -37,6 +37,9 @@ class GitGraphView {
 		requestingConfig: boolean;
 	};
 	private loadViewTo: GG.LoadGitGraphViewTo = null;
+	private commitDetailsRequestId = 0;
+	private commitParentsRequestId = 0;
+	private pendingCommitParents: { repo: string; hash: string; show: (parents: readonly string[]) => void } | null = null;
 
 	private readonly graph: Graph;
 	private readonly config: Config;
@@ -288,7 +291,7 @@ class GitGraphView {
 
 		if (this.loadViewTo !== null && this.loadViewTo.pathFilter !== undefined) {
 			this.gitRepos[this.loadViewTo.repo].pathFilter = this.loadViewTo.pathFilter;
-			sendMessage({ command: 'setRepoState', repo: this.loadViewTo.repo, state: this.gitRepos[this.loadViewTo.repo] });
+			sendMessage({ command: 'setRepoState', repo: this.loadViewTo.repo, state: { pathFilter: this.loadViewTo.pathFilter } });
 		}
 
 		if (this.currentRepo !== newRepo) {
@@ -310,6 +313,9 @@ class GitGraphView {
 	private loadRepo(repo: string) {
 		this.currentRepo = repo;
 		this.currentRepoLoading = true;
+		this.commitDetailsRequestId++;
+		this.pendingCommitParents = null;
+		this.pendingRebaseTodo = null;
 		this.pendingScrollToCommit = null; // A commit still being loaded belongs to the previous repository
 		this.restorePathFilterState(this.currentRepo);
 		this.maxCommits = this.config.initialLoadCommits;
@@ -337,14 +343,12 @@ class GitGraphView {
 		const options = this.getPathFilterOptions();
 		const wsPaths = this.workspaceFolderPaths[repo] || [];
 
-		let selectedValue: string;
-		if (repoState.pathFilter === PATH_FILTER_WS_ALL && wsPaths.length > 0) {
-			selectedValue = wsPaths.length === 1 ? wsPaths[0] : PATH_FILTER_WS_ALL;
-		} else if (repoState.pathFilter !== null && repoState.pathFilter !== PATH_FILTER_WS_ALL) {
-			const matchingOption = options.find((o) => o.value === repoState.pathFilter);
-			selectedValue = matchingOption ? repoState.pathFilter : SHOW_ALL_BRANCHES;
-		} else {
-			selectedValue = SHOW_ALL_BRANCHES;
+		const filter = repoState.pathFilter;
+		let selectedValue = SHOW_ALL_BRANCHES;
+		if (filter === PATH_FILTER_WS_ALL && wsPaths.length > 0) {
+			selectedValue = wsPaths.length === 1 ? 'literal:' + JSON.stringify(wsPaths) : PATH_FILTER_WS_ALL;
+		} else if (filter !== null && filter !== PATH_FILTER_WS_ALL) {
+			selectedValue = typeof filter === 'string' ? 'pattern:' + filter : 'literal:' + JSON.stringify(filter);
 		}
 
 		this.pathFilterDropdown.setOptions(options, [selectedValue]);
@@ -409,33 +413,32 @@ class GitGraphView {
 		if (wsPaths.length > 1) {
 			options.push({ name: 'Workspace (all)', value: PATH_FILTER_WS_ALL });
 		}
-		for (const p of wsPaths) {
-			options.push({ name: p, value: p });
+		for (const filePath of wsPaths) {
+			options.push({ name: filePath, value: 'literal:' + JSON.stringify([filePath]) });
 		}
-		// Custom paths can be entered via the dropdown's filter input (Enter key)
-		const repoState = this.gitRepos[this.currentRepo];
-		if (repoState.pathFilter !== null && repoState.pathFilter !== PATH_FILTER_WS_ALL && !wsPaths.includes(repoState.pathFilter)) {
-			options.push({ name: repoState.pathFilter, value: repoState.pathFilter });
+		const filter = this.gitRepos[this.currentRepo].pathFilter;
+		if (filter !== null && filter !== PATH_FILTER_WS_ALL) {
+			const value = typeof filter === 'string' ? 'pattern:' + filter : 'literal:' + JSON.stringify(filter);
+			if (!options.some((option) => option.value === value)) {
+				options.push({ name: typeof filter === 'string' ? filter : filter.join(', '), value: value });
+			}
 		}
 		return options;
 	}
 
 	private handlePathFilterChange(selected: string) {
-		if (selected === SHOW_ALL_BRANCHES) {
-			this.saveRepoStateValue(this.currentRepo, 'pathFilter', null);
-		} else if (selected === PATH_FILTER_WS_ALL) {
-			this.saveRepoStateValue(this.currentRepo, 'pathFilter', PATH_FILTER_WS_ALL);
-		} else {
-			this.saveRepoStateValue(this.currentRepo, 'pathFilter', selected);
-		}
+		const filter = selected === SHOW_ALL_BRANCHES ? null
+			: selected === PATH_FILTER_WS_ALL ? PATH_FILTER_WS_ALL
+				: selected.startsWith('literal:') ? JSON.parse(selected.slice(8)) as string[] : selected.slice(8);
+		this.saveRepoStateValue(this.currentRepo, 'pathFilter', filter);
 		this.maxCommits = this.config.initialLoadCommits;
 		this.renderDisplayDropdown();
 		this.refresh(true);
 	}
 
-	private getWorkspacePathsForCurrentRepo(): string | null {
+	private getWorkspacePathsForCurrentRepo(): readonly string[] | null {
 		const paths = this.workspaceFolderPaths[this.currentRepo] || [];
-		return paths.length > 0 ? paths.join(', ') : null;
+		return paths.length > 0 ? paths : null;
 	}
 
 	private loadRepoInfo(branchOptions: ReadonlyArray<string>, branchHead: string | null, remotes: ReadonlyArray<string>, stashes: ReadonlyArray<GG.GitStash>, isRepo: boolean, worktrees: { readonly [branch: string]: string } = {}) {
@@ -700,27 +703,25 @@ class GitGraphView {
 	}
 
 	public processLoadRepoInfoResponse(msg: GG.ResponseLoadRepoInfo) {
+		const refreshState = this.currentRepoRefreshState;
+		if (!refreshState.inProgress || refreshState.loadRepoInfoRefreshId !== msg.refreshId) return;
 		if (msg.error === null) {
-			const refreshState = this.currentRepoRefreshState;
-			if (refreshState.inProgress && refreshState.loadRepoInfoRefreshId === msg.refreshId) {
-				this.setGitBuiltin(msg.builtin);
-				this.loadRepoInfo(msg.branches, msg.head, msg.remotes, msg.stashes, msg.isRepo, msg.worktrees);
-			}
+			this.setGitBuiltin(msg.builtin);
+			this.loadRepoInfo(msg.branches, msg.head, msg.remotes, msg.stashes, msg.isRepo, msg.worktrees);
 		} else {
 			this.displayLoadDataError('Unable to load Repository Info', msg.error);
 		}
 	}
 
 	public processLoadCommitsResponse(msg: GG.ResponseLoadCommits) {
+		const refreshState = this.currentRepoRefreshState;
+		if (!refreshState.inProgress || refreshState.loadCommitsRefreshId !== msg.refreshId) return;
 		if (msg.error === null) {
-			const refreshState = this.currentRepoRefreshState;
-			if (refreshState.inProgress && refreshState.loadCommitsRefreshId === msg.refreshId) {
-				this.loadCommits(msg.commits, msg.head, msg.tags, msg.moreCommitsAvailable, msg.onlyFollowFirstParent, msg.pathFilterActive, msg.codeReviews);
-				if (this.pendingScrollToCommit !== null) {
-					const pending = this.pendingScrollToCommit;
-					this.pendingScrollToCommit = null;
-					this.scrollToCommitLoadingMoreIfNeeded(pending.hash, pending.attemptsRemaining, pending.silent === true);
-				}
+			this.loadCommits(msg.commits, msg.head, msg.tags, msg.moreCommitsAvailable, msg.onlyFollowFirstParent, msg.pathFilterActive, msg.codeReviews);
+			if (this.pendingScrollToCommit !== null) {
+				const pending = this.pendingScrollToCommit;
+				this.pendingScrollToCommit = null;
+				this.scrollToCommitLoadingMoreIfNeeded(pending.hash, pending.attemptsRemaining, pending.silent === true);
 			}
 		} else {
 			const error = this.gitBranches.length === 0 && msg.error.indexOf('bad revision \'HEAD\'') > -1
@@ -731,8 +732,9 @@ class GitGraphView {
 	}
 
 	public processLoadConfig(msg: GG.ResponseLoadConfig) {
+		if (this.currentRepo !== msg.repo) return;
 		this.currentRepoRefreshState.requestingConfig = false;
-		if (msg.config !== null && this.currentRepo === msg.repo) {
+		if (msg.config !== null) {
 			this.gitConfig = msg.config;
 			this.saveState();
 
@@ -811,7 +813,11 @@ class GitGraphView {
 		if (this.gitConfig && this.gitConfig.authors) {
 			for (let i = 0; i < this!.gitConfig!.authors.length; i++) {
 				const author = this!.gitConfig!.authors[i];
-				options.push({ name: author.name, value: author.name });
+				const duplicate = this.gitConfig.authors.some((candidate) => candidate !== author && candidate.name === author.name);
+				options.push({ name: duplicate ? author.name + ' <' + author.email + '>' : author.name, value: author.id ?? author.name });
+				if (this.currentAuthors?.includes(author.name) && !options.some((option) => option.value === author.name)) {
+					options.push({ name: author.name, value: author.name });
+				}
 			}
 		}
 		return options;
@@ -933,7 +939,9 @@ class GitGraphView {
 			command: 'loadCommits',
 			repo: this.currentRepo,
 			refreshId: ++this.currentRepoRefreshState.loadCommitsRefreshId,
-			branches: this.currentBranches === null || (this.currentBranches.length === 1 && this.currentBranches[0] === SHOW_ALL_BRANCHES) ? null : this.currentBranches,
+			branches: this.currentBranches === null || (this.currentBranches.length === 1 && this.currentBranches[0] === SHOW_ALL_BRANCHES) ? null : this.currentBranches.map((branch) => this.gitBranches.includes(branch)
+				? branch.startsWith('remotes/') ? 'refs/' + branch : 'refs/heads/' + branch
+				: branch),
 			authors: this.currentAuthors === null || (this.currentAuthors.length === 1 && this.currentAuthors[0] === SHOW_ALL_BRANCHES) ? null : this.currentAuthors,
 			maxCommits: this.maxCommits,
 			showTags: getShowTags(repoState.showTags),
@@ -1000,6 +1008,7 @@ class GitGraphView {
 		let commit = this.commits[this.commitLookup[hash]];
 		sendMessage({
 			command: 'commitDetails',
+			requestId: ++this.commitDetailsRequestId,
 			repo: this.currentRepo,
 			commitHash: hash,
 			hasParents: commit.parents.length > 0,
@@ -1008,6 +1017,13 @@ class GitGraphView {
 			uncommittedGroup: hash === UNCOMMITTED ? this.uncommittedGroup : 'all',
 			refresh: refresh
 		});
+	}
+
+	public isCurrentCommitDetailsResponse(msg: GG.ResponseCommitDetails): boolean {
+		const expanded = this.expandedCommit;
+		return msg.repo === this.currentRepo && msg.requestId === this.commitDetailsRequestId
+			&& expanded !== null && expanded.compareWithHash === null
+			&& (expanded.commitHash !== UNCOMMITTED || msg.uncommittedGroup === this.uncommittedGroup);
 	}
 
 	public requestCommitComparison(hash: string, compareWithHash: string, refresh: boolean) {
@@ -1072,13 +1088,27 @@ class GitGraphView {
 		});
 	}
 
-	public saveRepoState() {
-		sendMessage({ command: 'setRepoState', repo: this.currentRepo, state: this.gitRepos[this.currentRepo] });
+	public applyRepoStateUpdate(repo: string, state: Partial<GG.GitRepoState>) {
+		const current = this.gitRepos[repo];
+		if (current === undefined) return;
+		const keys = Object.keys(state) as (keyof GG.GitRepoState)[];
+		const changed = keys.filter((key) => JSON.stringify(current[key]) !== JSON.stringify(state[key]));
+		if (changed.length === 0) return;
+		Object.assign(current, state);
+		this.saveState();
+		if (repo !== this.currentRepo) return;
+		if (changed.includes('pathFilter')) this.restorePathFilterState(repo);
+		if (changed.includes('authorFilter')) {
+			this.currentAuthors = state.authorFilter?.slice() ?? [];
+			this.authorDropdown.setOptions(this.getAuthorOptions(), this.currentAuthors);
+		}
+		if (changed.includes('scope')) this.renderScopeDropdown();
+		if (changed.includes('name')) this.renderRepoDropdownOptions(repo);
+		if (changed.some((key) => !['cdvHeight', 'cdvDivider', 'isCdvSummaryHidden'].includes(key))) this.refresh(true);
 	}
 
 	private saveColumnWidths(columnWidths: GG.ColumnWidth[]) {
-		this.gitRepos[this.currentRepo].columnWidths = [columnWidths[0], columnWidths[2], columnWidths[3], columnWidths[4]];
-		this.saveRepoState();
+		this.saveRepoStateValue(this.currentRepo, 'columnWidths', [columnWidths[0], columnWidths[2], columnWidths[3], columnWidths[4]]);
 	}
 
 	private saveExpandedCommitLoading(index: number, commitHash: string, commitElem: HTMLElement, compareWithHash: string | null, compareWithElem: HTMLElement | null) {
@@ -1108,9 +1138,9 @@ class GitGraphView {
 	}
 
 	public saveRepoStateValue<K extends keyof GG.GitRepoState>(repo: string, key: K, value: GG.GitRepoState[K]) {
-		if (repo === this.currentRepo) {
-			this.gitRepos[this.currentRepo][key] = value;
-			this.saveRepoState();
+		if (this.gitRepos[repo] !== undefined) {
+			this.gitRepos[repo][key] = value;
+			sendMessage({ command: 'setRepoState', repo: repo, state: { [key]: value } });
 		}
 	}
 
@@ -1640,11 +1670,11 @@ class GitGraphView {
 			}, {
 				title: 'Merge into current branch' + ELLIPSIS,
 				visible: visibility.merge && this.gitBranchHead !== refName,
-				onClick: () => this.mergeAction(refName, refName, GG.MergeActionOn.Branch, target)
+				onClick: () => this.mergeAction('refs/heads/' + refName, refName, GG.MergeActionOn.Branch, target)
 			}, {
 				title: 'Rebase current Branch on Branch' + ELLIPSIS,
 				visible: visibility.rebase && this.gitBranchHead !== refName,
-				onClick: () => this.rebaseAction(refName, refName, GG.RebaseActionOn.Branch, target)
+				onClick: () => this.rebaseAction('refs/heads/' + refName, refName, GG.RebaseActionOn.Branch, target)
 			}, {
 				title: 'Push Branch' + ELLIPSIS,
 				visible: visibility.push && this.gitRemotes.length > 0,
@@ -1714,7 +1744,7 @@ class GitGraphView {
 				title: 'Create Archive',
 				visible: visibility.createArchive,
 				onClick: () => {
-					runAction({ command: 'createArchive', repo: this.currentRepo, ref: refName }, 'Creating Archive');
+					runAction({ command: 'createArchive', repo: this.currentRepo, ref: 'refs/heads/' + refName }, 'Creating Archive');
 				}
 			},
 			{
@@ -1878,6 +1908,23 @@ class GitGraphView {
 		}));
 	}
 
+	private withCommitParents(hash: string, show: (parents: readonly string[]) => void) {
+		this.pendingCommitParents = { repo: this.currentRepo, hash: hash, show: show };
+		sendMessage({ command: 'loadCommitParents', repo: this.currentRepo, commitHash: hash, requestId: ++this.commitParentsRequestId });
+	}
+
+	public processLoadCommitParentsResponse(msg: GG.ResponseLoadCommitParents) {
+		const pending = this.pendingCommitParents;
+		if (pending === null || this.currentRepo !== msg.repo || pending.repo !== msg.repo
+			|| pending.hash !== msg.commitHash || msg.requestId !== this.commitParentsRequestId) return;
+		this.pendingCommitParents = null;
+		if (msg.parents === null) {
+			dialog.showError('Unable to Load Commit Parents', 'Refresh the graph and select the commit again.', null, null);
+		} else {
+			pending.show(msg.parents);
+		}
+	}
+
 	private getCommitContextMenuActions(target: DialogTarget & CommitTarget): ContextMenuActions {
 		const hash = target.hash, visibility = this.config.contextMenuActionsVisibility.commit;
 		const commit = this.commits[this.commitLookup[hash]];
@@ -1917,11 +1964,11 @@ class GitGraphView {
 			}, {
 				title: 'Cherry Pick' + ELLIPSIS,
 				visible: visibility.cherrypick,
-				onClick: () => {
-					const isMerge = commit.parents.length > 1;
+				onClick: () => this.withCommitParents(hash, (parents) => {
+					const isMerge = parents.length > 1;
 					let inputs: DialogInput[] = [];
 					if (isMerge) {
-						let options = commit.parents.map((hash, index) => ({
+						let options = parents.map((hash, index) => ({
 							name: abbrevCommit(hash) + (typeof this.commitLookup[hash] === 'number' ? ': ' + this.commits[this.commitLookup[hash]].message : ''),
 							value: (index + 1).toString()
 						}));
@@ -1962,14 +2009,14 @@ class GitGraphView {
 							allowEmpty: values[2] === true
 						}, 'Cherry picking Commit');
 					}, target);
-				}
+				})
 			}, {
 				title: 'Revert' + ELLIPSIS,
 				visible: visibility.revert,
-				onClick: () => {
+				onClick: () => this.withCommitParents(hash, (parents) => {
 					const revertNoCommitInput: DialogInput = { type: DialogInputType.Checkbox, name: 'No Commit', value: false, info: 'The reverted changes will be staged but not committed (--no-commit).' };
-					if (commit.parents.length > 1) {
-						let options = commit.parents.map((hash, index) => ({
+					if (parents.length > 1) {
+						let options = parents.map((hash, index) => ({
 							name: abbrevCommit(hash) + (typeof this.commitLookup[hash] === 'number' ? ': ' + this.commits[this.commitLookup[hash]].message : ''),
 							value: (index + 1).toString()
 						}));
@@ -1984,7 +2031,7 @@ class GitGraphView {
 							runAction({ command: 'revertCommit', repo: this.currentRepo, commitHash: hash, parentIndex: 0, noCommit: <boolean>values[0] }, 'Reverting Commit');
 						}, target);
 					}
-				}
+				})
 			}, {
 				title: 'Edit Message' + ELLIPSIS,
 				visible: visibility.editMessage && (hash === this.commitHead || (commit.parents.length === 1 && this.isAncestorOfHead(hash))),
@@ -2152,7 +2199,12 @@ class GitGraphView {
 			},
 			{ type: DialogInputType.Checkbox, name: '3-way Merge', value: false, info: 'If the patch doesn\'t apply cleanly, fall back to a 3-way merge (--3way), leaving conflicts to be resolved.' }
 		], 'Select Patch File', (values) => {
-			runAction({ command: 'applyPatch', repo: this.currentRepo, mode: <GG.ApplyPatchMode>values[0], threeWay: <boolean>values[1] }, 'Applying Patch');
+			const mode = values[0] as GG.ApplyPatchMode, threeWay = values[1] === true;
+			if (mode === 'apply' && threeWay) {
+				dialog.showError('Incompatible Patch Options', 'Three-way application requires the index. Select a mode that stages changes or creates commits.', 'Choose Mode', () => this.applyPatchAction(target));
+				return;
+			}
+			runAction({ command: 'applyPatch', repo: this.currentRepo, mode: mode, threeWay: threeWay }, 'Applying Patch');
 		}, target);
 	}
 
@@ -2174,7 +2226,7 @@ class GitGraphView {
 	}
 
 	private rebaseOntoAction(hash: string, target: DialogTarget & CommitTarget) {
-		const branches = this.gitBranches.filter((branch) => branch !== this.gitBranchHead).map((branch) => ({ name: branch.startsWith('remotes/') ? branch.substring(8) : branch, value: branch }));
+		const branches = this.gitBranches.filter((branch) => branch !== this.gitBranchHead).map((branch) => ({ name: branch.startsWith('remotes/') ? branch.substring(8) : branch, value: branch.startsWith('remotes/') ? 'refs/' + branch : 'refs/heads/' + branch }));
 		if (branches.length === 0) {
 			dialog.showError('Unable to Rebase', 'There are no other branches to rebase the commits onto.', null, null);
 			return;
@@ -2189,7 +2241,8 @@ class GitGraphView {
 
 	private getRemoteBranchContextMenuActions(remote: string, target: DialogTarget & RefTarget): ContextMenuActions {
 		const refName = target.ref, visibility = this.config.contextMenuActionsVisibility.remoteBranch;
-		const branchName = remote !== '' ? refName.substring(remote.length + 1) : '';
+		const source = this.commits[this.commitLookup[target.hash]]?.remotes.find((ref) => ref.name === refName);
+		const branchName = source?.branch ?? (remote !== '' && refName.startsWith(remote + '/') ? refName.slice(remote.length + 1) : '');
 		const prefixedRefName = 'remotes/' + refName;
 		const isSelectedInBranchesDropdown = this.branchDropdown.isSelected(prefixedRefName);
 		return [[
@@ -2204,15 +2257,15 @@ class GitGraphView {
 				onClick: () => this.createBranchAction(target.hash, branchName, this.config.dialogDefaults.createBranch.checkout, target)
 			}, {
 				title: 'Delete Remote Branch' + ELLIPSIS,
-				visible: visibility.delete && remote !== '',
+				visible: visibility.delete && remote !== '' && branchName !== '' && branchName !== 'HEAD',
 				onClick: () => {
 					dialog.showConfirmation('Are you sure you want to delete the remote branch <b><i>' + escapeHtml(refName) + '</i></b>?', 'Yes, delete', () => {
-						runAction({ command: 'deleteRemoteBranch', repo: this.currentRepo, branchName: branchName, remote: remote }, 'Deleting Remote Branch');
+						runAction({ command: 'deleteRemoteBranch', repo: this.currentRepo, trackingRef: 'refs/remotes/' + refName, branchName: branchName, remote: remote }, 'Deleting Remote Branch');
 					}, target);
 				}
 			}, {
 				title: 'Fetch into local branch' + ELLIPSIS,
-				visible: visibility.fetch && remote !== '' && this.gitBranches.includes(branchName) && this.gitBranchHead !== branchName,
+				visible: visibility.fetch && remote !== '' && branchName !== '' && branchName !== 'HEAD' && this.gitBranches.includes(branchName) && this.gitBranchHead !== branchName,
 				onClick: () => {
 					dialog.showForm('Are you sure you want to fetch the remote branch <b><i>' + escapeHtml(refName) + '</i></b> into the local branch <b><i>' + escapeHtml(branchName) + '</i></b>?', [{
 						type: DialogInputType.Checkbox,
@@ -2220,23 +2273,23 @@ class GitGraphView {
 						value: this.config.dialogDefaults.fetchIntoLocalBranch.forceFetch,
 						info: 'Force the local branch to be reset to this remote branch.'
 					}], 'Yes, fetch', (values) => {
-						runAction({ command: 'fetchIntoLocalBranch', repo: this.currentRepo, remote: remote, remoteBranch: branchName, localBranch: branchName, force: <boolean>values[0] }, 'Fetching Branch');
+						runAction({ command: 'fetchIntoLocalBranch', repo: this.currentRepo, trackingRef: 'refs/remotes/' + refName, remote: remote, remoteBranch: branchName, localBranch: branchName, force: <boolean>values[0] }, 'Fetching Branch');
 					}, target);
 				}
 			}, {
 				title: 'Merge into current branch' + ELLIPSIS,
 				visible: visibility.merge,
-				onClick: () => this.mergeAction(refName, refName, GG.MergeActionOn.RemoteTrackingBranch, target)
+				onClick: () => this.mergeAction('refs/remotes/' + refName, refName, GG.MergeActionOn.RemoteTrackingBranch, target)
 			}, {
 				title: 'Pull into current branch' + ELLIPSIS,
-				visible: visibility.pull && remote !== '',
+				visible: visibility.pull && remote !== '' && branchName !== '' && branchName !== 'HEAD',
 				onClick: () => {
 					dialog.showForm('Are you sure you want to pull the remote branch <b><i>' + escapeHtml(refName) + '</i></b> into ' + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + '</i></b> (the current branch)' : 'the current branch') + '? If a merge is required:', [
 						{ type: DialogInputType.Checkbox, name: 'Create a new commit even if fast-forward is possible', value: this.gitBuiltin.pullNoFastForward },
 						{ type: DialogInputType.Checkbox, name: 'Squash Commits', value: this.config.dialogDefaults.pullBranch.squash, info: 'Create a single commit on the current branch whose effect is the same as merging this remote branch.' },
 						getNoVerifyInput(NO_VERIFY_MERGE_INFO)
 					], 'Yes, pull', (values) => {
-						runAction({ command: 'pullBranch', repo: this.currentRepo, branchName: branchName, remote: remote, createNewCommit: <boolean>values[0], squash: <boolean>values[1], noVerify: <boolean>values[2] }, 'Pulling Branch');
+						runAction({ command: 'pullBranch', repo: this.currentRepo, trackingRef: 'refs/remotes/' + refName, branchName: branchName, remote: remote, createNewCommit: <boolean>values[0], squash: <boolean>values[1], noVerify: <boolean>values[2] }, 'Pulling Branch');
 					}, target);
 				}
 			}
@@ -2267,7 +2320,7 @@ class GitGraphView {
 				title: 'Create Archive',
 				visible: visibility.createArchive,
 				onClick: () => {
-					runAction({ command: 'createArchive', repo: this.currentRepo, ref: refName }, 'Creating Archive');
+					runAction({ command: 'createArchive', repo: this.currentRepo, ref: 'refs/remotes/' + refName }, 'Creating Archive');
 				}
 			},
 			{
@@ -2325,7 +2378,7 @@ class GitGraphView {
 						value: this.config.dialogDefaults.applyStash.reinstateIndex,
 						info: 'Attempt to reinstate the indexed changes, in addition to the working tree\'s changes.'
 					}], 'Yes, apply stash', (values) => {
-						runAction({ command: 'applyStash', repo: this.currentRepo, selector: selector, reinstateIndex: <boolean>values[0] }, 'Applying Stash');
+						runAction({ command: 'applyStash', repo: this.currentRepo, selector: selector, stashHash: hash, reinstateIndex: <boolean>values[0] }, 'Applying Stash');
 					}, target);
 				}
 			}, {
@@ -2333,7 +2386,7 @@ class GitGraphView {
 				visible: visibility.createBranch,
 				onClick: () => {
 					dialog.showRefInput('Create a branch from stash <b><i>' + name + '</i></b> with the name:', '', 'Create Branch', (branchName) => {
-						runAction({ command: 'branchFromStash', repo: this.currentRepo, selector: selector, branchName: branchName }, 'Creating Branch');
+						runAction({ command: 'branchFromStash', repo: this.currentRepo, selector: selector, stashHash: hash, branchName: branchName }, 'Creating Branch');
 					}, target);
 				}
 			}, {
@@ -2346,7 +2399,7 @@ class GitGraphView {
 						value: this.config.dialogDefaults.popStash.reinstateIndex,
 						info: 'Attempt to reinstate the indexed changes, in addition to the working tree\'s changes.'
 					}], 'Yes, pop stash', (values) => {
-						runAction({ command: 'popStash', repo: this.currentRepo, selector: selector, reinstateIndex: <boolean>values[0] }, 'Popping Stash');
+						runAction({ command: 'popStash', repo: this.currentRepo, selector: selector, stashHash: hash, reinstateIndex: <boolean>values[0] }, 'Popping Stash');
 					}, target);
 				}
 			}, {
@@ -2354,7 +2407,7 @@ class GitGraphView {
 				visible: visibility.drop && !dropped,
 				onClick: () => {
 					dialog.showConfirmation('Are you sure you want to drop the stash <b><i>' + name + '</i></b>?', 'Yes, drop', () => {
-						runAction({ command: 'dropStash', repo: this.currentRepo, selector: selector }, 'Dropping Stash');
+						runAction({ command: 'dropStash', repo: this.currentRepo, selector: selector, stashHash: hash }, 'Dropping Stash');
 					}, target);
 				}
 			}
@@ -2801,9 +2854,15 @@ class GitGraphView {
 		}, target);
 	}
 
-	public showRebaseTodoEditor(items: ReadonlyArray<GG.RebaseTodoItem>) {
-		if (this.pendingRebaseTodo === null) return;
+	public showRebaseTodoEditor(msg: GG.ResponseGetRebaseTodoList) {
 		const ctx = this.pendingRebaseTodo;
+		if (ctx === null || msg.repo !== this.currentRepo || msg.repo !== ctx.repo || msg.obj !== ctx.obj) return;
+		const { items, preview } = msg;
+		if (msg.error !== null || items === null || preview === undefined) {
+			this.pendingRebaseTodo = null;
+			dialog.showError('Unable to get Rebase Todo List', msg.error, null, null);
+			return;
+		}
 
 		if (items.length === 0) {
 			dialog.showError('Nothing to rebase', 'There are no commits in the rebase range.', null, null);
@@ -2845,7 +2904,7 @@ class GitGraphView {
 				const action = (<HTMLSelectElement>row.querySelector('.todoAction select')!).value as GG.RebaseTodoAction;
 				entries.push({ hash: hash, action: action });
 			});
-			sendMessage({ command: 'rebaseInteractive', repo: ctx.repo, obj: ctx.obj, actionOn: ctx.actionOn, entries: entries, signoff: ctx.signoff, updateRefs: ctx.updateRefs });
+			sendMessage({ command: 'rebaseInteractive', repo: ctx.repo, obj: ctx.obj, actionOn: ctx.actionOn, entries: entries, preview: preview, signoff: ctx.signoff, updateRefs: ctx.updateRefs });
 			dialog.close();
 			cleanup();
 		}, 'Cancel', () => {
@@ -4353,8 +4412,7 @@ class GitGraphView {
 		if (height > windowHeight - 40) {
 			height = Math.max(windowHeight - 40, 100);
 			if (height !== this.gitRepos[this.currentRepo].cdvHeight) {
-				this.gitRepos[this.currentRepo].cdvHeight = height;
-				this.saveRepoState();
+				this.saveRepoStateValue(this.currentRepo, 'cdvHeight', height);
 			}
 		}
 
@@ -4409,7 +4467,7 @@ class GitGraphView {
 		const stopResizingCdvHeight: EventListener = (e) => {
 			if (prevY < 0) return;
 			processResizingCdvHeight(e);
-			this.saveRepoState();
+			this.saveRepoStateValue(this.currentRepo, 'cdvHeight', this.gitRepos[this.currentRepo].cdvHeight);
 			prevY = -1;
 			eventOverlay.remove();
 		};
@@ -4437,7 +4495,7 @@ class GitGraphView {
 		const stopDraggingCdvDivider: EventListener = (e) => {
 			if (minX < 0) return;
 			processDraggingCdvDivider(e);
-			this.saveRepoState();
+			this.saveRepoStateValue(this.currentRepo, 'cdvDivider', this.gitRepos[this.currentRepo].cdvDivider);
 			minX = -1;
 			eventOverlay.remove();
 		};
@@ -4591,8 +4649,7 @@ class GitGraphView {
 	}
 
 	private setFileViewType(type: GG.FileViewType) {
-		this.gitRepos[this.currentRepo].fileViewType = type;
-		this.saveRepoState();
+		this.saveRepoStateValue(this.currentRepo, 'fileViewType', type);
 	}
 
 	private changeFileViewType(type: GG.FileViewType) {
@@ -5039,7 +5096,7 @@ window.addEventListener('load', () => {
 				refreshOrDisplayError(msg.error, 'Unable to Apply Stash');
 				break;
 			case 'branchFromStash':
-				refreshOrDisplayError(msg.error, 'Unable to Create Branch from Stash');
+				refreshOrDisplayError(msg.error, 'Unable to Create Branch from Stash', false, true);
 				break;
 			case 'checkoutBranch':
 				if (!offerStashAndCheckout(msg.errors[msg.errors.length - 1], msg.request)) {
@@ -5058,6 +5115,7 @@ window.addEventListener('load', () => {
 				refreshOrDisplayError(msg.error, 'Unable to Clean Untracked Files');
 				break;
 			case 'commitDetails':
+				if (!gitGraph.isCurrentCommitDetailsResponse(msg)) break;
 				if (msg.commitDetails !== null) {
 					gitGraph.showCommitDetails(msg.commitDetails, gitGraph.createFileTree(msg.commitDetails.fileChanges, msg.codeReview), msg.avatar, msg.codeReview, msg.codeReview !== null ? msg.codeReview.lastViewedFile : null, msg.refresh);
 				} else {
@@ -5084,6 +5142,9 @@ window.addEventListener('load', () => {
 				break;
 			case 'revertCommits':
 				refreshOrDisplayError(msg.error, 'Unable to Revert Commits');
+				break;
+			case 'loadCommitParents':
+				gitGraph.processLoadCommitParentsResponse(msg);
 				break;
 			case 'loadCommitNotes':
 				gitGraph.showCommitNotes(msg.commitHash, msg.notes);
@@ -5144,6 +5205,9 @@ window.addEventListener('load', () => {
 			case 'deleteBranch':
 				handleResponseDeleteBranch(msg);
 				break;
+			case 'repoStateChanged':
+				gitGraph.applyRepoStateUpdate(msg.repo, msg.state);
+				break;
 			case 'deleteBranches':
 				refreshAndDisplayErrors(msg.errors, 'Unable to Delete Branches');
 				break;
@@ -5169,7 +5233,7 @@ window.addEventListener('load', () => {
 				refreshOrDisplayError(msg.error, 'Unable to Edit Commit Message');
 				break;
 			case 'dropStash':
-				refreshOrDisplayError(msg.error, 'Unable to Drop Stash');
+				refreshOrDisplayError(msg.error, 'Unable to Drop Stash', false, true);
 				break;
 			case 'editRemote':
 				refreshOrDisplayError(msg.error, 'Unable to Save Changes to Remote', true);
@@ -5228,7 +5292,7 @@ window.addEventListener('load', () => {
 				finishOrDisplayError(msg.error, 'Unable to Open Terminal', true);
 				break;
 			case 'popStash':
-				refreshOrDisplayError(msg.error, 'Unable to Pop Stash');
+				refreshOrDisplayError(msg.error, 'Unable to Pop Stash', false, true);
 				break;
 			case 'pruneRemote':
 				refreshOrDisplayError(msg.error, 'Unable to Prune Remote');
@@ -5264,11 +5328,7 @@ window.addEventListener('load', () => {
 				}
 				break;
 			case 'getRebaseTodoList':
-				if (msg.error === null && msg.items !== null) {
-					gitGraph.showRebaseTodoEditor(msg.items);
-				} else {
-					dialog.showError('Unable to get Rebase Todo List', msg.error, null, null);
-				}
+				gitGraph.showRebaseTodoEditor(msg);
 				break;
 			case 'rebaseInteractive':
 				if (msg.error === null) {
@@ -5393,11 +5453,12 @@ window.addEventListener('load', () => {
 		}, { type: TargetType.Repo }, 'Cancel', null, true);
 	}
 
-	function refreshOrDisplayError(error: GG.ErrorInfo, errorMessage: string, configChanges: boolean = false) {
+	function refreshOrDisplayError(error: GG.ErrorInfo, errorMessage: string, configChanges = false, refreshOnError = false) {
 		if (error === null) {
 			gitGraph.refresh(false, configChanges);
 		} else {
 			dialog.showError(errorMessage, error, null, null);
+			if (refreshOnError) gitGraph.refresh(false, configChanges);
 		}
 	}
 
@@ -6109,8 +6170,9 @@ function getBranchLabels(heads: ReadonlyArray<string>, remotes: ReadonlyArray<GG
 	if (initialState.config.referenceLabels.combineLocalAndRemoteBranchLabels) {
 		let remainingRemoteLabels = [];
 		for (let i = 0; i < remotes.length; i++) {
-			if (remotes[i].remote !== null) { // If the remote of the remote branch ref is known
-				let branchName = remotes[i].name.substring(remotes[i].remote!.length + 1);
+			const { name, remote, branch } = remotes[i];
+			if (remote !== null && name.startsWith(remote + '/') && branch === undefined) {
+				const branchName = name.slice(remote.length + 1);
 				if (typeof headLookup[branchName] === 'number') {
 					headLabels[headLookup[branchName]].remotes.push(remotes[i].remote!);
 					continue;

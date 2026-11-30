@@ -1,6 +1,8 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as https from 'https';
+import type { IncomingMessage } from 'http';
+import { getGitLabComAvatarToken } from './config';
 import { DataSource } from './dataSource';
 import { ExtensionState } from './extensionState';
 import { Logger } from './logger';
@@ -215,59 +217,47 @@ export class AvatarManager extends Disposable {
 			? avatarRequest.commits.length - 1 - avatarRequest.attempts
 			: Math.round((4 - avatarRequest.attempts) * 0.25 * (avatarRequest.commits.length - 1));
 
-		let triggeredOnError = false;
-		const onError = () => {
-			if (!triggeredOnError) {
-				// If an error occurs, try again after 5 minutes
-				triggeredOnError = true;
-				this.githubTimeout = t + 300000;
-				this.queue.addItem(avatarRequest, this.githubTimeout, false);
-			}
-		};
-
-		https.get({
+		getAvatarResponse({
 			hostname: 'api.github.com', path: '/repos/' + owner + '/' + repo + '/commits/' + avatarRequest.commits[commitIndex],
 			headers: { 'User-Agent': 'vscode-git-graph' },
-			agent: false, timeout: 15000
-		}, (res) => {
-			let respBody = '';
-			res.on('data', (chunk: Buffer) => { respBody += chunk; });
-			res.on('end', async () => {
-				if (res.headers['x-ratelimit-remaining'] === '0') {
-					// If the GitHub Api rate limit was reached, store the github timeout to prevent subsequent requests
-					this.githubTimeout = parseInt(<string>res.headers['x-ratelimit-reset']) * 1000;
-					this.logger.log('GitHub API Rate Limit Reached - Paused fetching from GitHub until the Rate Limit is reset');
-				}
+			agent: false
+		}, async (res, body) => {
+			if (res.headers['x-ratelimit-remaining'] === '0') {
+				// If the GitHub Api rate limit was reached, store the github timeout to prevent subsequent requests
+				this.githubTimeout = parseInt(<string>res.headers['x-ratelimit-reset']) * 1000;
+				this.logger.log('GitHub API Rate Limit Reached - Paused fetching from GitHub until the Rate Limit is reset');
+			}
 
-				if (res.statusCode === 200) { // Success
-					let commit: any = JSON.parse(respBody);
-					if (commit.author && commit.author.avatar_url) { // Avatar url found
-						let img = await this.downloadAvatarImage(avatarRequest.email, commit.author.avatar_url + '&size=162');
-						if (img !== null) {
-							this.saveAvatar(avatarRequest.email, img, false);
-						} else {
-							this.logger.log('Failed to download avatar from GitHub for ' + maskEmail(avatarRequest.email));
-						}
-						return;
+			if (res.statusCode === 200) { // Success
+				const commit = JSON.parse(body.toString());
+				if (typeof commit?.author?.avatar_url === 'string') { // Avatar url found
+					let img = await this.downloadAvatarImage(avatarRequest.email, commit.author.avatar_url + '&size=162');
+					if (img !== null) {
+						this.saveAvatar(avatarRequest.email, img, false);
+					} else {
+						this.logger.log('Failed to download avatar from GitHub for ' + maskEmail(avatarRequest.email));
 					}
-				} else if (res.statusCode === 403) {
-					// Rate limit reached, try again after timeout
-					this.queue.addItem(avatarRequest, this.githubTimeout, false);
-					return;
-				} else if (res.statusCode === 422 && avatarRequest.commits.length > avatarRequest.attempts + 1 && avatarRequest.attempts < 4) {
-					// Commit not found on remote, try again with the next commit if less than 5 attempts have been made
-					this.queue.addItem(avatarRequest, 0, true);
-					return;
-				} else if (res.statusCode! >= 500) {
-					// If server error, try again after 10 minutes
-					this.githubTimeout = t + 600000;
-					this.queue.addItem(avatarRequest, this.githubTimeout, false);
 					return;
 				}
-				this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
-			});
-			res.on('error', onError);
-		}).on('error', onError);
+			} else if (res.statusCode === 403) {
+				// Rate limit reached, try again after timeout
+				this.queue.addItem(avatarRequest, this.githubTimeout, false);
+				return;
+			} else if (res.statusCode === 422 && avatarRequest.commits.length > avatarRequest.attempts + 1 && avatarRequest.attempts < 4) {
+				// Commit not found on remote, try again with the next commit if less than 5 attempts have been made
+				this.queue.addItem(avatarRequest, 0, true);
+				return;
+			} else if ((res.statusCode ?? 0) >= 500) {
+				// If server error, try again after 10 minutes
+				this.githubTimeout = t + 600000;
+				this.queue.addItem(avatarRequest, this.githubTimeout, false);
+				return;
+			}
+			this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
+		}, () => {
+			this.githubTimeout = t + 300000;
+			this.queue.addItem(avatarRequest, this.githubTimeout, false);
+		});
 	}
 
 	/**
@@ -285,55 +275,46 @@ export class AvatarManager extends Disposable {
 
 		this.logger.log('Requesting Avatar for ' + maskEmail(avatarRequest.email) + ' from GitLab');
 
-		let triggeredOnError = false;
-		const onError = () => {
-			if (!triggeredOnError) {
-				// If an error occurs, try again after 5 minutes
-				triggeredOnError = true;
-				this.gitLabTimeout = t + 300000;
-				this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
+		const token = getGitLabComAvatarToken();
+		getAvatarResponse({
+			hostname: 'gitlab.com', path: '/api/v4/users?search=' + encodeURIComponent(avatarRequest.email),
+			headers: token === null
+				? { 'User-Agent': 'vscode-git-graph' }
+				: { 'User-Agent': 'vscode-git-graph', 'Private-Token': token },
+			agent: false
+		}, async (res, body) => {
+			if (res.headers['ratelimit-remaining'] === '0') {
+				// If the GitLab Api rate limit was reached, store the gitlab timeout to prevent subsequent requests
+				this.gitLabTimeout = parseInt(<string>res.headers['ratelimit-reset']) * 1000;
+				this.logger.log('GitLab API Rate Limit Reached - Paused fetching from GitLab until the Rate Limit is reset');
 			}
-		};
 
-		https.get({
-			hostname: 'gitlab.com', path: '/api/v4/users?search=' + avatarRequest.email,
-			headers: { 'User-Agent': 'vscode-git-graph', 'Private-Token': 'w87U_3gAxWWaPtFgCcus' }, // Token only has read access
-			agent: false, timeout: 15000
-		}, (res) => {
-			let respBody = '';
-			res.on('data', (chunk: Buffer) => { respBody += chunk; });
-			res.on('end', async () => {
-				if (res.headers['ratelimit-remaining'] === '0') {
-					// If the GitLab Api rate limit was reached, store the gitlab timeout to prevent subsequent requests
-					this.gitLabTimeout = parseInt(<string>res.headers['ratelimit-reset']) * 1000;
-					this.logger.log('GitLab API Rate Limit Reached - Paused fetching from GitLab until the Rate Limit is reset');
-				}
-
-				if (res.statusCode === 200) { // Success
-					let users: any = JSON.parse(respBody);
-					if (users.length > 0 && users[0].avatar_url) { // Avatar url found
-						let img = await this.downloadAvatarImage(avatarRequest.email, users[0].avatar_url);
-						if (img !== null) {
-							this.saveAvatar(avatarRequest.email, img, false);
-						} else {
-							this.logger.log('Failed to download avatar from GitLab for ' + maskEmail(avatarRequest.email));
-						}
-						return;
+			if (res.statusCode === 200) { // Success
+				const users = JSON.parse(body.toString());
+				if (Array.isArray(users) && typeof users[0]?.avatar_url === 'string') { // Avatar url found
+					let img = await this.downloadAvatarImage(avatarRequest.email, users[0].avatar_url);
+					if (img !== null) {
+						this.saveAvatar(avatarRequest.email, img, false);
+					} else {
+						this.logger.log('Failed to download avatar from GitLab for ' + maskEmail(avatarRequest.email));
 					}
-				} else if (res.statusCode === 429) {
-					// Rate limit reached, try again after timeout
-					this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
-					return;
-				} else if (res.statusCode! >= 500) {
-					// If server error, try again after 10 minutes
-					this.gitLabTimeout = t + 600000;
-					this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
 					return;
 				}
-				this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
-			});
-			res.on('error', onError);
-		}).on('error', onError);
+			} else if (res.statusCode === 429) {
+				// Rate limit reached, try again after timeout
+				this.queue.addItem(avatarRequest, this.gitLabTimeout > t ? this.gitLabTimeout : t + 300000, false);
+				return;
+			} else if ((res.statusCode ?? 0) >= 500) {
+				// If server error, try again after 10 minutes
+				this.gitLabTimeout = t + 600000;
+				this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
+				return;
+			}
+			this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
+		}, () => {
+			this.gitLabTimeout = t + 300000;
+			this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
+		});
 	}
 
 	/**
@@ -363,45 +344,31 @@ export class AvatarManager extends Disposable {
 	 * @param imageUrl The URL the avatar can be downloaded from.
 	 * @returns A promise that resolves to the image name of the avatar on disk, or NULL if downloading failed.
 	 */
-	private downloadAvatarImage(email: string, imageUrl: string) {
-		return (new Promise<string | null>((resolve) => {
-			const hash = crypto.createHash('md5').update(email).digest('hex');
-			let imgUrl: URL;
-			try {
-				imgUrl = new URL(imageUrl);
-			} catch {
-				resolve(null);
-				return;
-			}
+	private downloadAvatarImage(email: string, imageUrl: string): Promise<string | null> {
+		let url: URL;
+		try {
+			url = new URL(imageUrl);
+		} catch {
+			return Promise.resolve(null);
+		}
+		if (url.protocol !== 'https:') return Promise.resolve(null);
 
-			let completed = false;
-			const complete = (fileName: string | null = null) => {
-				if (!completed) {
-					completed = true;
-					resolve(fileName);
-				}
-			};
-
-			https.get({
-				hostname: imgUrl.hostname, path: imgUrl.pathname + imgUrl.search,
+		return new Promise((resolve) => {
+			getAvatarResponse({
+				hostname: url.hostname, path: url.pathname + url.search,
 				headers: { 'User-Agent': 'vscode-git-graph' },
-				agent: false, timeout: 15000
-			}, (res) => {
-				let imageBufferArray: Buffer[] = [];
-				res.on('data', (chunk: Buffer) => { imageBufferArray.push(chunk); });
-				res.on('end', () => {
-					if (res.statusCode === 200) { // If success response, save the image to the avatar folder
-						let format = res.headers['content-type']!.split('/')[1];
-						fs.writeFile(this.avatarStorageFolder + '/' + hash + '.' + format, Buffer.concat(imageBufferArray), err => {
-							complete(err ? null : hash + '.' + format);
-						});
-					} else {
-						complete();
-					}
-				});
-				res.on('error', complete);
-			}).on('error', complete);
-		})).catch(() => null);
+				agent: false
+			}, async (res, body) => {
+				const type = res.headers['content-type']?.split(';', 1)[0].trim();
+				const format = type?.match(/^image\/(png|jpe?g|gif|webp|avif)$/i)?.[1].toLowerCase();
+				if (res.statusCode !== 200 || format === undefined) {
+					resolve(null);
+					return;
+				}
+				const fileName = crypto.createHash('md5').update(email).digest('hex') + '.' + format;
+				fs.writeFile(this.avatarStorageFolder + '/' + fileName, body, err => resolve(err ? null : fileName));
+			}, () => resolve(null));
+		});
 	}
 
 	/**
@@ -456,6 +423,40 @@ export class AvatarManager extends Disposable {
 		);
 	}
 }
+
+function getAvatarResponse(options: https.RequestOptions, onResponse: (response: IncomingMessage, body: Buffer) => Promise<void>, onError: () => void) {
+	let complete = false;
+	let deadline: ReturnType<typeof setTimeout>;
+	const finish = () => {
+		if (complete) return false;
+		complete = true;
+		clearTimeout(deadline);
+		return true;
+	};
+	const fail = () => {
+		if (finish()) onError();
+	};
+
+	try {
+		deadline = setTimeout(() => {
+			fail();
+			request.destroy();
+		}, 15000);
+		const request = https.get({ ...options, timeout: 15000 }, (response) => {
+			const chunks: Buffer[] = [];
+			response.on('data', (chunk: Buffer) => chunks.push(chunk));
+			response.on('end', () => {
+				if (finish()) void onResponse(response, Buffer.concat(chunks)).catch(onError);
+			});
+			response.on('error', fail);
+			response.on('aborted', fail);
+		});
+		request.on('error', fail);
+	} catch {
+		fail();
+	}
+}
+
 
 /**
  * Represents a queue of avatar requests, ordered by their `checkAfter` value.

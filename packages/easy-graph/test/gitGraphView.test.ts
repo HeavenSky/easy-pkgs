@@ -705,13 +705,14 @@ describe('GitGraphView', () => {
 				onDidReceiveMessage({
 					command: 'applyStash',
 					repo: '/path/to/repo',
+					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
 					selector: 'refs/stash@{0}',
 					reinstateIndex: true
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnApplyStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', true);
+					expect(spyOnApplyStash).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true);
 					expect(messages).toStrictEqual([
 						{
 							command: 'applyStash',
@@ -733,13 +734,14 @@ describe('GitGraphView', () => {
 				onDidReceiveMessage({
 					command: 'branchFromStash',
 					repo: '/path/to/repo',
+					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
 					selector: 'refs/stash@{0}',
 					branchName: 'new-branch'
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnBranchFromStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', 'new-branch');
+					expect(spyOnBranchFromStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', 'new-branch', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 					expect(messages).toStrictEqual([
 						{
 							command: 'branchFromStash',
@@ -1245,6 +1247,7 @@ describe('GitGraphView', () => {
 				// Run
 				onDidReceiveMessage({
 					command: 'commitDetails',
+					requestId: 1,
 					repo: '/path/to/repo',
 					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
 					hasParents: true,
@@ -1262,6 +1265,9 @@ describe('GitGraphView', () => {
 					expect(messages).toStrictEqual([
 						{
 							command: 'commitDetails',
+							requestId: 1,
+							repo: '/path/to/repo',
+							uncommittedGroup: 'all',
 							commitDetails: null,
 							avatar: getAvatarImageResolvedValue,
 							codeReview: getCodeReviewResolvedValue,
@@ -1283,6 +1289,7 @@ describe('GitGraphView', () => {
 				// Run
 				onDidReceiveMessage({
 					command: 'commitDetails',
+					requestId: 1,
 					repo: '/path/to/repo',
 					commitHash: utils.UNCOMMITTED,
 					hasParents: true,
@@ -1300,6 +1307,9 @@ describe('GitGraphView', () => {
 					expect(messages).toStrictEqual([
 						{
 							command: 'commitDetails',
+							requestId: 1,
+							repo: '/path/to/repo',
+							uncommittedGroup: 'all',
 							commitDetails: null,
 							avatar: null,
 							codeReview: null,
@@ -1319,6 +1329,7 @@ describe('GitGraphView', () => {
 				// Run
 				onDidReceiveMessage({
 					command: 'commitDetails',
+					requestId: 1,
 					repo: '/path/to/repo',
 					commitHash: utils.UNCOMMITTED,
 					hasParents: true,
@@ -1334,6 +1345,9 @@ describe('GitGraphView', () => {
 					expect(messages).toStrictEqual([
 						{
 							command: 'commitDetails',
+							requestId: 1,
+							repo: '/path/to/repo',
+							uncommittedGroup: 'staged',
 							commitDetails: null,
 							avatar: null,
 							codeReview: null,
@@ -1362,6 +1376,7 @@ describe('GitGraphView', () => {
 				// Run
 				onDidReceiveMessage({
 					command: 'commitDetails',
+					requestId: 1,
 					repo: '/path/to/repo',
 					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
 					hasParents: true,
@@ -1379,6 +1394,9 @@ describe('GitGraphView', () => {
 					expect(messages).toStrictEqual([
 						{
 							command: 'commitDetails',
+							requestId: 1,
+							repo: '/path/to/repo',
+							uncommittedGroup: 'all',
 							commitDetails: null,
 							avatar: null,
 							codeReview: getCodeReviewResolvedValue,
@@ -2040,12 +2058,13 @@ describe('GitGraphView', () => {
 				onDidReceiveMessage({
 					command: 'dropStash',
 					repo: '/path/to/repo',
+					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
 					selector: 'refs/stash@{0}'
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDropStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}');
+					expect(spyOnDropStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 					expect(messages).toStrictEqual([
 						{
 							command: 'dropStash',
@@ -2852,7 +2871,7 @@ describe('GitGraphView', () => {
 				await waitForExpect(() => {
 					expect(spyOnGetRepoInfo).toHaveBeenCalledWith('/path/to/repo', true, false, ['upstream']);
 					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith('/path/to/repo');
-					expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/repo');
+					expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/repo', true);
 					expect(spyOnSetLastActiveRepo).not.toHaveBeenCalled();
 					expect(spyOnRepoFileWatcherStart).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
@@ -2909,7 +2928,7 @@ describe('GitGraphView', () => {
 				await waitForExpect(() => {
 					expect(spyOnGetRepoInfo).toHaveBeenCalledWith('/path/to/repo', true, false, ['upstream']);
 					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith('/path/to/repo');
-					expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/repo');
+					expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/repo', true);
 					expect(spyOnSetLastActiveRepo).not.toHaveBeenCalled();
 					expect(spyOnRepoFileWatcherStart).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
@@ -3353,13 +3372,14 @@ describe('GitGraphView', () => {
 				onDidReceiveMessage({
 					command: 'popStash',
 					repo: '/path/to/repo',
+					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
 					selector: 'refs/stash@{0}',
 					reinstateIndex: true
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPopStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', true);
+					expect(spyOnPopStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', true, '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
 					expect(messages).toStrictEqual([
 						{
 							command: 'popStash',
@@ -3746,7 +3766,7 @@ describe('GitGraphView', () => {
 				// Setup
 				const repoState = mockRepoState();
 				const spyOnSetRepoState = vi.spyOn(repoManager, 'setRepoState');
-				spyOnSetRepoState.mockImplementationOnce(() => { });
+				spyOnSetRepoState.mockReturnValueOnce(true);
 
 				// Run
 				onDidReceiveMessage({
@@ -3758,7 +3778,7 @@ describe('GitGraphView', () => {
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnSetRepoState).toHaveBeenCalledWith('/path/to/repo', repoState);
-					expect(messages).toHaveLength(0);
+					expect(messages).toStrictEqual([{ command: 'repoStateChanged', repo: '/path/to/repo', state: repoState }]);
 				});
 			});
 		});

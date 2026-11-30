@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { DataSource } from './dataSource';
 import { GitFileStatus } from './types';
-import { UNCOMMITTED, abbrevCommit, getPathFromStr, showErrorMessage } from './utils';
+import { INDEX, UNCOMMITTED, abbrevCommit, getPathFromStr, showErrorMessage } from './utils';
 import { Disposable, toDisposable } from './utils/disposable';
 
 export const enum DiffSide {
@@ -17,6 +17,7 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 	public static scheme = 'easy-graph';
 	private readonly dataSource: DataSource;
 	private readonly docs = new Map<string, DiffDocument>();
+	private readonly indexWatches = new Map<string, { uris: Map<string, vscode.Uri>, watcher?: vscode.FileSystemWatcher }>();
 	private readonly onDidChangeEventEmitter = new vscode.EventEmitter<vscode.Uri>();
 
 	/**
@@ -28,9 +29,22 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 		this.dataSource = dataSource;
 
 		this.registerDisposables(
-			vscode.workspace.onDidCloseTextDocument((doc) => this.docs.delete(doc.uri.toString())),
+			vscode.workspace.onDidCloseTextDocument((doc) => {
+				const key = doc.uri.toString();
+				this.docs.delete(key);
+				for (const [repo, entry] of this.indexWatches) {
+					if (entry.uris.delete(key) && entry.uris.size === 0) {
+						entry.watcher?.dispose();
+						this.indexWatches.delete(repo);
+					}
+				}
+			}),
 			this.onDidChangeEventEmitter,
-			toDisposable(() => this.docs.clear())
+			toDisposable(() => {
+				this.docs.clear();
+				for (const entry of this.indexWatches.values()) entry.watcher?.dispose();
+				this.indexWatches.clear();
+			})
 		);
 	}
 
@@ -58,10 +72,13 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 			return '';
 		}
 
+		const isIndex = request.commit === INDEX && request.patch !== true;
+		if (isIndex) this.watchIndex(request.repo, uri);
+
 		return (request.patch === true ? this.dataSource.getCommitShowPatch(request.repo, request.commit) : this.dataSource.getCommitFile(request.repo, request.commit, request.filePath)).then(
 			(contents) => {
 				const document = new DiffDocument(contents);
-				this.docs.set(uri.toString(), document);
+				if (!isIndex) this.docs.set(uri.toString(), document);
 				return document.value;
 			},
 			(errorMessage) => {
@@ -69,6 +86,30 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 				return '';
 			}
 		);
+	}
+
+	private watchIndex(repo: string, uri: vscode.Uri) {
+		const current = this.indexWatches.get(repo);
+		if (current !== undefined) {
+			current.uris.set(uri.toString(), uri);
+			return;
+		}
+
+		const entry: { uris: Map<string, vscode.Uri>, watcher?: vscode.FileSystemWatcher } = { uris: new Map([[uri.toString(), uri]]) };
+		this.indexWatches.set(repo, entry);
+		void this.dataSource.getIndexPath(repo).then((indexPath) => {
+			if (this.indexWatches.get(repo) !== entry) return;
+			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(indexPath)), path.basename(indexPath)));
+			entry.watcher = watcher;
+			const refresh = () => {
+				for (const openUri of entry.uris.values()) this.onDidChangeEventEmitter.fire(openUri);
+			};
+			watcher.onDidCreate(refresh);
+			watcher.onDidChange(refresh);
+			watcher.onDidDelete(refresh);
+		}).catch(() => {
+			if (this.indexWatches.get(repo) === entry) this.indexWatches.delete(repo);
+		});
 	}
 }
 

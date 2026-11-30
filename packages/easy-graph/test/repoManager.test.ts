@@ -596,7 +596,7 @@ describe('RepoManager', () => {
 			// Assert
 			await waitForExpect(() => {
 				expect(spyOnRepoRoot).toHaveBeenCalledTimes(2);
-				expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/workspace-folder1/repo');
+				expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/workspace-folder1/repo', true);
 				expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/workspace-folder1');
 				expect(repoManager.getRepos()).toStrictEqual({
 					'/path/to/workspace-folder1/repo': mockRepoState({ workspaceFolderIndex: 0 })
@@ -616,7 +616,7 @@ describe('RepoManager', () => {
 
 			// Assert
 			expect(spyOnRepoRoot).toHaveBeenCalledTimes(1);
-			expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to');
+			expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to', true);
 			expect(repoManager.getRepos()).toStrictEqual({
 				'/path/to': mockRepoState({ workspaceFolderIndex: 0 })
 			});
@@ -1072,6 +1072,23 @@ describe('RepoManager', () => {
 	});
 
 	describe('checkReposExist', () => {
+		it('Git 探测失败时保留仓库状态', async () => {
+			const repo = '/path/to/workspace-folder1';
+			mockRepositoryWithNoSubmodules();
+			const repoManager = await constructRepoManagerAndWaitUntilStarted([repo], [repo]);
+			try {
+				const state = repoManager.getRepos()[repo];
+				spyOnSaveRepos.mockClear();
+				spyOnRepoRoot.mockResolvedValueOnce(undefined);
+
+				expect(await repoManager.checkReposExist()).toBe(false);
+				expect(repoManager.getRepos()[repo]).toEqual(state);
+				expect(spyOnSaveRepos).not.toHaveBeenCalled();
+			} finally {
+				repoManager.dispose();
+			}
+		});
+
 		it('Should remove any repositories that no longer exist', async () => {
 			// Setup
 			mockRepositoryWithNoSubmodules();

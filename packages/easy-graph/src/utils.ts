@@ -2,7 +2,7 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { getConfig } from './config';
+import { GITLAB_COM_TOKEN_ENV, getConfig, getGitProcessEnvironment } from './config';
 import { DataSource } from './dataSource';
 import { DiffDocProvider, DiffSide, decodeDiffDocUri, encodeDiffDocUri, encodePatchDocUri } from './diffDocProvider';
 import { ExtensionState } from './extensionState';
@@ -24,7 +24,7 @@ const FS_REGEX = /\\/g;
  * @returns The normalised path.
  */
 export function getPathFromUri(uri: vscode.Uri) {
-	return uri.fsPath.replace(FS_REGEX, '/');
+	return getPathFromStr(uri.fsPath);
 }
 
 /**
@@ -33,7 +33,7 @@ export function getPathFromUri(uri: vscode.Uri) {
  * @returns The normalised path.
  */
 export function getPathFromStr(str: string) {
-	return str.replace(FS_REGEX, '/');
+	return process.platform === 'win32' ? str.replace(FS_REGEX, '/') : str;
 }
 
 /**
@@ -297,7 +297,7 @@ export function savePatch(repo: string, commitHashes: ReadonlyArray<string>, dat
 	return vscode.window.showSaveDialog({
 		defaultUri: vscode.Uri.file(path.join(repo, fileName)),
 		saveLabel: 'Save Patch',
-		filters: { 'Patch': ['patch', 'diff'] }
+		filters: commitHashes.length === 1 ? { 'Mailbox Patch': ['patch'], 'Git Diff': ['diff'] } : { 'Mailbox Patch': ['patch'] }
 	}).then(
 		(uri) => uri ? dataSource.savePatch(repo, commitHashes, uri.fsPath) : null,
 		() => 'Visual Studio Code was unable to display the save dialog.'
@@ -775,7 +775,7 @@ export function openGitTerminal(cwd: string, gitPath: string, command: string | 
 	const options: vscode.TerminalOptions = {
 		cwd: cwd,
 		name: 'Easy Graph: ' + name,
-		env: Object.assign(terminalEnv, env)
+		env: { ...terminalEnv, ...env, [GITLAB_COM_TOKEN_ENV]: null }
 	};
 	const shell = getConfig().integratedTerminalShell;
 	if (shell !== '') options.shellPath = shell;
@@ -990,7 +990,8 @@ export async function findGit(extensionState: ExtensionState) {
  */
 function findGitOnDarwin() {
 	return new Promise<GitExecutable>((resolve, reject) => {
-		cp.exec('which git', (err, stdout) => {
+		const options = { env: getGitProcessEnvironment(), timeout: 120000 };
+		cp.exec('which git', options, (err, stdout) => {
 			if (err) return reject();
 
 			const path = stdout.trim();
@@ -998,7 +999,7 @@ function findGitOnDarwin() {
 				getGitExecutable(path).then((exec) => resolve(exec), () => reject());
 			} else {
 				// must check if XCode is installed
-				cp.exec('xcode-select -p', (err: any) => {
+				cp.exec('xcode-select -p', options, (err: any) => {
 					if (err && err.code === 2) {
 						// git is not installed, and launching /usr/bin/git will prompt the user to install it
 						reject();
@@ -1062,7 +1063,7 @@ function isExecutable(path: string) {
  */
 export function getGitExecutable(path: string) {
 	return new Promise<GitExecutable>((resolve, reject) => {
-		resolveSpawnOutput(cp.spawn(path, ['--version'])).then((values) => {
+		resolveSpawnOutput(cp.spawn(path, ['--version'], { env: getGitProcessEnvironment(), timeout: 120000 })).then((values) => {
 			if (values[0].code === 0) {
 				resolve({ path: path, version: values[1].toString().trim().replace(/^git version /, '') });
 			} else {

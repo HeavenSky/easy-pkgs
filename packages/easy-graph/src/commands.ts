@@ -518,7 +518,7 @@ export class CommandManager extends Disposable {
 		}
 
 		const relativePath = absPath.startsWith(repo + '/') ? absPath.substring(repo.length + 1) : absPath.substring(repo.length);
-		const loadViewTo = { repo: repo, pathFilter: relativePath };
+		const loadViewTo = { repo: repo, pathFilter: [relativePath] };
 
 		const config = getConfig();
 		if (config.viewLocation === 'panel') {

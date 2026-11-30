@@ -23,7 +23,8 @@ export interface GitCommitTag {
 
 export interface GitCommitRemote {
 	readonly name: string;
-	readonly remote: string | null; // null => remote not found, otherwise => remote name
+	readonly remote: string | null; // null => remote not known uniquely
+	readonly branch?: string; // Branch name on the remote, resolved from the fetch refspec
 }
 
 export interface GitCommitStash {
@@ -113,6 +114,7 @@ export type GitRepoConfigBranches = { [branchName: string]: GitRepoConfigBranch 
 export interface ActionedUser {
 	name: string;
 	email: string;
+	readonly id?: string; // Author filter identity
 };
 export interface GitRepoConfigBranch {
 	readonly pushRemote: string | null;
@@ -233,7 +235,7 @@ export interface GitRepoState {
 	simplifyByDecoration: BooleanOverride;
 	showStashes: BooleanOverride;
 	showTags: BooleanOverride;
-	pathFilter: string | null;
+	pathFilter: string | readonly string[] | null;
 	authorFilter: string[] | null;
 	customLogArgs: string;
 	workspaceFolderIndex: number | null;
@@ -340,7 +342,7 @@ export type LoadGitGraphViewTo = {
 		readonly compareWithHash: string | null
 	},
 	readonly runCommandOnLoad?: 'fetch',
-	readonly pathFilter?: string,
+	readonly pathFilter?: string | readonly string[],
 	readonly scrollToCommit?: string // Scroll to (and flash) this commit, loading more commits if needed
 } | null;
 
@@ -710,6 +712,7 @@ export interface ResponseAddTag extends ResponseWithMultiErrorInfo {
 export interface RequestApplyStash extends RepoRequest {
 	readonly command: 'applyStash';
 	readonly selector: string;
+	readonly stashHash: string;
 	readonly reinstateIndex: boolean;
 }
 export interface ResponseApplyStash extends ResponseWithErrorInfo {
@@ -719,6 +722,7 @@ export interface ResponseApplyStash extends ResponseWithErrorInfo {
 export interface RequestBranchFromStash extends RepoRequest {
 	readonly command: 'branchFromStash';
 	readonly selector: string;
+	readonly stashHash: string;
 	readonly branchName: string;
 }
 export interface ResponseBranchFromStash extends ResponseWithErrorInfo {
@@ -777,8 +781,22 @@ export interface ResponseCleanUntrackedFiles extends ResponseWithErrorInfo {
 	readonly command: 'cleanUntrackedFiles';
 }
 
+export interface RequestLoadCommitParents extends RepoRequest {
+	readonly command: 'loadCommitParents';
+	readonly commitHash: string;
+	readonly requestId: number;
+}
+export interface ResponseLoadCommitParents extends BaseMessage {
+	readonly command: 'loadCommitParents';
+	readonly repo: string;
+	readonly commitHash: string;
+	readonly requestId: number;
+	readonly parents: readonly string[] | null;
+}
+
 export interface RequestCommitDetails extends RepoRequest {
 	readonly command: 'commitDetails';
+	readonly requestId: number;
 	readonly commitHash: string;
 	readonly hasParents: boolean;
 	readonly stash: GitCommitStash | null; // null => request is for a commit, otherwise => request is for a stash
@@ -787,7 +805,10 @@ export interface RequestCommitDetails extends RepoRequest {
 	readonly refresh: boolean;
 }
 export interface ResponseCommitDetails extends ResponseWithErrorInfo {
+	readonly repo: string;
+	readonly uncommittedGroup: UncommittedGroup;
 	readonly command: 'commitDetails';
+	readonly requestId: number;
 	readonly commitDetails: GitCommitDetails | null;
 	readonly avatar: string | null;
 	readonly codeReview: CodeReview | null;
@@ -921,6 +942,7 @@ export interface RequestDeleteRemoteBranch extends RepoRequest {
 	readonly command: 'deleteRemoteBranch';
 	readonly branchName: string;
 	readonly remote: string;
+	readonly trackingRef?: string;
 }
 export interface ResponseDeleteRemoteBranch extends ResponseWithErrorInfo {
 	readonly command: 'deleteRemoteBranch';
@@ -974,6 +996,7 @@ export interface ResponseSquashCommits extends ResponseWithErrorInfo {
 export interface RequestDropStash extends RepoRequest {
 	readonly command: 'dropStash';
 	readonly selector: string;
+	readonly stashHash: string;
 }
 export interface ResponseDropStash extends ResponseWithErrorInfo {
 	readonly command: 'dropStash';
@@ -1045,6 +1068,7 @@ export interface RequestFetchIntoLocalBranch extends RepoRequest {
 	readonly remoteBranch: string;
 	readonly localBranch: string;
 	readonly force: boolean;
+	readonly trackingRef?: string;
 }
 export interface ResponseFetchIntoLocalBranch extends ResponseWithErrorInfo {
 	readonly command: 'fetchIntoLocalBranch';
@@ -1064,7 +1088,7 @@ export interface RequestLoadCommits extends RepoRequest {
 	readonly remotes: ReadonlyArray<string>;
 	readonly hideRemotes: ReadonlyArray<string>;
 	readonly stashes: ReadonlyArray<GitStash>;
-	readonly pathFilter: string | null;
+	readonly pathFilter: string | readonly string[] | null;
 	readonly messageFilter?: string | null;
 	readonly logFilter?: LogFilter;
 }
@@ -1222,6 +1246,7 @@ export interface RequestNavigateHistory extends BaseMessage {
 export interface RequestPopStash extends RepoRequest {
 	readonly command: 'popStash';
 	readonly selector: string;
+	readonly stashHash: string;
 	readonly reinstateIndex: boolean;
 }
 export interface ResponsePopStash extends ResponseWithErrorInfo {
@@ -1243,6 +1268,7 @@ export interface RequestPullBranch extends RepoRequest {
 	readonly createNewCommit: boolean;
 	readonly squash: boolean;
 	readonly noVerify: boolean;
+	readonly trackingRef?: string;
 }
 export interface ResponsePullBranch extends ResponseWithErrorInfo {
 	readonly command: 'pullBranch';
@@ -1336,6 +1362,11 @@ export interface ResponseRebase extends ResponseWithErrorInfo {
 	readonly actionOn: RebaseActionOn;
 	readonly interactive: boolean;
 }
+export interface RebaseTodoPreview {
+	readonly head: string;
+	readonly onto: string;
+	readonly commits: readonly string[];
+}
 export interface RequestGetRebaseTodoList extends RepoRequest {
 	readonly command: 'getRebaseTodoList';
 	readonly obj: string;
@@ -1344,6 +1375,9 @@ export interface RequestGetRebaseTodoList extends RepoRequest {
 export interface ResponseGetRebaseTodoList extends BaseMessage {
 	readonly command: 'getRebaseTodoList';
 	readonly items: ReadonlyArray<RebaseTodoItem> | null;
+	readonly preview?: RebaseTodoPreview;
+	readonly repo: string;
+	readonly obj: string;
 	readonly error: ErrorInfo;
 }
 export interface RequestRebaseInteractive extends RepoRequest {
@@ -1353,6 +1387,7 @@ export interface RequestRebaseInteractive extends RepoRequest {
 	readonly entries: ReadonlyArray<RebaseTodoEntry>;
 	readonly signoff: boolean;
 	readonly updateRefs?: boolean;
+	readonly preview: RebaseTodoPreview;
 }
 export interface ResponseRebaseInteractive extends ResponseWithErrorInfo {
 	readonly command: 'rebaseInteractive';
@@ -1567,7 +1602,12 @@ export interface ResponseSetGlobalViewState extends ResponseWithErrorInfo {
 
 export interface RequestSetRepoState extends RepoRequest {
 	readonly command: 'setRepoState';
-	readonly state: GitRepoState;
+	readonly state: Partial<GitRepoState>;
+}
+export interface ResponseRepoStateChanged extends BaseMessage {
+	readonly command: 'repoStateChanged';
+	readonly repo: string;
+	readonly state: Partial<GitRepoState>;
 }
 
 export interface RequestSetWorkspaceViewState extends BaseMessage {
@@ -1720,6 +1760,7 @@ export type RequestMessage =
 	| RequestFetch
 	| RequestFetchAvatar
 	| RequestFetchIntoLocalBranch
+	| RequestLoadCommitParents
 	| RequestLoadCommits
 	| RequestResolveCommit
 	| RequestLoadConfig
@@ -1809,6 +1850,7 @@ export type ResponseMessage =
 	| ResponseFetch
 	| ResponseFetchAvatar
 	| ResponseFetchIntoLocalBranch
+	| ResponseLoadCommitParents
 	| ResponseLoadCommits
 	| ResponseResolveCommit
 	| ResponseLoadConfig
@@ -1835,6 +1877,7 @@ export type ResponseMessage =
 	| ResponseRefresh
 	| ResponseRenameBranch
 	| ResponseResetFileToRevision
+	| ResponseRepoStateChanged
 	| ResponseResetToCommit
 	| ResponseRevertCommit
 	| ResponseUndoLastCommit

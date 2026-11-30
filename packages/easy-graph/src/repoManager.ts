@@ -410,13 +410,14 @@ export class RepoManager extends Disposable {
 	 */
 	public checkReposExist() {
 		let repoPaths = Object.keys(this.repos), changes = false;
-		return evalPromises(repoPaths, 3, (path) => this.dataSource.repoRoot(path)).then((results) => {
+		return evalPromises(repoPaths, 3, (path) => this.dataSource.repoRoot(path, true)).then((results) => {
 			for (let i = 0; i < repoPaths.length; i++) {
-				if (results[i] === null) {
+				const root = results[i];
+				if (root === null) {
 					this.removeRepo(repoPaths[i]);
 					changes = true;
-				} else if (repoPaths[i] !== results[i]) {
-					this.transferRepoState(repoPaths[i], results[i]!);
+				} else if (root !== undefined && repoPaths[i] !== root) {
+					this.transferRepoState(repoPaths[i], root);
 					changes = true;
 				}
 			}
@@ -463,9 +464,11 @@ export class RepoManager extends Disposable {
 	 * @param repo The repository the state belongs to.
 	 * @param state The state.
 	 */
-	public setRepoState(repo: string, state: GitRepoState) {
-		this.repos[repo] = state;
+	public setRepoState(repo: string, state: Partial<GitRepoState>) {
+		if (!this.isKnownRepo(repo)) return false;
+		this.repos[repo] = { ...this.repos[repo], ...state };
 		this.extensionState.saveRepos(this.repos);
+		return true;
 	}
 
 	/**

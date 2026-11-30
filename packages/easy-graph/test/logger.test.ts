@@ -42,6 +42,11 @@ describe('Logger', () => {
 			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git cmd -f --arg1');
 		});
 
+		it('对远端命令日志隐藏 URL 认证字段', () => {
+			logger.logCmd('git', ['remote', 'add', 'origin', 'https://example-user:example-value@forge.invalid/project.git?key=example-query']);
+			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git remote add origin https://forge.invalid/project.git');
+		});
+
 		it('Format arguments are abbreviated', () => {
 			// Run
 			logger.logCmd('git', ['cmd', '--format="format-string"']);

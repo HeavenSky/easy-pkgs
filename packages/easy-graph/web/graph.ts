@@ -385,6 +385,7 @@ class Graph {
 
 	private commits: ReadonlyArray<GG.GitCommit> = [];
 	private commitHead: string | null = null;
+	private readonly dropReachability = new Map<number, boolean | null>();
 	private commitLookup: { [hash: string]: number } = {};
 	private onlyFollowFirstParent: boolean = false;
 	private pathFilterActive: boolean = false;
@@ -436,6 +437,7 @@ class Graph {
 
 	public loadCommits(commits: ReadonlyArray<GG.GitCommit>, commitHead: string | null, commitLookup: { [hash: string]: number }, onlyFollowFirstParent: boolean, pathFilterActive: boolean = false) {
 		this.commits = commits;
+		this.dropReachability.clear();
 		this.commitHead = commitHead;
 		this.commitLookup = commitLookup;
 		this.onlyFollowFirstParent = onlyFollowFirstParent;
@@ -620,43 +622,44 @@ class Graph {
 			return false; // No parents
 		}
 
-		const isPossible = (v: Vertex): boolean | null => {
-			if (v.isMerge()) {
-				// Commit is a merge - fails topological test
-				return null;
+		const chain: Vertex[] = [];
+		let vertex = this.vertices[i];
+		let reachable: boolean | null;
+		for (;;) {
+			const cached = this.dropReachability.get(vertex.id);
+			if (cached !== undefined) {
+				reachable = cached;
+				break;
 			}
-
-			let children = v.getChildren();
-			if (children.length > 1) {
-				// Commit has multiple children - fails topological test
-				return null;
-			} else if (children.length === 1) {
-				const recursivelyPossible = isPossible(children[0]);
-				if (recursivelyPossible !== false) {
-					// Topological tests failed (recursivelyPossible === NULL), or the HEAD has already been found (recursivelyPossible === TRUE)
-					return recursivelyPossible;
-				}
+			const children = vertex.getChildren();
+			chain.push(vertex);
+			if (vertex.isMerge() || children.length > 1) {
+				reachable = null;
+				break;
 			}
-
-			// Check if the current vertex is the HEAD if it has no children, or the HEAD has not been found in its recursive children.
-			return this.commits[v.id].hash === this.commitHead;
-		};
-
-		return isPossible(this.vertices[i]) || false;
+			if (children.length === 0) {
+				reachable = false;
+				break;
+			}
+			vertex = children[0];
+		}
+		for (let j = chain.length - 1; j >= 0; j--) {
+			if (reachable === false && this.commits[chain[j].id].hash === this.commitHead) reachable = true;
+			this.dropReachability.set(chain[j].id, reachable);
+		}
+		return reachable === true;
 	}
 
 	private getAllChildren(i: number) {
-		let visited: { [id: string]: number } = {};
-		const rec = (vertex: Vertex) => {
-			const idStr = vertex.id.toString();
-			if (typeof visited[idStr] !== 'undefined') return;
-
-			visited[idStr] = vertex.id;
-			let children = vertex.getChildren();
-			for (let i = 0; i < children.length; i++) rec(children[i]);
-		};
-		rec(this.vertices[i]);
-		return Object.keys(visited).map((key) => visited[key]).sort((a, b) => a - b);
+		const visited = new Set<number>();
+		const pending = [this.vertices[i]];
+		while (pending.length > 0) {
+			const vertex = pending.pop()!;
+			if (visited.has(vertex.id)) continue;
+			visited.add(vertex.id);
+			for (const child of vertex.getChildren()) pending.push(child);
+		}
+		return Array.from(visited).sort((a, b) => a - b);
 	}
 
 	public getMutedCommits(currentHash: string | null) {
@@ -677,23 +680,17 @@ class Graph {
 
 		// Mute any commits that are not ancestors of the commit head if the Extension Setting is enabled, and the head commit is in the graph
 		if (this.muteConfig.commitsNotAncestorsOfHead && currentHash !== null && typeof this.commitLookup[currentHash] === 'number') {
-			let ancestor: boolean[] = [];
-			for (let i = 0; i < this.commits.length; i++) {
-				ancestor[i] = false;
+			const ancestor = new Set<number>();
+			const pending = [this.vertices[this.commitLookup[currentHash]]];
+			while (pending.length > 0) {
+				const vertex = pending.pop()!;
+				if (vertex.id === NULL_VERTEX_ID || ancestor.has(vertex.id)) continue;
+				ancestor.add(vertex.id);
+				for (const parent of vertex.getParents()) pending.push(parent);
 			}
 
-			// Recursively discover ancestors of commit head
-			const rec = (vertex: Vertex) => {
-				if (vertex.id === NULL_VERTEX_ID || ancestor[vertex.id]) return;
-				ancestor[vertex.id] = true;
-
-				let parents = vertex.getParents();
-				for (let i = 0; i < parents.length; i++) rec(parents[i]);
-			};
-			rec(this.vertices[this.commitLookup[currentHash]]);
-
 			for (let i = 0; i < this.commits.length; i++) {
-				if (!ancestor[i] && (this.commits[i].stash === null || this.commits[i].parents.length === 0 || typeof this.commitLookup[this.commits[i].parents[0]] !== 'number' || !ancestor[this.commitLookup[this.commits[i].parents[0]]])) {
+				if (!ancestor.has(i) && (this.commits[i].stash === null || this.commits[i].parents.length === 0 || typeof this.commitLookup[this.commits[i].parents[0]] !== 'number' || !ancestor.has(this.commitLookup[this.commits[i].parents[0]]))) {
 					// Commit i is not an ancestor of currentHash, or a stash based on an ancestor of currentHash
 					muted[i] = true;
 				}

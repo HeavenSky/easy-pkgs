@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { GitFileChange, GitFileStatus } from '../src/types';
 import { loadWebviewFunctions } from './helpers/webview';
 
-const web = loadWebviewFunctions(['buildFileTree', 'getFileTreeFolder', 'getFileTreeLeaf', 'alterFileTreeFolderOpen', 'alterFileTreeFileReviewed', 'getChildByPathSegment', 'getFilesInTree', 'calcFileTreeFoldersReviewed', 'getComparableMergeParents', 'getRelativeFilePathsToCopy', 'getRepoScope']);
+const web = loadWebviewFunctions(['buildFileTree', 'getFileTreeFolder', 'getFileTreeLeaf', 'alterFileTreeFolderOpen', 'alterFileTreeFileReviewed', 'getChildByPathSegment', 'getFilesInTree', 'calcFileTreeFoldersReviewed', 'getComparableMergeParents', 'getRelativeFilePathsToCopy', 'getRepoScope', 'Graph', 'GitGraphView']);
 
 function change(newFilePath: string, oldFilePath: string = newFilePath, type: GitFileStatus = GitFileStatus.Modified): GitFileChange {
 	return { oldFilePath: oldFilePath, newFilePath: newFilePath, type: type, additions: 1, deletions: 1 };
@@ -126,6 +126,49 @@ describe('Webview Scope', () => {
 
 	it('Falls back to every offered scope when none of the selected scopes is offered', () => {
 		expect(Array.from(web.getRepoScope(['unknown']))).toStrictEqual(['local', 'remote', 'reflog', 'dangling']);
+	});
+});
+
+describe('图谱可达性', () => {
+	it('在两万节点的线性历史中遍历祖先和子节点', () => {
+		const size = 20000;
+		const commits = Array.from({ length: size }, (_, id) => ({ hash: 'commit-' + id, stash: null, parents: [] }));
+		const vertices = commits.map((_, id) => ({
+			id,
+			hasParents: () => id < size - 1,
+			isMerge: () => false,
+			getParents: (): unknown[] => id < size - 1 ? [vertices[id + 1]] : [],
+			getChildren: (): unknown[] => id > 0 ? [vertices[id - 1]] : []
+		}));
+		const graph = Object.assign(Object.create(web.Graph.prototype), {
+			commits, vertices, commitHead: commits[0].hash, dropReachability: new Map(),
+			commitLookup: { [commits[0].hash]: 0 }, muteConfig: { commitsNotAncestorsOfHead: true, mergeCommits: false }
+		});
+
+		expect(graph.dropCommitPossible(size - 2)).toBe(true);
+		expect(graph.getAllChildren(size - 1)).toHaveLength(size);
+		expect(graph.getMutedCommits(commits[0].hash).some(Boolean)).toBe(false);
+	});
+});
+
+describe('Webview 请求代次', () => {
+	it('旧加载错误不会清空正在加载的图谱', () => {
+		const view = Object.assign(Object.create(web.GitGraphView.prototype), {
+			currentRepoRefreshState: { inProgress: true, loadCommitsRefreshId: 3, loadRepoInfoRefreshId: 3 },
+			displayLoadDataError: () => { throw new Error('Stale response applied'); }
+		});
+		expect(() => view.processLoadRepoInfoResponse({ refreshId: 2, error: 'old repository' })).not.toThrow();
+		expect(() => view.processLoadCommitsResponse({ refreshId: 2, error: 'old commits' })).not.toThrow();
+	});
+
+	it('详情响应必须匹配仓库、请求和当前未提交分组', () => {
+		const view = Object.assign(Object.create(web.GitGraphView.prototype), {
+			currentRepo: '/repo', commitDetailsRequestId: 2, uncommittedGroup: 'staged',
+			expandedCommit: { commitHash: '*', compareWithHash: null }
+		});
+		expect(view.isCurrentCommitDetailsResponse({ repo: '/repo', requestId: 1, uncommittedGroup: 'staged' })).toBe(false);
+		expect(view.isCurrentCommitDetailsResponse({ repo: '/repo', requestId: 2, uncommittedGroup: 'unstaged' })).toBe(false);
+		expect(view.isCurrentCommitDetailsResponse({ repo: '/repo', requestId: 2, uncommittedGroup: 'staged' })).toBe(true);
 	});
 });
 

@@ -86,12 +86,12 @@ describe('getPathFromUri', () => {
 		expect(path).toBe('/a/b/c');
 	});
 
-	it('Replaces "\\" with "/"', () => {
+	it('Normalises backslashes on Windows and preserves them on POSIX', () => {
 		// Run
 		const path = getPathFromUri(vscode.Uri.file('\\a\\b\\c'));
 
 		// Assert
-		expect(path).toBe('/a/b/c');
+		expect(path).toBe(process.platform === 'win32' ? '/a/b/c' : '\\a\\b\\c');
 	});
 });
 
@@ -104,12 +104,12 @@ describe('getPathFromStr', () => {
 		expect(path).toBe('/a/b/c');
 	});
 
-	it('Replaces "\\" with "/"', () => {
+	it('Normalises backslashes on Windows and preserves them on POSIX', () => {
 		// Run
 		const path = getPathFromStr('\\a\\b\\c');
 
 		// Assert
-		expect(path).toBe('/a/b/c');
+		expect(path).toBe(process.platform === 'win32' ? '/a/b/c' : '\\a\\b\\c');
 	});
 });
 
@@ -140,7 +140,7 @@ describe('realpath', () => {
 		const path = await realpath('\\a\\b');
 
 		// Assert
-		expect(path).toBe('/a/b');
+		expect(path).toBe(process.platform === 'win32' ? '/a/b' : '\\a\\b');
 		expect(mockedFileSystemModule.realpath).toBeCalledWith('\\a\\b', expect.anything());
 		expect(mockedFileSystemModule.realpath.native).toHaveBeenCalledTimes(0);
 	});
@@ -153,7 +153,7 @@ describe('realpath', () => {
 		const path = await realpath('\\a\\b', true);
 
 		// Assert
-		expect(path).toBe('/a/b');
+		expect(path).toBe(process.platform === 'win32' ? '/a/b' : '\\a\\b');
 		expect(mockedFileSystemModule.realpath).toHaveBeenCalledTimes(0);
 		expect(mockedFileSystemModule.realpath.native).toBeCalledWith('\\a\\b', expect.anything());
 	});
@@ -2101,6 +2101,7 @@ describe('openGitTerminal', () => {
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
 			env: {
+				EASY_GRAPH_GITLAB_COM_TOKEN: null,
 				PATH: '/path/to/executable:/path/to/git'
 			},
 			name: 'Easy Graph: Name'
@@ -2117,6 +2118,7 @@ describe('openGitTerminal', () => {
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
 			env: {
+				EASY_GRAPH_GITLAB_COM_TOKEN: null,
 				PATH: '/path/to/executable:/path/to/git'
 			},
 			name: 'Easy Graph: Name'
@@ -2136,6 +2138,7 @@ describe('openGitTerminal', () => {
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
 			env: {
+				EASY_GRAPH_GITLAB_COM_TOKEN: null,
 				PATH: '/path/to/git'
 			},
 			name: 'Easy Graph: Name'
@@ -2155,6 +2158,7 @@ describe('openGitTerminal', () => {
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
 			env: {
+				EASY_GRAPH_GITLAB_COM_TOKEN: null,
 				PATH: '/path/to/executable:/path/to/git'
 			},
 			name: 'Easy Graph: Name',
@@ -2175,6 +2179,7 @@ describe('openGitTerminal', () => {
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
 			env: {
+				EASY_GRAPH_GITLAB_COM_TOKEN: null,
 				PATH: '/path/to/executable;/path/to/git'
 			},
 			name: 'Easy Graph: Name'
@@ -2194,6 +2199,7 @@ describe('openGitTerminal', () => {
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
 			env: {
+				EASY_GRAPH_GITLAB_COM_TOKEN: null,
 				PATH: '/path/to/executable;/path/to/git'
 			},
 			name: 'Easy Graph: Name'
@@ -2213,6 +2219,7 @@ describe('openGitTerminal', () => {
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
 			env: {
+				EASY_GRAPH_GITLAB_COM_TOKEN: null,
 				PATH: '/path/to/executable;/path/to/git'
 			},
 			name: 'Easy Graph: Name'
@@ -2231,7 +2238,7 @@ describe('openGitTerminal', () => {
 		// Assert
 		expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 			cwd: '/path/to/repo',
-			env: {},
+			env: { EASY_GRAPH_GITLAB_COM_TOKEN: null },
 			name: 'Easy Graph: Name'
 		});
 		expect(terminal.sendText).toHaveBeenCalledWith('git rebase');
@@ -2457,7 +2464,7 @@ describe('findGit', () => {
 			path: '/path/to/git',
 			version: '1.2.3'
 		});
-		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/git', ['--version']);
+		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/git', ['--version'], expect.objectContaining({ timeout: 120000 }));
 	});
 
 	it('Should use the users git.path in preference to the last known Git executable path', async () => {
@@ -2475,7 +2482,7 @@ describe('findGit', () => {
 			version: '1.2.3'
 		});
 		expect(spyOnSpawn).toHaveBeenCalledTimes(1);
-		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/git', ['--version']);
+		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/git', ['--version'], expect.objectContaining({ timeout: 120000 }));
 	});
 
 	it('Should use the last known Git executable path if the users git.path is invalid', async () => {
@@ -2493,8 +2500,8 @@ describe('findGit', () => {
 			path: '/path/to/last-git',
 			version: '1.2.3'
 		});
-		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/not-git', ['--version']);
-		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/last-git', ['--version']);
+		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/not-git', ['--version'], expect.objectContaining({ timeout: 120000 }));
+		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/last-git', ['--version'], expect.objectContaining({ timeout: 120000 }));
 	});
 
 	it('Should use the users git.path if there is no last known Git executable path', async () => {
@@ -2511,7 +2518,7 @@ describe('findGit', () => {
 			path: '/path/to/git',
 			version: '1.2.3'
 		});
-		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/git', ['--version']);
+		expect(spyOnSpawn).toHaveBeenCalledWith('/path/to/git', ['--version'], expect.objectContaining({ timeout: 120000 }));
 	});
 
 	describe('process.platform === \'darwin\'', () => {
@@ -2525,7 +2532,7 @@ describe('findGit', () => {
 
 		it('Should find and return the Git executable using "which git"', async () => {
 			// Setup
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
 				expect(command).toBe('which git');
 				callback(null, '/path/to/git', '');
 			});
@@ -2543,11 +2550,11 @@ describe('findGit', () => {
 
 		it('Should find and return the Git executable using when XCode & Git are installed', async () => {
 			// Setup
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
 				expect(command).toBe('which git');
 				callback(null, '/usr/bin/git', '');
 			});
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null) => void) => {
 				expect(command).toBe('xcode-select -p');
 				callback(null);
 			});
@@ -2566,7 +2573,7 @@ describe('findGit', () => {
 		it('Should reject when "which git" throws an error', async () => {
 			// Setup
 			let rejected = false;
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
 				expect(command).toBe('which git');
 				callback(new Error(), '', '');
 			});
@@ -2581,7 +2588,7 @@ describe('findGit', () => {
 		it('Should reject when "which git" succeeds, but failed to get Git executable', async () => {
 			// Setup
 			let rejected = false;
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
 				expect(command).toBe('which git');
 				callback(null, '/path/to/git', '');
 			});
@@ -2597,11 +2604,11 @@ describe('findGit', () => {
 		it('Should reject when "xcode-select -p" fails with exit code 2', async () => {
 			// Setup
 			let rejected = false;
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
 				expect(command).toBe('which git');
 				callback(null, '/usr/bin/git', '');
 			});
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null) => void) => {
 				expect(command).toBe('xcode-select -p');
 				callback(null);
 			});
@@ -2617,11 +2624,11 @@ describe('findGit', () => {
 		it('Should reject when "xcode-select -p" succeeds, but failed to get Git executable', async () => {
 			// Setup
 			let rejected = false;
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
 				expect(command).toBe('which git');
 				callback(null, '/usr/bin/git', '');
 			});
-			spyOnExec.mockImplementationOnce((command: string, callback: (error: Error | null) => void) => {
+			spyOnExec.mockImplementationOnce((command: string, _options: unknown, callback: (error: Error | null) => void) => {
 				expect(command).toBe('xcode-select -p');
 				callback({ code: 2 } as any);
 			});

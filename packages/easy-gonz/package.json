@@ -1,6 +1,6 @@
 {
 	"name": "easy-gonz",
-	"version": "0.0.3",
+	"version": "0.0.4",
 	"description": "Parse CSS, Less, SCSS and indented Sass into one editable syntax tree that prints back byte for byte.",
 	"keywords": [
 		"ast",

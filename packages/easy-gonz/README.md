@@ -90,8 +90,8 @@ The check is [gonz.mjs](../_official_style_suites/gonz.mjs), run by `npm run tes
 
 | Suite                                                                               | Syntax        | Valid cases | easy-gonz | postcss stack |
 | ----------------------------------------------------------------------------------- | ------------- | ----------: | --------: | ------------: |
-| [WPT](https://github.com/web-platform-tests/wpt) parsing tests                      | CSS           |       4,414 |      100% |         99.9% |
-| WPT `<style>` blocks                                                                | CSS           |         715 |      100% |         98.0% |
+| [WPT](https://github.com/web-platform-tests/wpt) parsing tests                      | CSS           |       4,432 |      100% |        99.95% |
+| WPT `<style>` blocks                                                                | CSS           |         682 |      100% |        97.95% |
 | [css-parsing-tests](https://github.com/SimonSapin/css-parsing-tests)                | CSS           |       1,243 |      100% |         98.1% |
 | [sass-spec](https://github.com/sass/sass-spec)                                      | SCSS          |      11,456 |      100% |         99.5% |
 | sass-spec                                                                           | indented Sass |         348 |      100% | not supported |

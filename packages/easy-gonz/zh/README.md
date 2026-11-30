@@ -92,8 +92,8 @@ console.log(ast.toString());
 
 | 测试集                                                                              | 语法      | 有效用例 | easy-gonz | postcss 系工具链 |
 | ----------------------------------------------------------------------------------- | --------- | -------: | --------: | ---------------: |
-| [WPT](https://github.com/web-platform-tests/wpt) 解析测试                           | CSS       |    4,414 |      100% |            99.9% |
-| WPT `<style>` 块                                                                    | CSS       |      715 |      100% |            98.0% |
+| [WPT](https://github.com/web-platform-tests/wpt) 解析测试                           | CSS       |    4,432 |      100% |           99.95% |
+| WPT `<style>` 块                                                                    | CSS       |      682 |      100% |           97.95% |
 | [css-parsing-tests](https://github.com/SimonSapin/css-parsing-tests)                | CSS       |    1,243 |      100% |            98.1% |
 | [sass-spec](https://github.com/sass/sass-spec)                                      | SCSS      |   11,456 |      100% |            99.5% |
 | sass-spec                                                                           | 缩进 Sass |      348 |      100% |           不支持 |

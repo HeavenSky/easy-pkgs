@@ -6,6 +6,14 @@ easy-gonz is based on [tonyganch/gonzales-pe](https://github.com/tonyganch/gonza
 
 0.0.1 lists all changes relative to gonzales-pe 4.3.0; later versions list only the changes since the previous version.
 
+## 0.0.4 (2026-11-30)
+
+### Fixed
+
+- CSS custom properties now keep bracketed values and embedded semicolons intact when parsed and printed back.
+- Indented Sass keeps comments intact across carriage-return and form-feed line endings.
+- Tree walkers report current sibling indexes when a visitor inserts or removes nodes.
+
 ## 0.0.3 (2026-10-21)
 
 ### Fixed

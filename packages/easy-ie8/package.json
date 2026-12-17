@@ -1,0 +1,45 @@
+{
+	"name": "easy-ie8",
+	"version": "0.0.1",
+	"description": "Fix ES3 syntax errors in ES5 scripts for IE8 without editing generated code by hand.",
+	"keywords": [
+		"es3",
+		"es5",
+		"ie8",
+		"javascript",
+		"reserved-words"
+	],
+	"homepage": "https://github.com/HeavenSky/easy-pkgs/tree/main/packages/easy-ie8#readme",
+	"bugs": {
+		"url": "https://github.com/HeavenSky/easy-pkgs/issues"
+	},
+	"license": "MIT",
+	"author": "calla <aurora.calla@outlook.com>",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/HeavenSky/easy-pkgs.git",
+		"directory": "packages/easy-ie8"
+	},
+	"bin": {
+		"easy-ie8": "./bin/easy-ie8.js"
+	},
+	"files": [
+		"CHANGELOG.md",
+		"LICENSE",
+		"bin",
+		"src"
+	],
+	"type": "module",
+	"exports": "./src/index.js",
+	"scripts": {
+		"test": "node --test"
+	},
+	"dependencies": {
+		"acorn": "^8.18.0",
+		"acorn-walk": "^8.3.5",
+		"eslint-scope": "^9.1.2"
+	},
+	"engines": {
+		"node": "^20.19.0 || ^22.13.0 || >=24"
+	}
+}

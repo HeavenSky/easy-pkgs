@@ -13,6 +13,7 @@
 - [easy-comb](./packages/easy-comb/zh/README.md) · [English](./packages/easy-comb/README.md)：格式化 CSS、Less、Sass 和 SCSS，调整属性顺序。
 - [easy-gonz](./packages/easy-gonz/zh/README.md) · [English](./packages/easy-gonz/README.md)：解析和改写样式表，保留未修改部分的原始格式。
 - [easy-mok](./packages/easy-mok/zh/README.md) · [English](./packages/easy-mok/README.md)：在浏览器里切换开发服务器的 API 模拟响应。
+- [easy-ie8](./packages/easy-ie8/zh/README.md) · [English](./packages/easy-ie8/README.md)：从文件、管道或字符串读取 ES5 脚本，改写 IE8 不支持的语法。
 
 ### VS Code 插件
 
@@ -20,27 +21,27 @@
 
 ## 开发
 
-从仓库根目录用 Node.js 24 和 npm 验证一个包即可，不必先安装整个仓库。以 easy-gonz 为例：
+从仓库根目录用 Node.js 24 和 npm 验证一个包即可，不必先安装整个仓库。以 easy-ie8 为例：
 
 1. 按包内的锁文件安装依赖：
 
     ```sh
-    npm run install:all -- easy-gonz
+    npm run install:all -- easy-ie8
     ```
 
 2. 运行该包的测试，确认没有失败：
 
     ```sh
-    npm test -- easy-gonz
+    npm test -- easy-ie8
     ```
 
-3. 对有构建步骤的包执行构建。easy-gonz 直接使用源码，这一步会提示跳过：
+3. 对有构建步骤的包执行构建。easy-ie8 直接使用源码，这一步会提示跳过：
 
     ```sh
-    npm run build -- easy-gonz
+    npm run build -- easy-ie8
     ```
 
-省略 `-- easy-gonz` 时，[批量脚本](./scripts/each.mjs)会遍历所有包。每个发布包都要提供 `test`，按需提供 `typecheck` 和 `build`。内部工具放在 `packages/_<名称>/`，声明 `"private": true`；通用 CI 跳过这些目录，发布流程拒绝 private 包。
+省略 `-- easy-ie8` 时，[批量脚本](./scripts/each.mjs)会遍历所有包。每个发布包都要提供 `test`，按需提供 `typecheck` 和 `build`。内部工具放在 `packages/_<名称>/`，声明 `"private": true`；通用 CI 跳过这些目录，发布流程拒绝 private 包。
 
 ### 更新依赖
 
@@ -97,6 +98,14 @@
 - Allowed actions：允许直接运行 `npm publish`。只允许 `npm stage publish` 无法执行当前工作流。
 
 新连接要在两天内成功发布一次。请先确认包的 `repository.url` 与 GitHub 仓库一致，准备好对应的 `main` 提交和 CI，再建立连接。详见 [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)。
+
+例如，确认本地 `main` 就是已经推送并通过 CI 的发布提交后，在仓库根目录运行以下命令会**发布 easy-ie8**。手动首发的 0.0.0 不需要另打标签。
+
+```sh
+version=$(node -p "require('./packages/easy-ie8/package.json').version")
+git tag "easy-ie8@$version" main
+git push origin "easy-ie8@$version"
+```
 
 工作流按需构建，再用 `npm pack --ignore-scripts` 打包。easy-np 和 easy-npd 的发布包还会带上[从锁文件生成](./scripts/shrinkwrap.mjs)的 `npm-shrinkwrap.json`。正式版本使用 `latest`，带预发布后缀的版本使用 `next`。
 

@@ -23,7 +23,7 @@ npm error code EEXIST
 ```
 
 - 原因：另一个全局包已占用 `npd` 命令，通常是 npm 包 `npd`。
-- 解决：运行 `npm i -g easy-npd --force`，见[安装 npd 并选择入口](install.md#安装命令)。
+- 解决：先[确认哪个包占用了命令](install.md#安装命令)，再决定是否替换，也可以把 easy-npd 装到项目中。
 
 ## 安装 easy-npd 时 npm 报 EBADENGINE 警告
 
@@ -70,7 +70,7 @@ no package.json in <folder>, run npd inside a project folder or name the package
 ```
 
 - 原因：下载、子依赖或脚本失败；其余包已经装好。
-- 解决：按每个包下面列出的原因处理，再运行一次 `npd`，见[从失败的安装中恢复](resume.md)。
+- 解决：按每个包下面列出的原因处理，再运行同一条安装命令，见[从失败的安装中恢复](resume.md)。
 
 ## 后台安装脚本失败
 

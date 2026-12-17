@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/integrations.md)
 
-This page wires easy-comb into a CI job, a pre-commit hook and an editor, so unformatted stylesheets never reach your main branch; it assumes easy-comb is [installed](install.md) in the project.
+Run easy-comb in CI, a pre-commit hook or an editor to catch unformatted stylesheets. First [install easy-comb](install.md) in your project.
 
 ## Fail CI on unformatted files
 
@@ -14,7 +14,7 @@ The command exits with `1` when any file would change, which fails the CI step, 
 
 ## Fix staged files with lint-staged
 
-Add this to `package.json` to format staged stylesheets with [lint-staged](https://github.com/lint-staged/lint-staged) before each commit:
+Install [lint-staged](https://github.com/lint-staged/lint-staged) and configure a pre-commit hook to run it, then add this to `package.json` to format staged stylesheets:
 
 ```json
 { "lint-staged": { "*.{css,scss,less,sass}": "csscomb" } }

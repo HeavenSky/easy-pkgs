@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/scenes.md)
 
-By the end of this page, you can choose which scene each request gets, for yourself, your whole team, or a single test request, and change delay, status code, or passthrough at runtime. Scenes come from `scenes()` in your mock files or from the admin page; see [Write mock files](writing-mocks.md).
+Choose scenes for one browser, your whole team, or a single test request, and change delay, status code, or passthrough at runtime. Scenes come from `scenes()` in your mock files or from the admin page; see [Write mock files](writing-mocks.md).
 
 ## Know which scene a request gets
 

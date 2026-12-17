@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/development.md)
 
-Change the parser, add test cases and run the same checks as CI; you need Git and Node.js 22 or later (the package itself runs on Node.js 6+).
+Change the parser, add test cases and run the same checks as CI; you need Git and Node.js 22.18 or later (the package itself runs on Node.js 6+).
 There is no build step: `src/` is published as is.
 
 ## Set up a checkout
@@ -95,6 +95,25 @@ It needs Node.js 22.18 or later.
 
 When a change makes a known failure pass, remove it from the baseline in the same change with `npm run test:official -- --update`.
 `npm run test:official -- --gap <suite>` lists the cases of that suite the postcss stack passes and easy-gonz does not; `<suite>` is a row name of the table, such as `less` or `sass-spec-scss`.
+
+## Published suite comparison
+
+The following figures are a snapshot, not a guarantee for later suite or parser versions.
+
+Each valid case must parse, print back byte for byte, and match the structure of the reference parser (the postcss stack; indented Sass has none).
+The check is [gonz.mjs](../../_official_style_suites/gonz.mjs), run by `npm run test:official` against the suite versions pinned in [suites.json](../../_official_style_suites/suites.json); setup steps are in [Run the official test suites](#run-the-official-test-suites).
+
+| Suite                                                                               | Syntax        | Valid cases | easy-gonz | postcss stack |
+| ----------------------------------------------------------------------------------- | ------------- | ----------: | --------: | ------------: |
+| [WPT](https://github.com/web-platform-tests/wpt) parsing tests                      | CSS           |       4,432 |      100% |        99.95% |
+| WPT `<style>` blocks                                                                | CSS           |         682 |      100% |        97.95% |
+| [css-parsing-tests](https://github.com/SimonSapin/css-parsing-tests)                | CSS           |       1,243 |      100% |         98.1% |
+| [sass-spec](https://github.com/sass/sass-spec)                                      | SCSS          |      11,456 |      100% |         99.5% |
+| sass-spec                                                                           | indented Sass |         348 |      100% | not supported |
+| [less.js test-data](https://github.com/less/less.js/tree/master/packages/test-data) | Less          |         285 |      100% |         87.4% |
+
+The postcss stack is postcss, postcss-scss and postcss-less, with selectors and values re-parsed by postcss-selector-parser and postcss-value-parser.
+Every case it passes, easy-gonz passes too.
 
 ## Report a bug
 

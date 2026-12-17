@@ -2,20 +2,20 @@
 
 [English](../../docs/install.md) · **简体中文**
 
-全局安装 easy-npd 后得到两个命令：保持 npminstall 习惯的 `npd`，和贴近 npm / pnpm 默认行为的 `npd-x`；需要 Node.js 14.19.3 或更高版本。
+安装 easy-npd 需要 Node.js 14.19.3 或更高版本和 npm。用 `npd-x install` 可以先审核依赖脚本，`npd` 则默认全部执行。
 最短路径见[快速开始](../README.md#快速开始)，本页讲完整的安装步骤。
 
 ## 安装命令
 
 1. 运行 `npm i -g easy-npd`。预期：`npd -v` 输出 `npd v<version>`，`npd-x -v` 输出 `npd-x v<version>`。
-2. npm 报 `EEXIST` 停下时，说明另一个全局包已占用 `npd` 命令，通常是 npm 包 [`npd`](https://www.npmjs.com/package/npd)（Node Packages Deployer）。运行 `npm i -g easy-npd --force` 覆盖它。作为项目依赖时两个包互不影响。
+2. 遇到 `EEXIST`，先用 `npm ls -g --depth=0` 检查是否有其他全局包（例如 [`npd`](https://www.npmjs.com/package/npd)）占用了命令。想保留原命令，可以用 `npm i -D easy-npd` 把安装器装到项目中，再运行 `npx npd-x`。只有确实想替换已有命令时才用 `--force`。
 
 编译原生模块还需要 Python 3 与 C/C++ 编译工具链；npd 不自带 node-gyp，见[在旧版 Node.js 上运行与编译原生模块](node-versions.md)。
 
 ### 安装未发布的代码
 
 1. 在本仓库的 `packages/easy-npd` 下运行 `npm pack`。预期：生成 `easy-npd-<version>.tgz`。
-2. 运行 `npm i -g ./easy-npd-<version>.tgz`。
+2. 在同一目录用 POSIX shell 全局安装刚生成的包：`npm i -g "./easy-npd-$(node -p "require('./package.json').version").tgz"`。用 `npd-x -v` 核对版本号。
 
 ## 选择 npd 还是 npd-x install
 

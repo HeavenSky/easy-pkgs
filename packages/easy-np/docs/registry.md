@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/registry.md)
 
-Without any registry setting, easy-np switches among five public registries by speed; a private registry, a proxy, a CA certificate or the offline cache is one option away, for both entry points.
+Use the default public registry selection for automatic retries, or configure a private registry for your packages. Both `np` and `np-x install` use the proxy and CA settings below.
 
 ## Use the registry and network options
 
@@ -21,12 +21,12 @@ Without proxy options, easy-np reads `npm_config_*`, then `~/.nprc`, then `HTTP_
 
 ## Use the cache options
 
-| Option             | Meaning                                                                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `--offline`        | Read only the disk cache and send no request at all, not even a speed probe; git packages and tarball URL dependencies are not supported |
-| `--prefer-offline` | Use cached manifests without revalidating them; only packages missing from the cache go to the network                                   |
-| `--refresh-cache`  | Ignore the cached manifests and tgz files, download again and overwrite them                                                             |
-| `--no-cache`       | Use neither the disk cache nor the probe cache; cannot be combined with `--offline`                                                      |
+| Option             | Meaning                                                                                                                                   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `--offline`        | Read packages from disk cache without installer requests; scripts may access the network. Git and tarball URLs are unsupported by easy-np |
+| `--prefer-offline` | Use cached manifests without revalidating them; only packages missing from the cache go to the network                                    |
+| `--refresh-cache`  | Ignore the cached manifests and tgz files, download again and overwrite them                                                              |
+| `--no-cache`       | Use neither the disk cache nor the probe cache; cannot be combined with `--offline`                                                       |
 
 ## Let easy-np switch public registries
 

@@ -2,7 +2,7 @@
 
 [English](../../docs/install.md) · **简体中文**
 
-这页说明怎样在项目里或全局装好 `easy-comb`，让 `csscomb` 命令可用；需要 npm 和 Node.js `^16.17.0 || >=18.3.0`。
+在项目中或全局安装 `easy-comb` 后即可使用 `csscomb` 命令。需要 npm 和 Node.js `^16.17.0 || >=18.3.0`。
 最短的上手路径见 README 的[快速开始](../README.md#跑通第一次格式化)。
 
 ## 在项目中安装

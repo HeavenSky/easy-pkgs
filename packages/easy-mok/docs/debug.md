@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/debug.md)
 
-By the end of this page, you can keep a collection of real API requests on the **Debug** (`调试`) page of the admin page, fill them from environment variables, and know which of the files it writes to commit. The page lives at `/__mock/debug`.
+Keep a collection of real API requests on the admin page at `/__mock/debug`, fill them from environment variables, and choose which generated files to commit.
 
 ## Organize requests in groups
 
@@ -132,13 +132,13 @@ easy-mok writes a `.gitignore` containing `*` into `environments/secret/` and `h
 
 ## Keep secrets out of what you commit
 
-Everything easy-mok writes about a send replaces secrets before it reaches the disk:
+easy-mok masks some sensitive request data before writing it, but this does not guarantee that all secrets are removed:
 
-- Values from secret sources become `<secret:id>` in the URL, headers, text body, and recorded variables, as long as they are at least 6 characters long; shorter values are too likely to match unrelated text.
+- Values from secret sources become `<secret:id>` in the URL, headers, and text body when they are at least 6 characters long; shorter values are too likely to match unrelated text. Recorded secret variables use placeholders regardless of length.
 - `authorization`, `proxy-authorization`, `cookie`, `set-cookie`, and `x-auth-token` request headers that still hold a real value are written as `***`.
 - Response bodies are kept as received in the history, which is not committed.
 
-Snapshots are committed, so saving one applies more:
+Review snapshots before committing: non-JSON and binary bodies can still contain secrets. Saving a snapshot also applies these rules:
 
 - `set-cookie` response headers become `***` unless you tick **Keep set-cookie** (`保留 set-cookie`) when saving; only snapshots saved that way can replay cookies in a scene.
 - JSON response and request bodies go through the field rules under **Snapshot redaction rules** (`快照脱敏规则`). A plain name such as `phone` matches that key at any depth, case-insensitively; a path such as `$.data.*.idCard` matches from the root, with `*` for any key or index. Matching values become `***`. Without your own rules, common credential fields such as `password`, `token`, and `apiKey` are redacted; your rules are saved in `__debug__/redact.json`.

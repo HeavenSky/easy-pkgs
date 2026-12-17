@@ -71,15 +71,15 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 ### Breaking changes
 
-- Unknown options now fail with exit code 1 and suggest the closest known option, for example `unknown option --prodd (did you mean --prod?)`; `--key=value` forms and arguments after `--` still pass through. Fix or remove the options your scripts pass ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/troubleshooting.md#errors-about-options)).
+- Unknown options now fail with exit code 1 and suggest the closest known option, for example `unknown option --prodd (did you mean --prod?)`; `--key=value` forms and arguments after `--` still pass through. Fix or remove the options your scripts pass ([details](./docs/troubleshooting.md#errors-about-options)).
 
 ### Changed
 
 - Usage and config errors print only the message, followed by `np version` and `np argv`, without a stack trace.
 - `np-x install` without `package.json` and without package names fails and writes nothing, like npm.
-- The documentation is now in English with a Chinese translation, and the guide is split into one page per task: see the [guide index](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/README.md).
+- The documentation is now in English with a Chinese translation, and the guide is split into one page per task: see the [guide index](./docs/README.md).
 - easy-np now requires Node.js 14.19.3 or later (up from 14.18.0), the minimum urllib 3.27.3 declares; on Node.js 14.18 upgrade Node.js first.
-- The package now ships an `npm-shrinkwrap.json`, and tar and urllib are pinned to the tested versions (7.5.22 and 3.27.3), so installing with npm resolves the whole dependency tree at tested versions and a later minor release cannot pull in APIs that Node.js 14 and 16 lack. On Node.js 14 and 16, `EBADENGINE` warnings during install are expected and harmless; with `engine-strict` on, install with `--engine-strict=false` or use Node.js 18 or later ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/node-versions.md#install-on-nodejs-14-and-16)).
+- The package now ships an `npm-shrinkwrap.json`, and tar and urllib are pinned to the tested versions (7.5.22 and 3.27.3), so installing with npm resolves the whole dependency tree at tested versions and a later minor release cannot pull in APIs that Node.js 14 and 16 lack. On Node.js 14 and 16, `EBADENGINE` warnings during install are expected and harmless; with `engine-strict` on, install with `--engine-strict=false` or use Node.js 18 or later ([details](./docs/node-versions.md#install-on-nodejs-14-and-16)).
 
 ### Fixed
 
@@ -96,7 +96,7 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 ### Breaking changes
 
 - `np` is now `np-x install` plus `--no-lockfile --dangerously-allow-all-scripts`, reading `.npmrc` and pnpm config like `np-x install`, and no config file can change those two options; to get the lockfile or reviewed scripts, pass `--lockfile` or `--no-dangerously-allow-all-scripts`, or run `np-x install`.
-- Removed install options now exit with an error that names the replacement; replace them as listed in [Replace removed commands and options](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/migrate-from-npminstall.md#replace-removed-commands-and-options).
+- Removed install options now exit with an error that names the replacement; replace them as listed in [Replace removed commands and options](./docs/migrate-from-npminstall.md#replace-removed-commands-and-options).
 - `-S/--save`, `-D/--save-dev`, `-O/--save-optional` and `-E/--save-exact` are removed; use `--write=<type>` and `--write-exact`.
 - `--no-optional`, `--legacy-peer-deps`, `--client`, `--save-client` and the other cnpm options are removed; use `--omit=optional`, `--omit=peer`, `--only` and `--include`.
 - `clientDependencies` and other non-standard fields are no longer installed by default (a full install warns), and the same fields of installed packages are never installed; pass `--include=<type>` to install them.
@@ -113,19 +113,19 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 ### Added
 
-- Failed background dependency scripts now leave their command and full output in a log under `np-script-logs/` in the cache directory, named at the end of the error ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/registry.md#where-the-cache-lives)).
-- Both entry points read npm and pnpm config: build settings, `lockfile`, hoisting and `packages` from `pnpm-workspace.yaml` or the `pnpm` field, and the matching keys from `.npmrc` ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/configuration.md#which-files-easy-np-reads)).
+- Failed background dependency scripts now leave their command and full output in a log under `np-script-logs/` in the cache directory, named at the end of the error ([details](./docs/registry.md#where-the-cache-lives)).
+- Both entry points read npm and pnpm config: build settings, `lockfile`, hoisting and `packages` from `pnpm-workspace.yaml` or the `pnpm` field, and the matching keys from `.npmrc` ([details](./docs/configuration.md#which-files-easy-np-reads)).
 - With only pnpm's `neverBuiltDependencies` configured, the scripts of every other dependency are allowed.
 - `--no-write` works the same as `--no-save`.
 - `--lockfile` turns `np-lock.json` on explicitly, and `--frozen-lockfile` counts as on.
-- `--prefer-offline` uses cached manifests without revalidating them ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/registry.md#use-the-cache-options)).
+- `--prefer-offline` uses cached manifests without revalidating them ([details](./docs/registry.md#use-the-cache-options)).
 - `--ws` is an alias of `--workspaces`.
 - `np-x approve` and `np-x deny` are aliases of `approve-scripts` and `deny-scripts`, and every command accepts `-v`.
 - `np-x uninstall --write=<type>` also removes the package from `<type>Dependencies`; the four standard fields are always cleaned.
 
 ### Changed
 
-- Public registries grow from npmmirror and npmjs to npm, yarn, alibaba (npmmirror), tencent and huawei: the fastest three are used, and a failed manifest or tgz is retried on them in order, at most 6 attempts instead of 4; the first run after upgrading probes again ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/registry.md#let-easy-np-switch-public-registries)).
+- Public registries grow from npmmirror and npmjs to npm, yarn, alibaba (npmmirror), tencent and huawei: the fastest three are used, and a failed manifest or tgz is retried on them in order, at most 6 attempts instead of 4; the first run after upgrading probes again ([details](./docs/registry.md#let-easy-np-switch-public-registries)).
 - When a global install skips dependency scripts, the hint to reinstall is now `np-x install -g --allow-scripts=...`.
 
 ### Fixed
@@ -136,24 +136,24 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 ### Breaking changes
 
-- Dependency install scripts no longer run by default, as in npm 12: dependencies' `preinstall` / `install` / `postinstall`, implicit `binding.gyp` builds and git dependency `prepare` run only when approved in `allowScripts` of the root `package.json`; approve them with `np-x approve-scripts`, or pass `--dangerously-allow-all-scripts` to keep the old behavior, and reinstall `node_modules` installed before 0.0.3, whose scripts ran unreviewed ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/allow-scripts.md)).
+- Dependency install scripts no longer run by default, as in npm 12: dependencies' `preinstall` / `install` / `postinstall`, implicit `binding.gyp` builds and git dependency `prepare` run only when approved in `allowScripts` of the root `package.json`; approve them with `np-x approve-scripts`, or pass `--dangerously-allow-all-scripts` to keep the old behavior, and reinstall `node_modules` installed before 0.0.3, whose scripts ran unreviewed ([details](./docs/allow-scripts.md)).
 - Git dependencies are now fetched with the git CLI, also for hosted repositories, instead of codeload tarballs; install git on machines that install git dependencies.
-- node-gyp is no longer bundled and is installed on demand into `<cache directory>/np-node-gyp` the first time a native module is built; on machines without network access, install node-gyp with `npm i -g` and set `npm_config_node_gyp` ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/node-versions.md#get-node-gyp)).
+- node-gyp is no longer bundled and is installed on demand into `<cache directory>/np-node-gyp` the first time a native module is built; on machines without network access, install node-gyp with `npm i -g` and set `npm_config_node_gyp` ([details](./docs/node-versions.md#get-node-gyp)).
 
 ### Added
 
 - Installed versions that differ from `np-lock.json` are replaced with the locked ones; `np <pkg>` records the declaration saved into `package.json`, and a tag or `*` on the command line is resolved again.
-- `np-lock.json` records the version each dependency declaration resolved to and reuses it on the next install; it is shared with easy-npd ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/lockfile.md)).
+- `np-lock.json` records the version each dependency declaration resolved to and reuses it on the next install; it is shared with easy-npd ([details](./docs/lockfile.md)).
 - `--frozen-lockfile` installs only from `np-lock.json` and fails on a missing entry.
 - `np-lock.json` locks the commit of git dependencies and the sha512 integrity of tarball URL dependencies, and fails when tarball content changes.
 - `np-x approve-scripts`, `np-x deny-scripts`, `--allow-scripts` (repeatable, values merged), `--strict-allow-scripts` and `--dangerously-allow-all-scripts` control dependency install scripts; the last two are boolean flags that never take the next package name as a value, and fall back to `npm_config_*` and `~/.nprc`.
-- npm `overrides` are supported, and win over `resolutions` ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/install-options.md#force-versions-with-overrides)).
+- npm `overrides` are supported, and win over `resolutions` ([details](./docs/install-options.md#force-versions-with-overrides)).
 - Missing peerDependencies are installed automatically, as in npm 7+, and skipped like optional dependencies with a warning when they fail; `--legacy-peer-deps` restores warning only.
 - The public registry probe is cached in `~/.np_tarball/np-probe.json` for 5 minutes; change it with `--probe-cache=<minutes>` or `np_probe_cache`.
-- `--proxy`, `--https-proxy` and `--noproxy` set a proxy that is also passed to install scripts, node-gyp and git ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/registry.md#use-the-registry-and-network-options)).
+- `--proxy`, `--https-proxy` and `--noproxy` set a proxy that is also passed to install scripts, node-gyp and git ([details](./docs/registry.md#use-the-registry-and-network-options)).
 - `--cafile` sets a CA certificate and `--no-strict-ssl` turns off certificate checks, both also passed to install scripts and git; `--strict-ssl` / `--no-strict-ssl` on the command line win over `npm_config_strict_ssl` and `~/.nprc`.
 - `--lockfile-path` works with workspaces: each workspace gets the versions from npm's lockfile, and a declaration locked to different versions warns and uses the one closest to the root.
-- `np-x prune` deletes package versions no link references, also through a symlinked `node_modules`, and cleans their `.np-state.json` records; `--dry-run` only lists them ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/workspaces.md#reclaim-old-versions)).
+- `np-x prune` deletes package versions no link references, also through a symlinked `node_modules`, and cleans their `.np-state.json` records; `--dry-run` only lists them ([details](./docs/workspaces.md#reclaim-old-versions)).
 - Node.js 14.18 is supported: `engines` drops from 16.14 to 14.18.
 - On older Node.js, one `np WARN Node vX: ...` line per run names the reduced feature and the Node.js version that restores it; `np_node_warning=false` turns it off.
 
@@ -206,7 +206,7 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 ### Added
 
-- One failed package (download, sub-dependency or script) no longer stops the install: the rest are installed, failures are listed and the exit code is 1; running `np` again resumes from where each package stopped ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/docs/resume.md)).
+- One failed package (download, sub-dependency or script) no longer stops the install: the rest are installed, failures are listed and the exit code is 1; running `np` again resumes from where each package stopped ([details](./docs/resume.md)).
 - `np-x rebuild` / `np --rebuild` reruns `preinstall` / `install` / `postinstall` of all dependencies, or of the listed `<pkg>[@<range>]`, preferring the disk cache.
 - The end of an install lists optional dependencies skipped after a failure, with the `np-x rebuild <pkg>` command to rerun them.
 - `np-x -h` lists the commands `install` (`i`, `add`), `uninstall` (`un`, `remove`, `rm`, `r`), `update` (`up`, `upgrade`), `link` (`ln`), `fetch` and `rebuild` (`rb`), and `np-x <command> -h` and `np-x help <command>` show their options.

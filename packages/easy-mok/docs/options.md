@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/options.md)
 
-This page lists what each `createMock()` / `mockVitePlugin()` option means, its default, and the environment variable that sets it when the option is omitted. The option types are defined by `MockOptions` in [src/server/index.ts](../src/server/index.ts); flags for `npx easy-mok` are in [Run a standalone mock server](standalone.md#start-it-from-the-command-line).
+Configure `createMock()` or `mockVitePlugin()` with the options below. Where an environment variable is listed, it supplies the value if you omit the option. See `MockOptions` in [src/server/index.ts](../src/server/index.ts) for types and [Run a standalone mock server](standalone.md#start-it-from-the-command-line) for `npx easy-mok` flags.
 
 | Option           | Environment variable        | Default                                           | Meaning                                                                                                                                                                                                                                                                                                                      |
 | ---------------- | --------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

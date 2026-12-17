@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/README.md)
 
-Each page below covers one task; what easy-npd is and the shortest path to a first install are in the [README](../README.md).
+[Inspect the flat install layout](../README.md#get-started), then use the guides below to manage versions, review scripts or reuse cached packages.
 
 | You want to                                                                          | Read                                                              |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |

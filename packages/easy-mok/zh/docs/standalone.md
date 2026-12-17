@@ -2,7 +2,7 @@
 
 [English](../../docs/standalone.md) · **简体中文**
 
-读完本页，mock 目录和管理页就能由单独的进程提供，不用改任何 dev server 配置。先按[接入现有 dev server](connect.md#安装)安装 easy-mok；独立服务内部就是 `node:http` 加 `createMock`。
+用单独的进程提供 mock 目录和管理页，不用改 dev server 配置。先按[接入现有 dev server](connect.md#安装)安装 easy-mok；独立服务使用 `node:http` 和 `createMock`。
 
 ## 从命令行启动
 
@@ -47,14 +47,18 @@ npx easy-mok --folder=-v     # 使用名为 "-v" 的目录
 ```js
 const { startMock } = require("easy-mok");
 
-const { url, port, server, mock, close } = await startMock({ folder: "src/mocks", port: 0 }); // 另可传 host 与 createMock 的全部选项
-// ...
-await close(); // 关闭 http 服务、文件监听与 SSE 连接
+async function main() {
+	const { url, port, server, mock, close } = await startMock({ folder: "src/mocks", port: 0 }); // 另可传 host 与 createMock 的全部选项
+	// ...
+	await close(); // 关闭 http 服务、文件监听与 SSE 连接
+}
+
+main().catch(console.error);
 ```
 
 ## 让前端调用它
 
 没命中 mock 的请求返回 404 JSON：`{ mock: false, message: "未命中 mock 路由", ... }`。前端有两种接法：
 
-- 直接跨域请求 mock 地址。跨域规则与挂载模式相同，见[让其他来源的页面读取 mock 响应](security.md#让其他来源的页面读取-mock-响应)：只有 `localhost` 与 `*.localhost`、回环与私有网段 IP、与请求同 Host 的页面，以及 `hosts` 中的来源能读到响应，未命中的 404 与预检请求也一样。前端页面用自定义域名时，用 `--hosts` 或 `MOCK_HOSTS` 加进去。
+- 直接跨域请求 mock 地址。跨域规则与挂载模式相同，见[让其他来源的页面读取 mock 响应](security.md#让其他来源的页面读取-mock-响应)：只有 `localhost` 与 `*.localhost`、回环 IP、与请求同 Host 或 IP 的页面，以及 `hosts` 中的来源能读到响应，未命中的 404 与预检请求也一样。其他私有网段 IP 只有在局域网访问开启时才受信任。前端页面用自定义域名时，用 `--hosts` 或 `MOCK_HOSTS` 加进去。
 - 让前端 dev server 把请求代理到 mock 服务，保持同源，例如 Vite 的 `server.proxy: { "/api": "http://127.0.0.1:4100" }`。代理保留原 Host 头时，自定义域名同样要加进 `hosts`，或者开启代理的 `changeOrigin`。

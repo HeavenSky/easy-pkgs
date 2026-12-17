@@ -6,6 +6,8 @@
 
 ## Install strictly from the lockfile in CI
 
+If the project has another package manager's lockfile but no `np-lock.json`, this install does not create one; see [Turn the lockfile on or off](#turn-the-lockfile-on-or-off).
+
 1. Run `npd-x install` locally. Expected: `np-lock.json` appears in the project root; commit it.
 2. In CI, run `npd-x install --frozen-lockfile`. Expected: npd installs only what the lockfile records and does not write it back.
 3. If a declared dependency is missing from the lockfile, the install fails with `<pkg> is not in np-lock.json, run npd-x install to update it`; rerun step 1 and commit the result.

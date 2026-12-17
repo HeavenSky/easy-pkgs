@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/files.md)
 
-By the end of this page, you know which files the admin page creates and which belong in version control. Scenes and routes you create in the browser are written to your mock folder so they can be shared; runtime state stays out of the repository.
+Share browser-created scenes and routes from your mock folder, and use the table below to decide which generated files to commit. Runtime state is stored separately.
 
 | File                                             | Contents                                                                                                                                   | Commit it?                                                                                    |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |

@@ -6,7 +6,7 @@ A dependency's install scripts run on your machine only after you approve the de
 
 ## Review a skipped package
 
-1. Install as usual: `np-x install`. You should see: packages whose scripts were skipped listed after `package(s) have install scripts that are not in allowScripts and were skipped:`.
+1. In a project that depends on esbuild, install as usual: `np-x install`. You should see: packages whose scripts were skipped listed after `package(s) have install scripts that are not in allowScripts and were skipped:`.
 2. List the packages still waiting for review at any time: `np-x approve-scripts --pending`.
 3. Approve one after you have checked it: `np-x approve-scripts esbuild`. You should see: `approved esbuild@<version>`, and an `allowScripts` entry for that version in `package.json`.
 4. Run its scripts now: `np-x rebuild esbuild`.
@@ -54,7 +54,7 @@ Only scripts of dependencies need approval, as in npm 12; the scripts of the roo
 - When a git dependency declares `prepare`, `build`, `install` or similar scripts, or workspaces, easy-np must build it, so it reviews the repository address first.
 - The sub-install of that build runs no dependency scripts, does not build nested git dependencies, does not read the cloned repository's own `allowScripts` and `~/.nprc`, and does not read or write `np-lock.json`.
 - `np-x approve-scripts <pkg>` writes `<pkg>@<installed version>`; for a git dependency it writes the address and commit, for a tarball URL dependency the URL, both without credentials. [Migrate authenticated dependency URLs](lockfile.md#migrate-authenticated-dependency-urls).
-- A git dependency is built when it is fetched: after approving it, delete its `.np` directory as the message tells you and run `np` again.
+- A git dependency is built when it is fetched: after approving it, delete its `.np` directory as the message tells you and rerun the original `np-x install` command.
 - `np-x deny-scripts` writes a `false` entry without a version, as npm does.
 
 ## Approve scripts for a global install

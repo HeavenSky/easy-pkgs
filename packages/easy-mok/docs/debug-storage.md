@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/debug-storage.md)
 
-By the end of this page, you can write debug requests, environments, and snapshots by hand or from a script, and resolve merge conflicts in them. It describes every file the **Debug** (`调试`) page keeps under `__debug__/` in the mock folder, or in the folder given by the `debugDir` option or `--debug-dir`; for how to use the page itself, see [Debug real APIs from the admin page](debug.md).
+Write debug requests, environments, and snapshots by hand or from a script, and use their file formats to resolve merge conflicts. The **Debug** (`调试`) page stores them under `__debug__/` in the mock folder, or in the folder given by `debugDir` or `--debug-dir`. For the page itself, see [Debug real APIs from the admin page](debug.md).
 
 easy-mok writes every JSON file with tab indentation and a trailing newline. Each file has `"version": 1`; easy-mok writes it but does not check it when reading.
 

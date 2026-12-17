@@ -2,13 +2,13 @@
 
 **English** · [简体中文](../zh/docs/resume.md)
 
-Rerun the same command and easy-np finishes a failed or interrupted install without starting over; this works for both entry points, for every workspace and for `np -g` with several packages.
+After fixing the cause of an interrupted install, rerun the original command without deleting `node_modules`. Both entry points support resuming, including workspaces and multi-package global installs.
 
 ## Continue after a failure
 
 1. Read the summary at the end of the failed run. You should see: `✖ Install finished with <n> failed package(s)`, the list of failed packages, and exit code 1.
 2. Fix the cause, for example the network or a missing build tool.
-3. Run the same command again, for example `np`. You should see: the install continuing from where it stopped, summarized in one line, `[np:resume] continued <n> package(s) left unfinished by the previous run` (add `--detail` to list each package); you do not need to delete `node_modules`.
+3. Rerun the original command with the same flags. If you used `np-x install`, don't switch to `np`: it changes the lockfile and script policy. Look for `[np:resume] continued <n> package(s) left unfinished by the previous run`. Add `--detail` for a per-package list.
 
 ## What happens on a failure
 

@@ -2,59 +2,45 @@
 
 **English** · [简体中文](./zh/README.md)
 
-Install npm dependencies that resume where a failed install stopped, retry across the fastest public registries, and run dependency install scripts only after you approve them.
+Install npm dependencies, resume after failures, retry across public registries, and optionally hold dependency install scripts for your approval.
 
 [![npm version](https://img.shields.io/npm/v/easy-npd.svg)](https://www.npmjs.com/package/easy-npd)
 [![npm downloads](https://img.shields.io/npm/dm/easy-npd.svg)](https://www.npmjs.com/package/easy-npd)
 [![license](https://img.shields.io/npm/l/easy-npd.svg)](LICENSE.txt)
 
-easy-npd continues [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0 and keeps its flat layout: every version in a `_<name>@<version>@<name>` folder, gathered in `node_modules/.npd`.
-With npminstall, one network hiccup aborts the whole install and a stale mirror means editing the registry by hand; easy-npd keeps installing the other packages and switches registries for you.
-With npm, versions are nested wherever the tree puts them; easy-npd keeps every version in one folder named after it and links the highest version to the root.
+easy-npd continues [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0 and keeps its flat, versioned layout in `node_modules/.npd`. It continues installing other packages after a failure and can switch public registries on retry.
 
 ## See what an install leaves behind
 
-One command installs `debug`, its dependency `ms`, and links both to the root of `node_modules`:
+Install `debug` and inspect its dependencies. This excerpt abbreviates the registry identifiers; yours may differ.
 
 ```console
-$ npd debug@4.3.4
-npd registry: npm > huawei > yarn, binary: official > mirror
+$ npd-x install debug@4.3.4
 ✔ Installed 1 packages
 ✔ Linked 2 latest versions
-✔ Run 0 scripts
-✔ All packages installed (2 packages installed from npm registry, used 688ms(network 686ms), speed 23.16KB/s, json 2(0B), tarball 15.89KB, manifests cache hit 0, etag hit 0 / miss 0)
-$ ls node_modules node_modules/.npd
-node_modules:
-debug
-ms
-
-node_modules/.npd:
-_debug@4.3.4@debug
-_ms@2.1.2@ms
+$ ls node_modules/.npd
+_debug@4.3.4+registry.7601d5af…@debug
+_ms@2.1.2+registry.547cea22…@ms
 ```
-
-`debug` and `ms` are links to the versioned folders in `node_modules/.npd`.
 
 ## Get started
 
-You need Node.js 14.19.3 or later.
+In an existing project, you need Node.js 14.19.3 or later. These commands add `debug` to the project and show its installed folders.
 
 1. Install the commands: `npm i -g easy-npd`
-2. Go to your project: `cd <your-project>`
-3. Install its dependencies: `npd`
+2. Install the example package: `npd-x install debug@4.3.4`
+3. Inspect the layout: `ls node_modules/.npd`
 
-The global `npd` command has the same name as the npm package [`npd`](https://www.npmjs.com/package/npd); if that one is installed globally, add `--force` to step 1.
-To get npm / pnpm defaults (a lockfile and approved scripts only), run `npd-x install` instead of `npd`; see [Install npd and pick an entry point](docs/install.md).
+The global `npd` command has the same name as the npm package [`npd`](https://www.npmjs.com/package/npd); see [Install npd and pick an entry point](docs/install.md) if it is already installed.
+`npd-x install` uses a lockfile when applicable and gates dependency scripts. The `npd` shortcut instead skips the lockfile and runs all dependency install scripts by default.
 
 ## What easy-npd handles for you
 
-For authenticated dependencies, configure credentials separately from the dependency URL. See [lockfile migration](./docs/lockfile.md).
-
-- Rerun and continue instead of starting over: one failed package does not stop the install; run `npd` again and it picks up where each package stopped, without downloading again or rerunning scripts that succeeded. [Resume a failed install](docs/resume.md)
-- Stop switching registries by hand: npd probes five public registries, retries failed requests across the fastest three, and fetches versions a mirror lacks from npm; a private registry turns switching off. [Choose registries and network settings](docs/registry.md)
-- Decide which dependency scripts run: with `npd-x install`, a dependency's install scripts run only after you add it to `allowScripts`, and a tarball that claims to be another package cannot borrow its approval. [Approve dependency install scripts](docs/allow-scripts.md)
-- Keep your npm and pnpm configuration: registries and tokens from `.npmrc`, pnpm build settings such as `onlyBuiltDependencies`, and npm `overrides` work as they are. [Configure npd](docs/configuration.md)
-- Reproduce installs, even offline: `np-lock.json` locks versions, git commits and tarball integrity, and `--offline` installs from the disk cache without a single request. [Lock versions with np-lock.json](docs/lockfile.md)
+- Resume failed installs: fix the cause and rerun the same command; completed stages can be reused. [Resume a failed install](docs/resume.md)
+- Retry public registries: npd probes registries and retries downloads; private registries are handled separately. [Choose registries](docs/registry.md)
+- Review dependency scripts: `npd-x install` gates dependency scripts with `allowScripts`; root and local project scripts follow different rules. [Approve scripts](docs/allow-scripts.md)
+- Use selected npm and pnpm settings, including `.npmrc` and `onlyBuiltDependencies`. [Configure npd](docs/configuration.md)
+- Lock resolved versions with `np-lock.json` or install cached packages with `--offline`; install scripts may still access the network. Configure credentials separately from dependency URLs. [Lock versions](docs/lockfile.md) · [Offline cache](docs/offline-and-cache.md)
 
 ## Know when to pick something else
 

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/migrate-from-csscomb.md)
 
-This page replaces CSScomb 4.3.0 with easy-comb in an existing project and lists what to check afterwards; it assumes the project already runs `csscomb` with npm.
+Replace CSScomb 4.3.0 with easy-comb and check the resulting changes. These steps assume the project already runs `csscomb` with npm.
 The command, the config file names and the option names stay the same, so most projects only need step 1 and step 4.
 
 ## Replace the package

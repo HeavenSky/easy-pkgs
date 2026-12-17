@@ -2,7 +2,7 @@
 
 [English](../../docs/node-versions.md) · **简体中文**
 
-npd 支持 Node.js 14.19.3 及以上版本，在旧版本上改用兼容的旧实现，并且只在原生模块需要时才安装 node-gyp；编译原生模块需要 Python 3 与 C/C++ 编译工具链。
+运行 easy-npd 需要 Node.js 14.19.3 或更高版本。如果要编译原生模块，请先准备 Python 3 和 C/C++ 编译工具链。安装器可以在编译时按需下载兼容的 node-gyp。
 
 ## 了解旧版 Node.js 上的变化
 

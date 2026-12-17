@@ -2,13 +2,12 @@
 
 **English** · [简体中文](../zh/docs/command-line.md)
 
-This page shows how to use `csscomb` to fix stylesheets in place, format standard input, and check files without changing them; it assumes easy-comb is [installed](install.md).
-Inside a project, prefix the commands with `npx`.
+Use `csscomb` to fix stylesheets in place, format standard input, or check files without changing them. First [install easy-comb](install.md) in your project.
 
 ## Fix files in place
 
 ```bash
-csscomb src/styles/main.scss src/styles/components
+npx csscomb src/styles/main.scss src/styles/components
 ```
 
 Pass any number of files and directories; directories are processed recursively.
@@ -18,11 +17,11 @@ Without `--config`, the options come from the [nearest config file](configuratio
 ## Format standard input
 
 ```bash
-cat main.css | csscomb -
+cat main.css | npx csscomb -
 ```
 
 The formatted result goes to standard output.
-Standard input is parsed as CSS unless you pass `--syntax scss`, `--syntax less` or `--syntax sass`, e.g. `cat main.scss | csscomb --syntax scss -`.
+Standard input is parsed as CSS unless you pass `--syntax scss`, `--syntax less` or `--syntax sass`, e.g. `cat main.scss | npx csscomb --syntax scss -`.
 `--syntax` applies only to standard input; files are always parsed by their extension.
 easy-comb reads standard input when the only argument is `-`, or when there are no path arguments and standard input is not a terminal.
 With `-t` (`--tty-mode`) it never reads standard input. Editors usually spawn `csscomb` with a pipe attached, so they should pass `-t`.
@@ -30,7 +29,12 @@ With `-t` (`--tty-mode`) it never reads standard input. Editors usually spawn `c
 ## Check files without changing them
 
 ```bash
-$ csscomb -lv assets/css
+npx csscomb -lv assets/css
+```
+
+For example, the output may look like this:
+
+```text
 ! assets/css/forms.scss
 ! assets/css/buttons.scss
   assets/css/main.scss

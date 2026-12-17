@@ -2,12 +2,12 @@
 
 **English** · [简体中文](../zh/docs/offline-and-cache.md)
 
-`--offline` installs from the disk cache without a single request, as long as the packages were installed online once; other flags control how npd uses the cache.
+`--offline` installs packages from the disk cache without installer network requests, as long as the packages were installed online once; install scripts may still access the network. Other flags control how npd uses the cache.
 
 ## Install offline
 
 1. While online, install the project once with `npd` or `npd-x install`. Expected: the manifests and tarballs are now in the disk cache.
-2. Offline, run `npd --offline`. Expected: npd reads only the disk cache and sends no request, not even the registry probe.
+2. Offline, run `npd-x install --offline`. Expected: npd reads packages from the disk cache and sends no installer requests, not even the registry probe.
 
 - If a manifest or tarball is missing from the cache, the install fails at once without retrying.
 - Git packages and tarball url dependencies always fail offline.
@@ -20,7 +20,7 @@ npd uses the disk cache by default and revalidates cached manifests online; thes
 
 | Flag               | Effect                                                                                             |
 | ------------------ | -------------------------------------------------------------------------------------------------- |
-| `--offline`        | Read only the disk cache, send no request; see above                                               |
+| `--offline`        | Read packages from disk cache without installer requests; see above                                |
 | `--prefer-offline` | Use cached manifests without revalidating them; go online only for packages missing from the cache |
 | `--refresh-cache`  | Ignore the cached manifests and tarballs, download again and overwrite them                        |
 | `--no-cache`       | Use neither the disk cache nor the probe cache                                                     |

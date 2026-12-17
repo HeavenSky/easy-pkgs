@@ -71,15 +71,15 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 
 ### Breaking changes
 
-- Unknown options fail with exit code 1 and suggest the closest known option, including options npd never supported such as `--workspaces`, `--shamefully-hoist` and `--public-hoist-pattern`, which were silently ignored; `--key=value` and arguments after `--` still pass through. To migrate, fix or drop the option named in the error. [Pass only options npd knows](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/install-packages.md#pass-only-options-npd-knows)
+- Unknown options fail with exit code 1 and suggest the closest known option, including options npd never supported such as `--workspaces`, `--shamefully-hoist` and `--public-hoist-pattern`, which were silently ignored; `--key=value` and arguments after `--` still pass through. To migrate, fix or drop the option named in the error. [Pass only options npd knows](./docs/install-packages.md#pass-only-options-npd-knows)
 
 ### Changed
 
 - Usage and config errors print only the message, the npd version and the command line, not a stack trace.
 - `npd-x install` without `package.json` and without package names fails and writes nothing, like npm.
-- Documentation is now in English, with a Chinese translation under `zh/`; the guide is split into [one page per task](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/README.md).
+- Documentation is now in English, with a Chinese translation under `zh/`; the guide is split into [one page per task](./docs/README.md).
 - npd now requires Node.js 14.19.3 or later (up from 14.18.0), the minimum urllib 3.27.3 declares; on Node.js 14.18 upgrade Node.js first.
-- The package now ships an `npm-shrinkwrap.json`, and tar and urllib are pinned to the tested versions (7.5.22 and 3.27.3), so installing with npm resolves the whole dependency tree at tested versions and a later minor release cannot pull in APIs that Node.js 14 and 16 lack. On Node.js 14 and 16, `EBADENGINE` warnings during install are expected and harmless; with `engine-strict` on, install with `--engine-strict=false` or use Node.js 18 or later. [Run on older Node.js and build native modules](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/node-versions.md)
+- The package now ships an `npm-shrinkwrap.json`, and tar and urllib are pinned to the tested versions (7.5.22 and 3.27.3), so installing with npm resolves the whole dependency tree at tested versions and a later minor release cannot pull in APIs that Node.js 14 and 16 lack. On Node.js 14 and 16, `EBADENGINE` warnings during install are expected and harmless; with `engine-strict` on, install with `--engine-strict=false` or use Node.js 18 or later. [Run on older Node.js and build native modules](./docs/node-versions.md)
 
 ### Fixed
 
@@ -93,7 +93,7 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 ### Breaking changes
 
 - `npd` is now `npd-x install` plus `--no-lockfile --dangerously-allow-all-scripts`, and environment variables and config files cannot change those two flags; to get the lockfile or script review with `npd`, pass `--lockfile` / `--frozen-lockfile` or `--no-dangerously-allow-all-scripts` on the command line.
-- Removed install flags now fail with a hint naming the replacement; to migrate, follow the hint or the [removed flags table](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/migrate-from-npminstall.md#replace-removed-commands-flags-and-features).
+- Removed install flags now fail with a hint naming the replacement; to migrate, follow the hint or the [removed flags table](./docs/migrate-from-npminstall.md#replace-removed-commands-flags-and-features).
 - Dependency types are chosen with `--only`, `--include`, `--omit` (same as `--exclude`) and `--write=<type>`, where `prod` means `dependencies` and any other type means `<type>Dependencies`; `--prod` is `--only=prod` and `--production` is `NODE_ENV=production`; to migrate, replace the old flags as listed below.
 - `-S/--save`, `-D/--save-dev`, `-O/--save-optional` and `-E/--save-exact` are removed, also on `npd-x uninstall`; to migrate, use `--write=<type>` and `--write-exact`.
 - `--no-optional` and `--legacy-peer-deps` are removed; to migrate, use `--omit=optional` and `--omit=peer`.
@@ -113,13 +113,13 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 
 ### Added
 
-- Failed background install scripts save their command and full output to `np-script-logs/` in the cache folder, and the error ends with the log path; logs older than 7 days are deleted. [Find the cache](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/offline-and-cache.md#find-the-cache)
-- Registry switching covers npm, yarn, alibaba (npmmirror), tencent and huawei and retries across the fastest three, up to 6 attempts; the first run after upgrading probes again. [Let npd switch public registries](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/registry.md#let-npd-switch-public-registries)
-- npm and pnpm settings are read by both entry points: pnpm build settings and `lockfile` from `pnpm-workspace.yaml` or the `pnpm` field, and registries, script flags and lockfile keys from `.npmrc`. [Know which files are read](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/configuration.md#know-which-files-are-read)
-- With only pnpm `neverBuiltDependencies` configured, scripts of all other dependencies are allowed. [Know which policy wins](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/allow-scripts.md#know-which-policy-wins)
-- `.npmrc` registry `_authToken` is read. [Send credentials only where they belong](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/registry.md#send-credentials-only-where-they-belong)
-- `--no-write` (same as `--no-save`), `--lockfile`, `--prefer-offline` and `npd-x update --clean-only`. [Install packages](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/install-packages.md)
-- Subcommand aliases `npd-x approve` and `npd-x deny`, and `-v` on every subcommand. [Find the command for a task](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/install.md#find-the-command-for-a-task)
+- Failed background install scripts save their command and full output to `np-script-logs/` in the cache folder, and the error ends with the log path; logs older than 7 days are deleted. [Find the cache](./docs/offline-and-cache.md#find-the-cache)
+- Registry switching covers npm, yarn, alibaba (npmmirror), tencent and huawei and retries across the fastest three, up to 6 attempts; the first run after upgrading probes again. [Let npd switch public registries](./docs/registry.md#let-npd-switch-public-registries)
+- npm and pnpm settings are read by both entry points: pnpm build settings and `lockfile` from `pnpm-workspace.yaml` or the `pnpm` field, and registries, script flags and lockfile keys from `.npmrc`. [Know which files are read](./docs/configuration.md#know-which-files-are-read)
+- With only pnpm `neverBuiltDependencies` configured, scripts of all other dependencies are allowed. [Know which policy wins](./docs/allow-scripts.md#know-which-policy-wins)
+- `.npmrc` registry `_authToken` is read. [Send credentials only where they belong](./docs/registry.md#send-credentials-only-where-they-belong)
+- `--no-write` (same as `--no-save`), `--lockfile`, `--prefer-offline` and `npd-x update --clean-only`. [Install packages](./docs/install-packages.md)
+- Subcommand aliases `npd-x approve` and `npd-x deny`, and `-v` on every subcommand. [Find the command for a task](./docs/install.md#find-the-command-for-a-task)
 
 ### Changed
 
@@ -136,7 +136,7 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 
 ### Breaking changes
 
-- Dependency install scripts (preinstall / install / postinstall, implicit `binding.gyp` builds, git dependency prepare) run only when approved in `allowScripts` in the root `package.json`, as in npm 12; to migrate, run `npd-x approve-scripts <pkg>` for each skipped package, or pass `--dangerously-allow-all-scripts`. [Approve dependency install scripts](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/allow-scripts.md)
+- Dependency install scripts (preinstall / install / postinstall, implicit `binding.gyp` builds, git dependency prepare) run only when approved in `allowScripts` in the root `package.json`, as in npm 12; to migrate, run `npd-x approve-scripts <pkg>` for each skipped package, or pass `--dangerously-allow-all-scripts`. [Approve dependency install scripts](./docs/allow-scripts.md)
 - Git dependencies that need a build (prepare, build, install or similar scripts, or workspaces) are reviewed in `allowScripts`, and the build runs no dependency scripts, builds no nested git dependencies and ignores the clone's `allowScripts` and `~/.nprc`; to migrate, approve the repository with `npd-x approve-scripts`.
 - `--ignore-scripts` also skips git dependency builds and `binding.gyp` builds of the root project and dependencies; to migrate, drop `--ignore-scripts` where you need those builds.
 - `file:` dependencies declared by registry, git or tarball url packages resolve against the declaring package's folder instead of the project root, and run only preinstall / install / postinstall when their declarer is approved; to migrate, write those paths relative to the declaring package.
@@ -147,22 +147,22 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 
 ### Added
 
-- `np-lock.json` records the version each dependency declaration resolved to and is reused by the next install; it is shared with easy-np. [Lock versions with np-lock.json](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/lockfile.md)
-- `np-lock.json` locks git dependencies to a commit and tarball url dependencies to their sha512 integrity. [Know what np-lock.json records](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/lockfile.md#know-what-np-lockjson-records)
+- `np-lock.json` records the version each dependency declaration resolved to and is reused by the next install; it is shared with easy-np. [Lock versions with np-lock.json](./docs/lockfile.md)
+- `np-lock.json` locks git dependencies to a commit and tarball url dependencies to their sha512 integrity. [Know what np-lock.json records](./docs/lockfile.md#know-what-np-lockjson-records)
 - If you generated `np-lock.json` with a pre-release of 0.0.3, delete it and install again: it may miss sub-dependencies, rewrite peerDependencies or use command-line keys such as `foo@*`.
-- npm `overrides` are supported, and win over `resolutions`. [Override nested dependency versions](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/install-packages.md#override-nested-dependency-versions)
-- Missing peerDependencies are installed automatically, as in npm 7+. [Install packages](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/install-packages.md#install-project-dependencies-or-add-packages)
-- The registry probe result is cached for 5 minutes; `--probe-cache=<minutes>` or `np_probe_cache` changes it. [Let npd switch public registries](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/registry.md#let-npd-switch-public-registries)
-- `--proxy`, `--https-proxy`, `--noproxy`, `--cafile` and `--no-strict-ssl`, also passed to install scripts, node-gyp and git. [Go through a proxy or a custom CA](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/registry.md#go-through-a-proxy-or-a-custom-ca)
-- `npd-x approve-scripts`, `npd-x deny-scripts`, `--allow-scripts`, `--strict-allow-scripts` and `--dangerously-allow-all-scripts`. [Approve dependency install scripts](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/allow-scripts.md)
-- `npd-x prune` deletes version folders nothing links to. [Reclaim old version folders](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/manage-packages.md#reclaim-old-version-folders)
-- npd runs on Node.js 14.18 and later (down from 16.14). [Run on older Node.js and build native modules](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/node-versions.md)
+- npm `overrides` are supported, and win over `resolutions`. [Override nested dependency versions](./docs/install-packages.md#override-nested-dependency-versions)
+- Missing peerDependencies are installed automatically, as in npm 7+. [Install packages](./docs/install-packages.md#install-project-dependencies-or-add-packages)
+- The registry probe result is cached for 5 minutes; `--probe-cache=<minutes>` or `np_probe_cache` changes it. [Let npd switch public registries](./docs/registry.md#let-npd-switch-public-registries)
+- `--proxy`, `--https-proxy`, `--noproxy`, `--cafile` and `--no-strict-ssl`, also passed to install scripts, node-gyp and git. [Go through a proxy or a custom CA](./docs/registry.md#go-through-a-proxy-or-a-custom-ca)
+- `npd-x approve-scripts`, `npd-x deny-scripts`, `--allow-scripts`, `--strict-allow-scripts` and `--dangerously-allow-all-scripts`. [Approve dependency install scripts](./docs/allow-scripts.md)
+- `npd-x prune` deletes version folders nothing links to. [Reclaim old version folders](./docs/manage-packages.md#reclaim-old-version-folders)
+- npd runs on Node.js 14.18 and later (down from 16.14). [Run on older Node.js and build native modules](./docs/node-versions.md)
 
 ### Changed
 
-- npd no longer ships node-gyp: it installs a version that fits the current Node.js on first use, and `npm_config_node_gyp` points it at your own. [Let npd install node-gyp when it is needed](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/node-versions.md#let-npd-install-node-gyp-when-it-is-needed)
+- npd no longer ships node-gyp: it installs a version that fits the current Node.js on first use, and `npm_config_node_gyp` points it at your own. [Let npd install node-gyp when it is needed](./docs/node-versions.md#let-npd-install-node-gyp-when-it-is-needed)
 - On Node.js older than 20.17 (and 21.x, 22.0 to 22.8) npd prints one `npd WARN Node vX: ...` line per run; `np_node_warning=false` hides it.
-- Without a version or with a range, npd prefers non-deprecated versions, then versions whose `engines.node` matches, as npm does; for example Node 18 gets npm 10 from `npd -g npm`. [How a version is picked](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/install-packages.md#how-a-version-is-picked)
+- Without a version or with a range, npd prefers non-deprecated versions, then versions whose `engines.node` matches, as npm does; for example Node 18 gets npm 10 from `npd -g npm`. [How a version is picked](./docs/install-packages.md#how-a-version-is-picked)
 - Untrusted local folder dependencies, and all local folder dependencies under `--ignore-scripts`, are copied by `files` / `.npmignore` / `.gitignore` rules instead of `npm pack`, so no scripts run; root-declared local folders still use `npm pack` on npm 7 and later.
 - `npm pack` output has no 1 MB limit any more, a timeout kills the whole process tree, and failure warnings include the end of stderr.
 - With `workspaces` in the root `package.json`, npd warns that workspaces are not supported and only adds `np-lock.json` entries.
@@ -199,9 +199,9 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 
 ### Added
 
-- A failed package (download, sub-dependency or script) no longer stops the install: the others finish, all failures are listed and the exit code is 1; failed optional dependencies are skipped as in npm. [Resume a failed install](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/resume.md)
-- Running `npd` again after a failure or interruption continues each package from the stage it stopped at, without extracting again or rerunning succeeded scripts. [Continue where the install stopped](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/resume.md#continue-where-the-install-stopped)
-- `npd-x rebuild [<pkg>[@<range>] ...]` reruns preinstall / install / postinstall of installed dependencies in dependency order. [Rerun install scripts](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-npd/docs/manage-packages.md#rerun-install-scripts)
+- A failed package (download, sub-dependency or script) no longer stops the install: the others finish, all failures are listed and the exit code is 1; failed optional dependencies are skipped as in npm. [Resume a failed install](./docs/resume.md)
+- Running `npd` again after a failure or interruption continues each package from the stage it stopped at, without extracting again or rerunning succeeded scripts. [Continue where the install stopped](./docs/resume.md#continue-where-the-install-stopped)
+- `npd-x rebuild [<pkg>[@<range>] ...]` reruns preinstall / install / postinstall of installed dependencies in dependency order. [Rerun install scripts](./docs/manage-packages.md#rerun-install-scripts)
 - Skipped optional dependencies are listed at the end with the `npd-x rebuild <pkg>` command to rerun their scripts.
 - `npd-x -h` lists subcommands, and `npd-x <command> -h` and `npd-x help <command>` show their options.
 

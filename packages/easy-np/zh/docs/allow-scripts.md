@@ -6,7 +6,7 @@
 
 ## 审核一个被跳过的包
 
-1. 照常安装：`np-x install`。应看到：脚本被跳过的包列在 `package(s) have install scripts that are not in allowScripts and were skipped:` 之后。
+1. 在依赖 esbuild 的项目中照常安装：`np-x install`。应看到：脚本被跳过的包列在 `package(s) have install scripts that are not in allowScripts and were skipped:` 之后。
 2. 随时列出仍在等待审核的包：`np-x approve-scripts --pending`。
 3. 检查过后放行它：`np-x approve-scripts esbuild`。应看到：输出 `approved esbuild@<version>`，`package.json` 的 `allowScripts` 中多出该版本的条目。
 4. 立即执行它的脚本：`np-x rebuild esbuild`。
@@ -54,7 +54,7 @@
 - git 依赖声明了 `prepare`、`build`、`install` 等脚本或 workspaces 时，easy-np 必须构建它，因此先按仓库地址审核。
 - 这次构建的子安装不执行任何依赖脚本，不构建嵌套的 git 依赖，不读取克隆仓库自带的 `allowScripts` 与 `~/.nprc`，不读写 `np-lock.json`。
 - `np-x approve-scripts <pkg>` 写入 `<pkg>@<已安装版本>`；git 依赖写地址与 commit，tarball URL 依赖写 URL，都去掉凭据。[迁移带认证的依赖地址](lockfile.md#迁移带认证的依赖地址)。
-- git 依赖在获取时构建：放行后按提示删除它的 `.np` 目录，再运行 `np`。
+- git 依赖在获取时构建：放行后按提示删除它的 `.np` 目录，再运行原来的 `np-x install` 命令。
 - `np-x deny-scripts` 与 npm 一致，写入不带版本的 `false` 条目。
 
 ## 为全局安装放行脚本

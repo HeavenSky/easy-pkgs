@@ -2,7 +2,7 @@
 
 [English](../../docs/connect.md) · **简体中文**
 
-读完本页，现有 dev server 就能响应 mock 路由，并在 `/__mock/` 提供管理页；没命中 mock 的请求照常交给你自己的路由和代理。最短上手路径见 README 的[跑通第一个 mock](../README.md#跑通第一个-mock)；不想接入 dev server，见[独立运行 mock 服务](standalone.md)。
+把 easy-mok 接入现有 dev server 后，mock 路由会返回模拟响应，管理页位于 `/__mock/`；没命中 mock 的请求照常交给你自己的路由和代理。最短上手路径见 README 的[跑通第一个 mock](../README.md#跑通第一个-mock)；不想接入 dev server，见[独立运行 mock 服务](standalone.md)。
 
 ## 安装
 
@@ -46,13 +46,15 @@ app.use(createMock({ folder: "src/mocks" }));
 ```js
 const { createMock } = require("easy-mok");
 
-// webpack-dev-server 4+
-devServer: {
-	setupMiddlewares: (m, s) => {
-		s.app.use(createMock());
-		return m;
-	};
-}
+// webpack.config.js (webpack-dev-server 4+)
+module.exports = {
+	devServer: {
+		setupMiddlewares: (m, s) => {
+			s.app.use(createMock());
+			return m;
+		},
+	},
+};
 ```
 
 webpack-dev-server 1-3 在 `setup` 钩子里写同样的 `app.use(createMock())`。

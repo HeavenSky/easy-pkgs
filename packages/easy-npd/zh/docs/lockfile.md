@@ -6,6 +6,8 @@
 
 ## 在 CI 中严格按锁文件安装
 
+如果项目已有其他包管理器的锁文件但没有 `np-lock.json`，本次安装不会生成它；见[开启或关闭锁文件](#开启或关闭锁文件)。
+
 1. 在本地运行 `npd-x install`。预期：项目根目录生成 `np-lock.json`；提交它。
 2. 在 CI 中运行 `npd-x install --frozen-lockfile`。预期：只安装锁文件记录的内容，不写回锁文件。
 3. 如果 `package.json` 声明的某个依赖不在锁文件里，安装失败并报 `<pkg> is not in np-lock.json, run npd-x install to update it`；回到第 1 步重新生成并提交。

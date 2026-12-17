@@ -2,20 +2,20 @@
 
 **English** · [简体中文](../zh/docs/install.md)
 
-Installing easy-npd globally gives you two commands: `npd`, which keeps npminstall's habits, and `npd-x`, which follows npm / pnpm defaults; you need Node.js 14.19.3 or later.
+Install easy-npd with Node.js 14.19.3 or later and npm. Use `npd-x install` to review dependency scripts, or `npd` to run them all by default.
 The shortest path is the [quick start](../README.md#get-started); this page covers the full install.
 
 ## Install the commands
 
 1. Run `npm i -g easy-npd`. Expected: `npd -v` prints `npd v<version>` and `npd-x -v` prints `npd-x v<version>`.
-2. If npm stops with `EEXIST`, another global package already owns the `npd` command, usually the npm package [`npd`](https://www.npmjs.com/package/npd) (Node Packages Deployer). Run `npm i -g easy-npd --force` to overwrite it. As project dependencies the two packages do not conflict.
+2. If npm reports `EEXIST`, use `npm ls -g --depth=0` to check whether another global package such as [`npd`](https://www.npmjs.com/package/npd) owns the command. To keep it, install easy-npd locally with `npm i -D easy-npd` and run `npx npd-x` in your project. Use `--force` only if you intend to replace the existing command.
 
 Compiling native modules also needs Python 3 and a C/C++ toolchain; npd does not ship node-gyp, see [Run on older Node.js and build native modules](node-versions.md).
 
 ### Install unreleased code
 
 1. In `packages/easy-npd` of this repository, run `npm pack`. Expected: an `easy-npd-<version>.tgz` file appears.
-2. Run `npm i -g ./easy-npd-<version>.tgz`.
+2. Install the archive from that directory in a POSIX shell: `npm i -g "./easy-npd-$(node -p "require('./package.json').version").tgz"`. Verify the version with `npd-x -v`.
 
 ## Choose npd or npd-x install
 

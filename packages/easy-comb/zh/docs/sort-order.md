@@ -2,7 +2,7 @@
 
 [English](../../docs/sort-order.md) · **简体中文**
 
-这页讲怎样用 `sort-order` 把属性、预处理器变量和 mixin 排成你想要的顺序；前提是已经有一份[配置文件](configuration.md)，或者直接用[内置顺序](#使用内置顺序)。
+用 `sort-order` 排列属性、预处理器变量和 mixin。在[配置文件](configuration.md)中设置顺序，或直接使用[内置顺序](#使用内置顺序)。
 
 ## 定义顺序
 

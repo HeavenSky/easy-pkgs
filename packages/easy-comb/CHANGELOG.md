@@ -49,19 +49,19 @@ easy-comb is based on [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js
 
 ### Breaking changes
 
-- Unknown command-line options print an error and the help text and exit with `2` without processing any file, instead of being ignored: remove or correct the option; `csscomb --help` lists them ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/command-line.md#read-the-exit-code)).
+- Unknown command-line options print an error and the help text and exit with `2` without processing any file, instead of being ignored: remove or correct the option; `csscomb --help` lists them ([guide](./docs/command-line.md#read-the-exit-code)).
 
 ### Added
 
-- `--version` (`-V`) prints the version of easy-comb ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/command-line.md#look-up-command-line-options)).
-- TypeScript config files that fail to load (no type stripping, non-erasable syntax, ESM syntax in a CommonJS project) explain the cause and suggest `.mts`, `.mjs` or `.json` ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/configuration.md#fix-a-typescript-config-that-fails-to-load)).
-- `--syntax <name>` parses standard input as `scss`, `less` or `sass` instead of CSS, e.g. `cat main.scss | csscomb --syntax scss -`; files keep the syntax of their extension, and an invalid value exits with `2` ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/command-line.md#format-standard-input)).
+- `--version` (`-V`) prints the version of easy-comb ([guide](./docs/command-line.md#look-up-command-line-options)).
+- TypeScript config files that fail to load (no type stripping, non-erasable syntax, ESM syntax in a CommonJS project) explain the cause and suggest `.mts`, `.mjs` or `.json` ([guide](./docs/configuration.md#fix-a-typescript-config-that-fails-to-load)).
+- `--syntax <name>` parses standard input as `scss`, `less` or `sass` instead of CSS, e.g. `cat main.scss | csscomb --syntax scss -`; files keep the syntax of their extension, and an invalid value exits with `2` ([guide](./docs/command-line.md#format-standard-input)).
 
 ### Changed
 
 - Running `csscomb` without paths while standard input is a terminal prints the help text and exits with `1`, instead of doing nothing.
-- `exclude` in a config file, found automatically or passed with `--config`, is relative to the config file's directory instead of the current directory, so it also works when `csscomb` runs from a subdirectory or an editor; the built-in config and configs passed to `configure()` stay relative to the current directory. To migrate, rewrite globs written relative to the directory you ran `csscomb` from so that they are relative to the config file's directory ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/configuration.md#settings-besides-options)).
-- `template` in a config file is relative to the config file's directory instead of the current directory, like `exclude`. To migrate, rewrite a `template` path written relative to the directory you ran `csscomb` from so that it is relative to the config file's directory ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/detect-config.md#fill-unset-options-from-a-template-stylesheet)).
+- `exclude` in a config file, found automatically or passed with `--config`, is relative to the config file's directory instead of the current directory, so it also works when `csscomb` runs from a subdirectory or an editor; the built-in config and configs passed to `configure()` stay relative to the current directory. To migrate, rewrite globs written relative to the directory you ran `csscomb` from so that they are relative to the config file's directory ([guide](./docs/configuration.md#settings-besides-options)).
+- `template` in a config file is relative to the config file's directory instead of the current directory, like `exclude`. To migrate, rewrite a `template` path written relative to the directory you ran `csscomb` from so that it is relative to the config file's directory ([guide](./docs/detect-config.md#fill-unset-options-from-a-template-stylesheet)).
 
 ### Fixed
 
@@ -73,13 +73,13 @@ easy-comb is based on [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js
 
 ## 0.0.1 (2026-10-16)
 
-Initial release. Step-by-step migration: [Switch from CSScomb 4.3.0](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/migrate-from-csscomb.md).
+Initial release. Step-by-step migration: [Switch from CSScomb 4.3.0](./docs/migrate-from-csscomb.md).
 
 ### Breaking changes
 
 - The package is now `easy-comb`, versioned from 0.0.1: run `npm uninstall csscomb && npm install easy-comb --save-dev`; the `csscomb` command, the config file names and the built-in config name `'csscomb'` stay the same.
 - A global install conflicts with the original `csscomb` package's command: run `npm uninstall csscomb -g` first, or install with `--force`.
-- The package is an ES module: use `import Comb from 'easy-comb'`, or `const { default: Comb } = await import('easy-comb')` from CommonJS ([details](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/node-api.md#import-the-package)).
+- The package is an ES module: use `import Comb from 'easy-comb'`, or `const { default: Comb } = await import('easy-comb')` from CommonJS ([details](./docs/node-api.md#import-the-package)).
 - Node.js `^16.17.0 || >=18.3.0` is required: upgrade Node.js before installing.
 - `Comb.getCustomConfig()` returns a Promise: write `await Comb.getCustomConfig()`.
 - The `zen` and `yandex` presets are removed, leaving only `csscomb`: copy the preset's options into your own config file.
@@ -90,17 +90,17 @@ Initial release. Step-by-step migration: [Switch from CSScomb 4.3.0](https://git
 
 ### Added
 
-- Config files can be `.csscomb.{json,js,cjs,mjs,ts,cts,mts}` or `csscomb.config.{json,js,cjs,mjs,ts,cts,mts}`, with `defineConfig` and the `Config` type for completion and type checking ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/configuration.md#write-a-typed-config)).
-- Custom properties (`--foo`) can be sorted, csscomb/csscomb.js#636 ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/sort-order.md#place-custom-properties)).
-- `lines-between-rulesets`, `space-between-declarations` and `tab-size` can be detected from a stylesheet, csscomb/csscomb.js#518, csscomb/csscomb.js#519, csscomb/csscomb.js#520 ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/detect-config.md)).
-- Less interpolation in property and class names (`padding-@{side}`, `.btn-@{size}`), Less mixin guards and quotes in SCSS interpolation inside strings now parse, through the bundled [easy-gonz](https://github.com/HeavenSky/easy-pkgs/tree/main/packages/easy-gonz) parser (details in its CHANGELOG).
-- `lintString`, `lintFile` and `lintPath` report errors for every option, with the option name in the new `option` field; `always-semicolon` errors keep their format ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/node-api.md#read-lint-errors)).
+- Config files can be `.csscomb.{json,js,cjs,mjs,ts,cts,mts}` or `csscomb.config.{json,js,cjs,mjs,ts,cts,mts}`, with `defineConfig` and the `Config` type for completion and type checking ([guide](./docs/configuration.md#write-a-typed-config)).
+- Custom properties (`--foo`) can be sorted, csscomb/csscomb.js#636 ([guide](./docs/sort-order.md#place-custom-properties)).
+- `lines-between-rulesets`, `space-between-declarations` and `tab-size` can be detected from a stylesheet, csscomb/csscomb.js#518, csscomb/csscomb.js#519, csscomb/csscomb.js#520 ([guide](./docs/detect-config.md)).
+- Less interpolation in property and class names (`padding-@{side}`, `.btn-@{size}`), Less mixin guards and quotes in SCSS interpolation inside strings now parse, through the bundled [easy-gonz](../easy-gonz/README.md) parser (details in its CHANGELOG).
+- `lintString`, `lintFile` and `lintPath` report errors for every option, with the option name in the new `option` field; `always-semicolon` errors keep their format ([guide](./docs/node-api.md#read-lint-errors)).
 - TypeScript type declarations ship with the package.
 - Invalid config values and unknown options print a `console.warn` warning and are ignored.
 
 ### Changed
 
-- Vendor-prefixed properties missing from `sort-order` are placed right before their standard property instead of at the end ([guide](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/docs/sort-order.md#place-vendor-prefixed-properties)).
+- Vendor-prefixed properties missing from `sort-order` are placed right before their standard property instead of at the end ([guide](./docs/sort-order.md#place-vendor-prefixed-properties)).
 - `quotes` keeps the original quotes when the string contains an unescaped target quote, instead of escaping it: `'say "hi"'` stays as is under `quotes: double`, csscomb/csscomb.js#645.
 - `unitless-zero` keeps `0%`, which is not equivalent to `0` in `flex`, `text-size-adjust`, Sass color functions and more, and keeps units in custom properties, the `flex` shorthand, preprocessor variables, maps and arithmetic operands such as `0px + 1pt`.
 - Installing easy-comb pulls in one runtime dependency, tinyglobby, instead of gonzales-pe, minimist, minimatch, vow, vow-fs and @babel/polyfill.

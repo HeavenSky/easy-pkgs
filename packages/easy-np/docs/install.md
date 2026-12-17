@@ -13,11 +13,11 @@ To install code that is not released yet:
 
 1. Clone the repository: `git clone https://github.com/HeavenSky/easy-pkgs.git`.
 2. Run `npm pack` in `packages/easy-np`. You should see: an `easy-np-<version>.tgz` file in that directory.
-3. Install it globally: `npm i -g ./easy-np-<version>.tgz`.
+3. Install the archive from that directory in a POSIX shell: `npm i -g "./easy-np-$(node -p "require('./package.json').version").tgz"`. Verify the version with `np-x -v`.
 
 ## Avoid the np name clash
 
-The global command `np` has the same name as the npm package [`np`](https://www.npmjs.com/package/np), the release tool by sindresorhus. If one of them is installed globally, installing the other fails with `EEXIST`; add `--force` to overwrite the existing command. As project dependencies the two do not conflict.
+The release tool [`np`](https://www.npmjs.com/package/np) also provides a command named `np`. If npm reports `EEXIST`, check which global package owns the command with `npm ls -g --depth=0`. To keep both tools, install easy-np locally with `npm i -D easy-np` and run `npx np-x` in that project. Do not use `--force` unless you intend to replace the existing command.
 
 ## Choose np or np-x install
 

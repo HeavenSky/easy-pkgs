@@ -2,12 +2,10 @@
 
 **English** · [简体中文](../zh/docs/node-types.md)
 
-Look up a node type here when you walk or modify a parse tree: each entry says
-what the node stands for, which syntaxes produce it and what its subtree looks
-like for a sample input.
+When you traverse or edit a parse tree, use each entry to identify a node, see which syntaxes produce it and compare its subtree with the sample input.
+
 Some types, for example `variable` and `mixin`, appear only in specific syntaxes.
-Examples show only each node's `type` and `content`; every node also has the
-properties and methods listed in the [API reference](./api.md).
+Examples show only `type` and `content`. See the [API reference](./api.md) for the other node properties and methods.
 
 - [arguments](#arguments)
 - [atkeyword](#atkeyword)

@@ -8,7 +8,7 @@ With `npd-x install`, a dependency's install scripts run only after you approve 
 
 **As in npm 12, a dependency's install scripts run only after the root `package.json` allows it in `allowScripts`.**
 
-1. Run `npd-x install`. Expected: at the end npd prints `<n> package(s) have install scripts that are not in allowScripts and were skipped:`, the packages, and the command to approve them.
+1. In a project that depends on esbuild, run `npd-x install`. Expected: at the end npd prints `<n> package(s) have install scripts that are not in allowScripts and were skipped:`, the packages, and the command to approve them.
 2. Run `npd-x approve-scripts esbuild`. Expected: `allowScripts` in `package.json` gains `"esbuild@<installed version>": true`.
 3. Run `npd-x rebuild esbuild`. Expected: its install scripts run.
 
@@ -22,7 +22,7 @@ To approve every pending package at once, run `npd-x approve-scripts --all`.
 - A `file:` dependency declared by a registry, git or tarball url package follows the approval of its declarer and runs only preinstall / install / postinstall; the skipped list shows it as `<name>@<spec> (declared by <declarer>)`.
 - A git dependency needs a build when it declares prepare, build, install or similar scripts, or workspaces; npd reviews it by repository address before the build.
 - The build installs the git dependency's own dependencies (including devDependencies) with npd itself, runs no dependency scripts, does not build nested git dependencies, ignores the cloned repository's `allowScripts` and `~/.nprc`, and does not read or write `np-lock.json`.
-- A git dependency is built only when it is fetched: after approving one, delete its package folder as the approve output says and run `npd` again.
+- A git dependency is built only when it is fetched: after approving one, delete its package folder as the approve output says and rerun the original `npd-x install` command.
 - npd reviews registry packages by the `name@version` on the registry; when the tarball's `package.json` claims another package, npd warns `manifest mismatch` and does not use the approval of the claimed package.
 - `--ignore-scripts` runs no install scripts at all and also skips git dependency builds and the root project's `binding.gyp` build.
 

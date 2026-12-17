@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/writing-mocks.md)
 
-By the end of this page, you can declare routes, scenes, handler functions, and proxies in mock files, and know how easy-mok loads and matches them. Mock files go in the mock folder, `src/mocks` by default; to connect a host first, see [Add easy-mok to your dev server](connect.md).
+Declare routes, scenes, handlers, and proxies in mock files; easy-mok loads and matches them as described below. Put the files in the mock folder, `src/mocks` by default. To connect a host first, see [Add easy-mok to your dev server](connect.md).
 
 ## Declare routes and scenes
 

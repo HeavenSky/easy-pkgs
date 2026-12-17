@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/request-log.md)
 
-By the end of this page, you can tell whether a request was mocked, passed through, or unmatched, and turn any captured response into a mock. The request log lives on the admin page at `/__mock/`, and the floating bar shows the latest mocked requests.
+Use the request log at `/__mock/` to see whether a request was mocked, passed through, or unmatched, and save a captured response as a mock. The floating bar shows the latest mocked requests.
 
 ## Read the request log
 

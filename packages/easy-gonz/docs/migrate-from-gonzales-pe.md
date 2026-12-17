@@ -3,7 +3,7 @@
 **English** · [简体中文](../zh/docs/migrate-from-gonzales-pe.md)
 
 Move a project from gonzales-pe 4.3.0 to easy-gonz and find the places where your code may notice a difference; you need Node.js 6 or later.
-easy-gonz parses everything gonzales-pe 4.3.0 parses, so most projects only change the package name.
+Start by changing the package name, then test your stylesheets and any code that relies on specific node types.
 Every change is also listed per version in the [CHANGELOG](../CHANGELOG.md).
 
 ## Switch the package

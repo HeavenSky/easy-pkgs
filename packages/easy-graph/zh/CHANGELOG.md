@@ -2,13 +2,13 @@
 
 [English](../CHANGELOG.md) · **简体中文**
 
-每个版本列出升级后能察觉到的变化。
+从 Git Graph 迁移时，先读[切换前须知](#切换前须知)。
 
 ## v0.0.4 2026-11-30 更稳妥的 Git 操作
 
 ### 变更
 
-- 遇到包含合并提交的历史时，提交图会提供 Git 原生的交互式 rebase 入口。线性历史仍可在图内编辑。
+- 如果所选范围包含合并提交，提交图会提示改用 [Git 的交互式编辑器](./docs/history.md#调整提交顺序)来保留合并关系。线性历史仍可在图内编辑。
 
 ### 修复
 
@@ -21,7 +21,7 @@
 
 - 再次显示视图（例如切回它的标签页）时改为原地刷新数据，不再从头重载，视图立即出现，不会重放加载中的布局。只在视图加载时读取的设置（如字体）在下次重载时生效。
 - 仓库加载期间只显示 loading 指示；数据渲染完成后工具栏、图表和表格一次成型，不再渐进出现并重排（例如工具栏从一行跳成两行）。
-- 视图更早就绪：webview 样式表内联进文档，仓库加载时原本先后执行的两条 Git 命令改为并行。
+- 加载仓库时，提交图能更早显示。
 - `easy-graph.toolbarButtonVisibility`、`easy-graph.defaultColumnVisibility`、`easy-graph.contextMenuActionsVisibility`、`easy-graph.builtin` 等对象设置现在声明了完整默认值：设置界面能显示它们的默认值，也能写入 settings.json。
 
 ## v0.0.2 2026-11-05
@@ -32,13 +32,13 @@
 
 ## v0.0.1 2026-10-29
 
-Easy Graph 的第一个版本，在 Git Graph 2 的 1.31.8 版基础上开发。下面列出与 Git Graph 1.30.0 相比能察觉到的全部差异，1.30.0 是 Git Graph 的[最后一个版本](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0)（2021 年 4 月）。
+Easy Graph 从 Git Graph 2 的 1.31.8 版起步。本版列出与 [Git Graph 1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0) 相比的变化。
 
 ### 切换前须知
 
 - **Easy Graph 需要 VS Code 1.101 或更新版本**（Git Graph 1.30.0 支持 1.38）。安装前请先升级 VS Code。
-- Easy Graph 是独立的扩展（`heavensky.easy-graph`），命令、视图和设置都使用自己的 `easy-graph.*`，可以与 Git Graph、Git Graph 2 同时安装。想保留 Git Graph 的设置，在 `settings.json` 里复制一份，把副本的前缀 `git-graph.` 改为 `easy-graph.`。
-- **Git 相关行为跟随你的 Git 配置。** 签名、fetch 时的清理与标签、mailmap、缩写哈希的长度、未跟踪文件、快进以及 push 时设置上游，都使用仓库的 Git 配置（用 `git config` 设置的仓库级、全局或系统级配置），Fetch、Merge、Pull 和 Push 对话框的默认值也随之而定。`easy-graph.builtin` 可以用 Git 原名只为 Easy Graph 覆盖单个配置项：`commit.gpgSign`、`tag.gpgSign`、`fetch.prune`、`fetch.pruneTags`、`fetch.tags`、`log.mailmap`、`core.abbrev`、`status.showUntrackedFiles`、`merge.ff`、`pull.ff` 和 `push.autoSetupRemote`；设为 `null` 或删除的项跟随 Git 配置。默认值把 `core.abbrev` 设为 7、`log.mailmap` 设为 `false`、`merge.ff` 设为 `false`、`push.autoSetupRemote` 设为 `true`、`status.showUntrackedFiles` 设为 `all`，与 Git Graph 的行为一致；设置 `easy-graph.builtin` 会整体替换这个默认值，想保留的项请一并写上。
+- Easy Graph（`heavensky.easy-graph`）可与 Git Graph、Git Graph 2 共存。请把[想保留的设置](./docs/setup.md#沿用-git-graph-的设置)复制到 `easy-graph.` 命名空间下。
+- 签名、fetch 选项和快进行为沿用 Git 配置，但 `easy-graph.builtin` 中的覆盖项优先。切换前请检查默认值，例如 `merge.ff` 默认为 `false`。
 - 以下 Git Graph 设置由 `easy-graph.builtin` 或 Git 配置取代：`repository.sign.commits`（`commit.gpgSign`）、`repository.sign.tags`（`tag.gpgSign`）、`repository.fetchAndPrune` 和 `dialog.fetchRemote.prune`（`fetch.prune`）、`repository.fetchAndPruneTags` 和 `dialog.fetchRemote.pruneTags`（`fetch.pruneTags`）、`repository.useMailmap`（`log.mailmap`）、`repository.showUntrackedFiles`（`status.showUntrackedFiles`）、`dialog.merge.noFastForward`（`merge.ff`）、`dialog.pullBranch.noFastForward`（`pull.ff`）和 `dialog.pushBranch.skipSetUpstream`（`push.autoSetupRemote`）。
 - Easy Graph 不发送安装、更新和卸载事件；Git Graph 会把它们发送到 `api.mhutchie.com`。
 - 新图标让 Easy Graph 与 Git Graph 区分开。**View Easy Graph** 按钮和编辑器标签页使用 VS Code 内置的分支图标，跟随颜色主题，因此去掉了 `easy-graph.tabIconColourTheme` 设置。
@@ -47,14 +47,14 @@ Easy Graph 的第一个版本，在 Git Graph 2 的 1.31.8 版基础上开发。
 
 #### 完成 rebase 和 merge
 
-- rebase、merge、cherry-pick 或 revert 进行中时，提交图上方显示横幅，提供 **Continue**、**Skip Commit** 和 **Abort**。
+- 在提交图里可以[继续或中止](./docs/history.md#完成中断的操作) rebase、merge、cherry-pick 和 revert。除了 merge，其他三种操作还可以用 Skip Commit 跳过当前提交。
 - **Rebase...** > **Interactive Rebase (Todo Editor)** 里拖动提交即可调整顺序，并为每个提交选择 pick、reword、edit、squash、fixup 或 drop。
 - 提交右键菜单中的 **Create Fixup Commit** 把已暂存的改动提交为 `fixup!` 或 `squash!` 提交，Rebase 对话框里勾选 **Autosquash** 后会把它并入目标提交。
 - Rebase 对话框中的 **Update Refs** 同时更新堆叠的分支；配合 Todo Editor 使用时需要 `awk`。**Ignore Whitespace** 忽略空白改动。
 
 #### 一次操作多个提交
 
-- 用 Ctrl/Cmd+单击和 Shift+单击选中多个提交，**Squash Selected Commits**、**Drop Selected Commits**、**Cherry Pick Selected Commits**（可勾选 **Allow Empty**）和 **Revert Selected Commits** 作用于所有选中的提交。
+- [选择多个提交](./docs/history.md#选择多个提交)后，可以批量执行 squash、drop、cherry-pick 或 revert。可用操作取决于所选提交，批量 cherry-pick 支持 Allow Empty。
 - 在 HEAD 上执行 **Reset Last Commit...** 可以撤销最后一次提交，把它的改动保留为未提交的改动。
 - 提交右键菜单中的 **Edit Message** 改写提交信息。
 - 选中两个提交时，**Select Merge Base** 选中它们的合并基准，**Copy Commit Subjects Between to Clipboard** 复制两者之间各提交的标题。

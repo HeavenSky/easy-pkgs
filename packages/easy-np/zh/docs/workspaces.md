@@ -35,10 +35,10 @@
 
 ## 理解 node_modules/.np
 
-- 每个包只在 `node_modules/.np/<name>@<version>/node_modules/<name>` 存一份，再从这里链接出去。
+- 每个安装实例在 `node_modules/.np/` 下都有独立目录。从 registry 安装的包可能位于 `<name>@<version>+registry.<id>/node_modules/<name>`。请沿链接查找实际位置，不要按版本号拼路径。
 - 每个包的最高版本另链接到 `node_modules/.np/node_modules`，供 peer 回退解析。
 - 根 `node_modules` 只放直接依赖与被提升的包。
-- git、tarball URL 与本地包在版本号后附加来源标识（`+git.<commit>`、`+url.<hash>`、`+file.<hash>`），不占用源上同名同版本包的目录。
+- 同名同版本的包也可能因来源、peer 依赖或嵌套的 overrides 不同而分目录存放。Git、tarball 和本地包分别使用 `+git.`、`+url.` 和 `+file.` 标识。
 
 ## 回收旧版本
 

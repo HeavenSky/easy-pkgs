@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/README.md)
 
-Find the page for what you want to do; each page covers one task. For what easy-mok is and the shortest path to a running mock, start with the [README](../README.md).
+[Run your first mock](../README.md#get-your-first-mock-running), then choose a guide to connect your development server, switch scenes or debug requests.
 
 | You want to                                                                                                    | Read                                                              |
 | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |

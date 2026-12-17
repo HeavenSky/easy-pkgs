@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/node-versions.md)
 
-easy-np runs on Node.js >= 14.19.3 and installs a compatible node-gyp the first time a native module is built; for native modules you also need Python 3 and a C/C++ toolchain.
+Use Node.js 14.19.3 or later for easy-np. To build native modules, install Python 3 and a C/C++ toolchain first. The installer can fetch a compatible node-gyp when a build needs it.
 
 ## Install on Node.js 14 and 16
 

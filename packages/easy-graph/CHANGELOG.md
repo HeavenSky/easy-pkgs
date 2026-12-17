@@ -1,14 +1,14 @@
-# Change Log
+# Changelog
 
 **English** · [简体中文](./zh/CHANGELOG.md)
 
-Each release lists the changes you notice when you upgrade.
+Upgrading from Git Graph? Start with [Before you switch](#before-you-switch).
 
 ## v0.0.4 2026-11-30 Safer Git operations
 
 ### Changed
 
-- The graph offers to open Git's interactive rebase for histories with merges. In-graph rebase editing remains available for linear histories.
+- When a range contains merges, the graph offers [Git's interactive editor](./docs/history.md#reorder-commits) to preserve the merge structure. You can still edit linear history in the graph.
 
 ### Fixed
 
@@ -21,7 +21,7 @@ Each release lists the changes you notice when you upgrade.
 
 - Showing the view again (e.g. switching back to its tab) refreshes its data in place instead of reloading it from scratch, so it appears immediately instead of replaying the loading layout. Settings that are only read when the view loads, such as the font family, take effect the next time it is reloaded.
 - While a repository loads, only a loading indicator is shown; the toolbar, graph and table are drawn in one step once the data has rendered, instead of appearing progressively and reflowing (e.g. the toolbar wrapping from one row onto two).
-- The view is ready a little sooner: the webview stylesheet is inlined into the document, and two Git commands that ran one after another when a repository was loaded now run in parallel.
+- The graph opens sooner when you load a repository.
 - Object settings such as `easy-graph.toolbarButtonVisibility`, `easy-graph.defaultColumnVisibility`, `easy-graph.contextMenuActionsVisibility` and `easy-graph.builtin` now declare their full default value, so the Settings editor shows their defaults and they can be written to `settings.json`.
 
 ## v0.0.2 2026-11-05
@@ -32,13 +32,13 @@ Each release lists the changes you notice when you upgrade.
 
 ## v0.0.1 2026-10-29
 
-The first release of Easy Graph, building on version 1.31.8 of Git Graph 2. It lists every difference you notice compared with Git Graph 1.30.0, the [last release](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0) of Git Graph (April 2021).
+Easy Graph starts from Git Graph 2 version 1.31.8. This release compares it with [Git Graph 1.30.0](https://github.com/mhutchie/vscode-git-graph/releases/tag/v1.30.0).
 
 ### Before you switch
 
 - **Easy Graph needs VS Code 1.101 or later** (Git Graph 1.30.0 supports 1.38). Update VS Code before installing.
-- Easy Graph is its own extension (`heavensky.easy-graph`) with its own `easy-graph.*` commands, views and settings, so it can be installed next to Git Graph and Git Graph 2. To keep your Git Graph settings, duplicate them in `settings.json` and change the prefix of the copies from `git-graph.` to `easy-graph.`.
-- **Git behavior follows your Git config.** Signing, fetch pruning and tags, mailmap, the length of abbreviated hashes, untracked files, fast-forwarding and setting the upstream when pushing use the Git config of the repository (local, global or system, as set with `git config`), which also sets the defaults of the Fetch, Merge, Pull and Push dialogs. `easy-graph.builtin` overrides single keys for Easy Graph only, with their Git names: `commit.gpgSign`, `tag.gpgSign`, `fetch.prune`, `fetch.pruneTags`, `fetch.tags`, `log.mailmap`, `core.abbrev`, `status.showUntrackedFiles`, `merge.ff`, `pull.ff` and `push.autoSetupRemote`; a key set to `null` or removed follows the Git config. By default it sets `core.abbrev` to 7, `log.mailmap` to `false`, `merge.ff` to `false`, `push.autoSetupRemote` to `true` and `status.showUntrackedFiles` to `all`, which keeps Git Graph's behavior; setting `easy-graph.builtin` replaces this default, so copy the keys you want to keep.
+- Easy Graph (`heavensky.easy-graph`) can run alongside Git Graph and Git Graph 2. [Copy the settings you want to keep](./docs/setup.md#bring-over-git-graph-settings) to the `easy-graph.` namespace.
+- Signing, fetch options and fast-forward behavior now use Git configuration unless `easy-graph.builtin` overrides them. Check the defaults before switching: for example, `merge.ff` defaults to `false`.
 - These Git Graph settings are replaced by `easy-graph.builtin` or your Git config: `repository.sign.commits` (`commit.gpgSign`), `repository.sign.tags` (`tag.gpgSign`), `repository.fetchAndPrune` and `dialog.fetchRemote.prune` (`fetch.prune`), `repository.fetchAndPruneTags` and `dialog.fetchRemote.pruneTags` (`fetch.pruneTags`), `repository.useMailmap` (`log.mailmap`), `repository.showUntrackedFiles` (`status.showUntrackedFiles`), `dialog.merge.noFastForward` (`merge.ff`), `dialog.pullBranch.noFastForward` (`pull.ff`) and `dialog.pushBranch.skipSetUpstream` (`push.autoSetupRemote`).
 - Easy Graph sends no install, update or uninstall events; Git Graph sent them to `api.mhutchie.com`.
 - A new icon tells Easy Graph apart from Git Graph. The **View Easy Graph** button and the editor tab use VS Code's built-in branch icon, which follows your color theme, so the setting `easy-graph.tabIconColourTheme` is gone.
@@ -47,14 +47,14 @@ The first release of Easy Graph, building on version 1.31.8 of Git Graph 2. It l
 
 #### Finish rebases and merges
 
-- While a rebase, merge, cherry-pick or revert is in progress, a banner above the graph offers **Continue**, **Skip Commit** and **Abort**.
+- You can [continue or abort](./docs/history.md#finish-a-stopped-operation) a rebase, merge, cherry-pick or revert from the graph. Skip Commit is available for all but merge.
 - **Rebase...** > **Interactive Rebase (Todo Editor)** lets you reorder commits by dragging them and choose pick, reword, edit, squash, fixup or drop for each one.
 - **Create Fixup Commit** on a commit commits your staged changes as a `fixup!` or `squash!` commit, and **Autosquash** in the Rebase dialog folds it into its target.
 - **Update Refs** in the Rebase dialog also updates stacked branches; with the Todo Editor this needs `awk`. **Ignore Whitespace** ignores whitespace changes.
 
 #### Act on several commits
 
-- Ctrl/Cmd+click and Shift+click select several commits. **Squash Selected Commits**, **Drop Selected Commits**, **Cherry Pick Selected Commits** (with **Allow Empty**) and **Revert Selected Commits** act on the whole selection.
+- [Select several commits](./docs/history.md#select-several-commits) to squash, drop, cherry-pick or revert them together. The available actions depend on the selection; batch cherry-pick supports Allow Empty.
 - **Reset Last Commit...** on HEAD undoes the last commit and keeps its changes as uncommitted changes.
 - **Edit Message** on a commit rewrites its message.
 - With two commits selected, **Select Merge Base** selects their merge base, and **Copy Commit Subjects Between to Clipboard** copies the subjects of the commits between them.

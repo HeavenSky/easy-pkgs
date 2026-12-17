@@ -35,10 +35,10 @@ Indirect dependencies are not hoisted by default.
 
 ## Understand node_modules/.np
 
-- Each package lives once in `node_modules/.np/<name>@<version>/node_modules/<name>` and is linked from there.
+- Each installed instance has a directory under `node_modules/.np/`. A registry package can appear as `<name>@<version>+registry.<id>/node_modules/<name>`. Resolve its link rather than constructing a path from the version.
 - The highest version of each package is also linked into `node_modules/.np/node_modules`, so peers can fall back to it.
 - The root `node_modules` holds only direct dependencies and hoisted packages.
-- Git, tarball URL and local packages get a source tag after the version (`+git.<commit>`, `+url.<hash>`, `+file.<hash>`), so they never take the directory of a registry package with the same name and version.
+- Different sources, peer dependencies or nested overrides can give the same name and version separate directories. Git, tarball and local packages use `+git.`, `+url.` and `+file.` identifiers.
 
 ## Reclaim old versions
 

@@ -2,7 +2,7 @@
 
 [English](../../docs/configuration.md) · **简体中文**
 
-把参数写进环境变量或配置文件，一次设好，不必每条命令都写；命令行优先于其他一切。各参数的含义见各自的专页。
+把项目默认值写入配置文件，当前终端的临时设置用环境变量。安装结果与预期不符时，先核对下方的配置优先级。
 
 ## 设置环境变量
 
@@ -37,5 +37,5 @@
 - `.npmrc` 这一层包括从当前目录向上的每个 `.npmrc`、`~/.npmrc` 与 `npm_config_*` 环境变量。
 - 安装源取 `--registry`、`npm_registry`、`~/.nprc`、`.npmrc` / `npm_config_registry` 中第一个有配置的。
 - scope 源依次取 `~/.nprc`、`.npmrc` 的 `@scope:registry`。
-- 源的凭据（`.npmrc` 的 `_authToken` 与 `~/.nprc` 的用户名密码）只附加到与该源同 host 的请求；`always-auth` 不生效。
+- 安装器按主机和路径在 `~/.nprc` 与 `.npmrc` 中查找 `_authToken` 或 `username` 和 `_password`。先查最具体的路径，再逐级查找上级路径。`always-auth` 不生效。
 - easy-np 写入 `package.json` 时用 `npm config get` 读取 `save-prefix`（超时 30 秒），npm 卡住时退回 `^`。

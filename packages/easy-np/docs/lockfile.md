@@ -6,6 +6,8 @@
 
 ## Lock a project in CI
 
+If the project has another package manager's lockfile but no `np-lock.json`, this install does not create one; see [What np-lock.json records](#what-np-lockjson-records).
+
 1. Install once with `np-x install`, which has the lockfile on by default. You should see: the output ending with `np np-lock.json updated`, and `np-lock.json` in the project root.
 2. Commit `np-lock.json` together with `package.json`.
 3. In CI install only from the lockfile: `np-x install --frozen-lockfile`. You should see: any dependency without an entry fails with `<pkg> is not in np-lock.json, run np-x install to update it`.

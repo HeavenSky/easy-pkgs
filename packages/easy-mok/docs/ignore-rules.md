@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/ignore-rules.md)
 
-By the end of this page, you can keep browser probes, dev server traffic, and your own noisy paths out of the request log and the terminal. Ignored requests are still matched and answered by mocks as usual; only logging is skipped.
+Keep browser probes, dev server traffic, and noisy paths out of the request log and the terminal. Ignored requests are still matched and answered by mocks as usual; only logging is skipped.
 
 ## Write an ignore rule
 

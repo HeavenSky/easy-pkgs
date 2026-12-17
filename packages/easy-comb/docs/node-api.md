@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/node-api.md)
 
-This page shows how to format and lint files and strings from your own scripts; it assumes easy-comb is [installed](install.md) in the project.
+Format and lint files and strings from your own scripts. First [install easy-comb](install.md) in your project.
 The package is an ES module with TypeScript declarations; the full signatures are in [src/core.ts](../src/core.ts) and [src/csscomb.ts](../src/csscomb.ts).
 
 ## Import the package

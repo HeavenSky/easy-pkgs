@@ -2,8 +2,8 @@
 
 **English** · [简体中文](../zh/docs/README.md)
 
-Pick the page for what you want to do; each page assumes easy-comb is [installed](install.md) unless it says otherwise.
-For what easy-comb is and why to use it, see the [README](../README.md).
+[Install easy-comb](install.md) before trying the formatting and integration examples.
+[Format your first stylesheet](../README.md#format-your-first-stylesheets), or choose a task below.
 
 | I want to…                                            | Page                                                             |
 | ----------------------------------------------------- | ---------------------------------------------------------------- |

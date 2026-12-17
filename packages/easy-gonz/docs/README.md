@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/README.md)
 
-Find the page for what you want to do with easy-gonz; to install it and see a first result, start with [Get started](../README.md#get-started).
+[Parse your first stylesheet](../README.md#get-started), then choose a guide for inspecting nodes, editing a tree or working on the parser.
 
 | To                                                                                             | Read                                                    |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |

@@ -2,7 +2,7 @@
 
 [English](../../docs/writing-mocks.md) · **简体中文**
 
-读完本页，你能在 mock 文件里声明路由、场景、处理函数和代理，并清楚 easy-mok 怎样加载和匹配它们。mock 文件放在 mock 目录下，默认是 `src/mocks`；还没接入宿主的话，先看[接入现有 dev server](connect.md)。
+在 mock 文件里声明路由、场景、处理函数和代理，easy-mok 会按下文的规则加载和匹配它们。mock 文件放在 mock 目录下，默认是 `src/mocks`；还没接入宿主的话，先看[接入现有 dev server](connect.md)。
 
 ## 声明路由与场景
 

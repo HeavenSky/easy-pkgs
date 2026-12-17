@@ -9,7 +9,7 @@
 ### `npm error code EEXIST`
 
 - 原因：执行 `npm i -g easy-np` 时，全局已装 sindresorhus 的 [`np`](https://www.npmjs.com/package/np)，`np` 命令被它占用；npm 10 之前的版本打印 `npm ERR! code EEXIST`。
-- 解决：卸载两者之一，或加 `--force` 覆盖该命令；见[避免 np 命令重名](install.md#避免-np-命令重名)。
+- 解决：先[确认哪个包占用了命令](install.md#避免-np-命令重名)，再决定是否替换，也可以把 easy-np 装到项目中。
 
 ### `npm WARN EBADENGINE Unsupported engine`
 

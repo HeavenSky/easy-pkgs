@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/contributing.md)
 
-This page gets a development checkout building and passing tests, and covers the generated parts you must not edit by hand; you need Node.js 22.18 or newer, because the tests run TypeScript directly.
+Build and test a checkout, and regenerate its generated files rather than editing them by hand. You need Node.js 22.18 or newer because the tests run TypeScript directly.
 Everyone is welcome to contribute. We only accept patches and features that come with tests.
 
 ## Set up and run the checks

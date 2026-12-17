@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/standalone.md)
 
-By the end of this page, you can serve your mock folder and the admin page from their own process, without changing any dev server config. Install easy-mok first as in [Add easy-mok to your dev server](connect.md#install); the standalone server is `node:http` plus `createMock` under the hood.
+Serve your mock folder and the admin page in a separate process without changing dev server config. Install easy-mok first as in [Add easy-mok to your dev server](connect.md#install); the standalone server uses `node:http` and `createMock`.
 
 ## Start it from the command line
 
@@ -47,14 +47,18 @@ A bare `--` is ignored, so `pnpm run mock -- --port 4000` passes `--port 4000` t
 ```js
 const { startMock } = require("easy-mok");
 
-const { url, port, server, mock, close } = await startMock({ folder: "src/mocks", port: 0 }); // also accepts host and every createMock option
-// ...
-await close(); // closes the HTTP server, file watching, and SSE connections
+async function main() {
+	const { url, port, server, mock, close } = await startMock({ folder: "src/mocks", port: 0 }); // also accepts host and every createMock option
+	// ...
+	await close(); // closes the HTTP server, file watching, and SSE connections
+}
+
+main().catch(console.error);
 ```
 
 ## Call it from your frontend
 
 A request that matches no mock gets a 404 JSON response: `{ mock: false, message: "未命中 mock 路由", ... }` (the message reads "no mock route matched"). Your frontend can reach the server in two ways:
 
-- Request the mock URL cross-origin. The cross-origin rules are the same as in mounted mode, see [Allow other hosts, the LAN, and cross-origin pages](security.md#let-pages-on-other-origins-read-mock-responses): only `localhost` and `*.localhost`, loopback and private-network IPs, pages on the same Host, and origins in `hosts` can read the response, including unmatched 404s and preflights. If your frontend runs on a custom domain, add it with `--hosts` or `MOCK_HOSTS`.
+- Request the mock URL cross-origin. The cross-origin rules are the same as in mounted mode, see [Allow other hosts, the LAN, and cross-origin pages](security.md#let-pages-on-other-origins-read-mock-responses): only `localhost` and `*.localhost`, loopback IPs, pages on the same Host or IP, and origins in `hosts` can read the response, including unmatched 404s and preflights. Other private-network IPs are trusted only while LAN access is on. If your frontend runs on a custom domain, add it with `--hosts` or `MOCK_HOSTS`.
 - Proxy from your frontend dev server to the mock server, which keeps requests same-origin, for example Vite's `server.proxy: { "/api": "http://127.0.0.1:4100" }`. If the proxy keeps the original Host header, add custom domains to `hosts` here too, or enable the proxy's `changeOrigin`.

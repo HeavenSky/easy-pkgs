@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/api.md)
 
-Look up how to parse a stylesheet, read and change its tree, print it back, and run the `gonzales` command; you need easy-gonz installed as in [Get started](../README.md#get-started).
+After you [install easy-gonz](../README.md#get-started), use the examples below to parse a stylesheet, edit its tree, print the result or run the `gonzales` command.
 Node types and how they nest are in [Node types](node-types.md).
 Differences from gonzales-pe 4.3.0 are in [Migrate from gonzales-pe](migrate-from-gonzales-pe.md).
 Working on the parser itself is covered in [Develop and test easy-gonz](development.md).

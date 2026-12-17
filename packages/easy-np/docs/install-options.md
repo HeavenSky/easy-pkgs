@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/install-options.md)
 
-By default `np` installs every dependency in `package.json`; package names, dependency types and `overrides` narrow or change that. Pick your entry point first ([Choose np or np-x install](install.md#choose-np-or-np-x-install)).
+Choose [the install command](install.md#choose-np-or-np-x-install) first: `np` runs all dependency install scripts by default, while `np-x install` checks approvals. Both accept the same package names, dependency filters and `overrides`.
 
 ## Name the packages
 

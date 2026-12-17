@@ -2,13 +2,12 @@
 
 [English](../../docs/command-line.md) · **简体中文**
 
-这页讲怎样用 `csscomb` 命令就地修复样式表、格式化标准输入，以及只检查不修改；前提是已经[装好 easy-comb](install.md)。
-在项目里运行时，命令前加 `npx`。
+用 `csscomb` 就地修复样式表、格式化标准输入，或只检查不修改。先在项目中[安装 easy-comb](install.md)。
 
 ## 就地修复文件
 
 ```bash
-csscomb src/styles/main.scss src/styles/components
+npx csscomb src/styles/main.scss src/styles/components
 ```
 
 文件和目录可以传任意多个，目录会递归处理。
@@ -18,11 +17,11 @@ easy-comb 处理扩展名为 `.css`、`.less`、`.sass`、`.scss` 的文件；�
 ## 格式化标准输入
 
 ```bash
-cat main.css | csscomb -
+cat main.css | npx csscomb -
 ```
 
 格式化结果输出到标准输出。
-标准输入默认按 CSS 解析；传 `--syntax scss`、`--syntax less` 或 `--syntax sass` 可改用对应语法，例如 `cat main.scss | csscomb --syntax scss -`。
+标准输入默认按 CSS 解析；传 `--syntax scss`、`--syntax less` 或 `--syntax sass` 可改用对应语法，例如 `cat main.scss | npx csscomb --syntax scss -`。
 `--syntax` 只作用于标准输入，文件始终按扩展名决定语法。
 以下两种情况 easy-comb 会读标准输入：唯一的参数是 `-`；没有路径参数且标准输入不是终端。
 加 `-t`（`--tty-mode`）后永远不读标准输入。编辑器等工具通常通过管道启动 `csscomb`，这时应加 `-t`。
@@ -30,7 +29,12 @@ cat main.css | csscomb -
 ## 只检查不修改
 
 ```bash
-$ csscomb -lv assets/css
+npx csscomb -lv assets/css
+```
+
+输出示例如下：
+
+```text
 ! assets/css/forms.scss
 ! assets/css/buttons.scss
   assets/css/main.scss

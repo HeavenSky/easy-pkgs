@@ -2,7 +2,7 @@
 
 [English](../../docs/development.md) · **简体中文**
 
-按本页修改解析器、添加测试用例，并在本地跑一遍与 CI 相同的检查；前提是装有 Git 和 Node.js 22 或更高版本（包本身在 Node.js 6+ 上运行）。
+修改解析器、添加测试用例，并在本地运行与 CI 相同的检查；需要 Git 和 Node.js 22.18 或更高版本（包本身在 Node.js 6+ 上运行）。
 没有构建步骤：`src/` 原样发布。
 
 ## 准备代码仓库
@@ -95,6 +95,25 @@ printf 'a-23' | node bin/gonzales.js -s css -c ident -
 
 某项改动让已知失败的用例通过时，在同一改动里运行 `npm run test:official -- --update`，把它移出基线。
 `npm run test:official -- --gap <suite>` 列出该测试集中 postcss 系工具链通过而 easy-gonz 未通过的用例；`<suite>` 取汇总表的行名，例如 `less` 或 `sass-spec-scss`。
+
+## 已发布的测试集对比
+
+下列数据是一次测试快照，不保证适用于之后的测试集或解析器版本。
+
+每条有效用例都要能解析、逐字节原样输出，并且结构与参考解析器（postcss 系工具链；缩进 Sass 没有参考解析器）一致。
+判定脚本是 [gonz.mjs](../../../_official_style_suites/gonz.mjs)，由 `npm run test:official` 运行，测试集版本钉在 [suites.json](../../../_official_style_suites/suites.json) 里；准备步骤见[运行官方测试集](#运行官方测试集)。
+
+| 测试集                                                                              | 语法      | 有效用例 | easy-gonz | postcss 系工具链 |
+| ----------------------------------------------------------------------------------- | --------- | -------: | --------: | ---------------: |
+| [WPT](https://github.com/web-platform-tests/wpt) 解析测试                           | CSS       |    4,432 |      100% |           99.95% |
+| WPT `<style>` 块                                                                    | CSS       |      682 |      100% |           97.95% |
+| [css-parsing-tests](https://github.com/SimonSapin/css-parsing-tests)                | CSS       |    1,243 |      100% |            98.1% |
+| [sass-spec](https://github.com/sass/sass-spec)                                      | SCSS      |   11,456 |      100% |            99.5% |
+| sass-spec                                                                           | 缩进 Sass |      348 |      100% |           不支持 |
+| [less.js test-data](https://github.com/less/less.js/tree/master/packages/test-data) | Less      |      285 |      100% |            87.4% |
+
+postcss 系工具链指 postcss、postcss-scss 和 postcss-less，选择器和值再交给 postcss-selector-parser 与 postcss-value-parser 解析。
+它通过的用例，easy-gonz 全部通过。
 
 ## 报告问题
 

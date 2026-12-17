@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/configuration.md)
 
-Set an option once in an environment variable or config file instead of on every command; the command line wins over everything else. The meaning of each option is on its own page.
+Use a configuration file for project defaults or an environment variable for the current shell. Check the precedence below if the installer uses an unexpected value.
 
 ## Set environment variables
 
@@ -37,5 +37,5 @@ The command line and `~/.nprc` win over the `.npmrc` layer.
 - The `.npmrc` layer covers every `.npmrc` from the current directory up, `~/.npmrc`, and `npm_config_*` variables.
 - The install registry is the first one set among `--registry`, `npm_registry`, `~/.nprc`, `.npmrc` / `npm_config_registry`.
 - A scope registry is the first `@scope:registry` set in `~/.nprc`, then `.npmrc`.
-- Registry credentials (`_authToken` from `.npmrc` and the username and password from `~/.nprc`) are sent only to requests on the same host as the registry; `always-auth` has no effect.
+- The installer looks up `_authToken` or `username` and `_password` by host and path in `~/.nprc` and `.npmrc`. It checks the most specific path first, then its parents. `always-auth` has no effect.
 - When easy-np writes to `package.json`, it reads `save-prefix` with `npm config get` (30-second timeout) and falls back to `^` if npm hangs.

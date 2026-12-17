@@ -2,7 +2,7 @@
 
 [English](../../docs/integrations.md) · **简体中文**
 
-这页把 easy-comb 接进 CI 任务、提交前钩子和编辑器，让未格式化的样式表进不了主分支；前提是项目里已经[装好 easy-comb](install.md)。
+在 CI、提交前钩子或编辑器中运行 easy-comb，找出未格式化的样式表。先在项目中[安装 easy-comb](install.md)。
 
 ## CI 中发现未格式化文件就失败
 
@@ -14,7 +14,7 @@ npx csscomb --lint --verbose src/styles
 
 ## 用 lint-staged 修复暂存文件
 
-把下面这段加进 `package.json`，每次提交前由 [lint-staged](https://github.com/lint-staged/lint-staged) 格式化暂存的样式表：
+安装 [lint-staged](https://github.com/lint-staged/lint-staged) 并配置提交前钩子来运行它，再把下面这段加进 `package.json`，格式化暂存的样式表：
 
 ```json
 { "lint-staged": { "*.{css,scss,less,sass}": "csscomb" } }

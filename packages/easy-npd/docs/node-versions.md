@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/node-versions.md)
 
-npd runs on Node.js 14.19.3 and later, falls back to older implementations on older versions, and installs node-gyp only when a native module needs it; building native modules needs Python 3 and a C/C++ toolchain.
+Use Node.js 14.19.3 or later for easy-npd. To build native modules, install Python 3 and a C/C++ toolchain first. The installer can fetch a compatible node-gyp when a build needs it.
 
 ## Know what changes on older Node.js
 

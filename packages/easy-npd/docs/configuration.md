@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/configuration.md)
 
-npd reads your existing npm and pnpm configuration, so most projects need no npd-specific setup; the tables below show which variable or file controls what.
+Reuse the npm and pnpm settings listed below with easy-npd. Check which file supplies each value before adding a second setting in `~/.nprc`.
 
 ## Set environment variables
 

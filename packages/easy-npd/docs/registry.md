@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/registry.md)
 
-Public registries need no setup: npd picks the fastest ones and switches between them; set a registry, a proxy or a CA only for private or restricted networks.
+Use the default public registry selection for automatic retries, or configure a private registry for your packages. Both `npd` and `npd-x install` use the proxy and CA settings below.
 
 ## Pick the registry
 
@@ -37,7 +37,7 @@ Install scripts that download binaries or Node.js headers use either the npmmirr
 
 npd sends registry credentials only to the host they were configured for.
 
-- `_authToken` for a registry in `.npmrc` and the username / password for a registry in `~/.nprc` go only to requests on the same host as that registry.
+- The installer looks up `_authToken` or `username` and `_password` by host and path in `~/.nprc` and `.npmrc`. It checks the most specific path first, then its parents.
 - `always-auth` does not send credentials to other hosts.
 - Credentials are replaced with `***` in errors, warnings, `npd-debug.log` and debug output, including: credentials in URLs (`user:pass@`), the values of `_authToken`, `_auth` and `_password`, and query parameters such as `token`, `access_token`, `auth`, `_authToken` and `password`.
 

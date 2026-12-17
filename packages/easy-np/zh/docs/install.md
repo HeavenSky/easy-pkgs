@@ -13,11 +13,11 @@
 
 1. 克隆仓库：`git clone https://github.com/HeavenSky/easy-pkgs.git`。
 2. 在 `packages/easy-np` 下执行 `npm pack`。应看到：该目录下生成 `easy-np-<version>.tgz`。
-3. 全局安装它：`npm i -g ./easy-np-<version>.tgz`。
+3. 在同一目录用 POSIX shell 全局安装刚生成的包：`npm i -g "./easy-np-$(node -p "require('./package.json').version").tgz"`。用 `np-x -v` 核对版本号。
 
 ## 避免 np 命令重名
 
-全局命令 `np` 与 npm 包 [`np`](https://www.npmjs.com/package/np)（sindresorhus 的发布工具）同名。全局已装其中一个时再装另一个会报 `EEXIST`，加 `--force` 才覆盖已有命令；作为项目依赖时两者互不影响。
+发布工具 [`np`](https://www.npmjs.com/package/np) 也提供 `np` 命令。遇到 `EEXIST`，先用 `npm ls -g --depth=0` 确认哪个全局包占用了这个命令。要保留两种工具，可以用 `npm i -D easy-np` 把安装器装到项目中，再运行 `npx np-x`。只有确实想替换已有命令时才用 `--force`。
 
 ## 选择 np 还是 np-x install
 

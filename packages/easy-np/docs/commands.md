@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/commands.md)
 
-Every task besides installing has its own `np-x` command, listed below with its options; install easy-np first ([Install and choose an entry point](install.md)).
+After you [install easy-np](install.md), use `np-x` to manage packages and review install scripts. Check what each command changes before running it: `update`, for example, removes `node_modules` before reinstalling.
 
 ## Find the command
 

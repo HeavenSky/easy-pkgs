@@ -2,7 +2,7 @@
 
 [English](../../docs/commands.md) · **简体中文**
 
-安装之外的每项操作都有对应的 `np-x` 子命令，下表连同参数一并列出；先安装 easy-np（[安装与选择入口](install.md)）。
+[安装 easy-np](install.md) 后，用 `np-x` 管理包和审核安装脚本。执行前先核对命令会改动哪些文件，例如 `update` 会先删除 `node_modules` 再重装。
 
 ## 找到要用的命令
 

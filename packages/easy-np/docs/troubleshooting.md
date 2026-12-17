@@ -9,7 +9,7 @@ Search this page for the error text you see. Messages are quoted as printed, wit
 ### `npm error code EEXIST`
 
 - Cause: when you run `npm i -g easy-np`, sindresorhus's [`np`](https://www.npmjs.com/package/np) is installed globally and owns the `np` command; npm before version 10 prints `npm ERR! code EEXIST`.
-- Fix: uninstall one of the two, or add `--force` to overwrite the command; see [Avoid the np name clash](install.md#avoid-the-np-name-clash).
+- Fix: [check which package owns the command](install.md#avoid-the-np-name-clash) before replacing it, or install easy-np locally.
 
 ### `npm WARN EBADENGINE Unsupported engine`
 

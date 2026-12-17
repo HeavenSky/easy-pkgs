@@ -2,7 +2,7 @@
 
 [English](../../docs/migrate-from-csscomb.md) · **简体中文**
 
-这页讲怎样在已有项目里把 CSScomb 4.3.0 换成 easy-comb，以及换完要检查什么；前提是项目已经通过 npm 使用 `csscomb`。
+把 CSScomb 4.3.0 换成 easy-comb 并检查变更。以下步骤假定项目已经通过 npm 使用 `csscomb`。
 命令、配置文件名和选项名都不变，多数项目只需要第 1 步和第 4 步。
 
 ## 替换依赖包

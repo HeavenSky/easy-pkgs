@@ -23,7 +23,7 @@ npm error code EEXIST
 ```
 
 - Cause: another global package, usually the npm package `npd`, already owns the `npd` command.
-- Fix: run `npm i -g easy-npd --force`, see [Install npd and pick an entry point](install.md#install-the-commands).
+- Fix: [check which package owns the command](install.md#install-the-commands) before replacing it, or install easy-npd locally.
 
 ## npm warns about EBADENGINE when installing easy-npd
 
@@ -70,7 +70,7 @@ no package.json in <folder>, run npd inside a project folder or name the package
 ```
 
 - Cause: a download, sub-dependency or script failed; the other packages are installed.
-- Fix: fix the cause listed under each package and run `npd` again, see [Resume a failed install](resume.md).
+- Fix: fix the cause listed under each package and rerun the same install command, see [Resume a failed install](resume.md).
 
 ## A background install script failed
 

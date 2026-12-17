@@ -2,7 +2,7 @@
 
 [English](../../docs/development.md) · **简体中文**
 
-读完本页，你能构建 easy-mok、运行测试，并在热更新下开发管理页。以下命令在仓库的 `packages/easy-mok` 目录下执行。
+在仓库的 `packages/easy-mok` 目录下执行以下命令，构建 easy-mok、运行测试或热更新开发管理页。
 
 ```bash
 npm i

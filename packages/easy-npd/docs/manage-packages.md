@@ -2,13 +2,13 @@
 
 **English** · [简体中文](../zh/docs/manage-packages.md)
 
-The `npd-x` subcommands below uninstall, update, link, fetch, rebuild and prune packages in a project installed with npd; each package version lives in its own folder, so old versions stay until you reclaim them.
+Use `npd-x` to manage an existing easy-npd installation. Old versions can remain on disk until you prune them.
 
 ## Read the node_modules layout
 
-Every package version lives in its own folder, and the root links to the highest version of each package.
+Packages with the same name and version can occupy separate directories when their sources, peer dependencies or nested overrides differ.
 
-- Package contents are in `node_modules/.npd/_<name>@<version>@<name>`; each package's dependencies are links in its own `node_modules`.
+- Follow the links in `node_modules` to find the actual package directory. A registry package can appear as `node_modules/.npd/_<name>@<version>+registry.<id>@<name>`. Each package links its dependencies in its own `node_modules`.
 - The highest version of every package is also linked to the root `node_modules/<name>`; packages declared in the root `package.json` keep the version they declare.
 - A full install replaces the previous root links with the highest versions in the current tree, which can mean a downgrade.
 - Git, tarball url and local packages get a source suffix after the version, such as `_foo@1.0.0+git.1a2b3c4d@foo`, `+url.<integrity digest>` or `+file.<source path digest>`, so they never share a folder with the registry package of the same name and version.
@@ -62,7 +62,7 @@ Run `npd-x rebuild` to rerun preinstall / install / postinstall of all installed
 - `npd-x rebuild <pkg>[@<range>] ...` reruns only the listed packages, a package after the listed packages it depends on.
 - It uses the disk cache first and downloads only missing packages.
 - Install flags such as `--registry`, `--offline` and `--ignore-scripts` apply.
-- After switching Node.js versions, run it to recompile native modules; after an ordinary failure or interruption, run `npd` instead, see [Resume a failed install](resume.md).
+- After switching Node.js versions, run it to recompile native modules; after an ordinary failure or interruption, rerun the same install command instead, see [Resume a failed install](resume.md).
 - It does not support `-g`.
 
 ## Reclaim old version folders

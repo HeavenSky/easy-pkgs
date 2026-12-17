@@ -2,7 +2,7 @@
 
 [English](../../docs/install-options.md) · **简体中文**
 
-`np` 默认安装 `package.json` 中的全部依赖；包名、依赖类型与 `overrides` 用来缩小或改变这个范围。前提是已清楚[该用哪个入口](install.md#选择-np-还是-np-x-install)。
+先[选择安装命令](install.md#选择-np-还是-np-x-install)：`np` 默认执行所有依赖安装脚本，`np-x install` 默认检查放行规则。两者都能按包名、依赖类型或 `overrides` 调整安装内容。
 
 ## 指定要装的包
 

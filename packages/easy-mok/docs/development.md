@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/development.md)
 
-By the end of this page, you can build easy-mok, run its tests, and work on the admin page with hot reload. Run these commands in `packages/easy-mok` of a repository checkout.
+Build easy-mok, run its tests, or develop the admin page with hot reload. Run these commands in `packages/easy-mok` of a repository checkout.
 
 ```bash
 npm i

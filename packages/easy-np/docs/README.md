@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/README.md)
 
-Find the page for what you want to do; each page covers one task and starts with what you need before you begin. The shortest path to a first install is [Get started](../README.md#get-started) in the README.
+[Try an install with script review](../README.md#get-started), then choose a task below to configure workspaces, pin versions or diagnose a failed install.
 
 | What you want to do                                                              | Page                                                              |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |

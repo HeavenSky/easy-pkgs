@@ -2,7 +2,7 @@
 
 [English](../../docs/api.md) · **简体中文**
 
-本页说明怎样解析样式表、读取和修改语法树、把树输出回文本，以及怎样运行 `gonzales` 命令；前提是已按[开始使用](../README.md#开始使用)装好 easy-gonz。
+[安装 easy-gonz](../README.md#开始使用) 后，按下面的示例解析样式表、修改语法树、输出结果，或运行 `gonzales` 命令。
 节点类型及其嵌套关系见[节点类型](node-types.md)。
 与 gonzales-pe 4.3.0 的差异见[从 gonzales-pe 迁移](migrate-from-gonzales-pe.md)。
 修改解析器本身见[开发与测试 easy-gonz](development.md)。

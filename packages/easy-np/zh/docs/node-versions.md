@@ -2,7 +2,7 @@
 
 [English](../../docs/node-versions.md) · **简体中文**
 
-easy-np 可在 Node.js >= 14.19.3 上运行，首次编译原生模块时自动安装兼容的 node-gyp，以免构建半路失败；编译原生模块还需要 Python 3 与 C/C++ 编译工具链。
+运行 easy-np 需要 Node.js 14.19.3 或更高版本。如果要编译原生模块，请先准备 Python 3 和 C/C++ 编译工具链。安装器可以在编译时按需下载兼容的 node-gyp。
 
 ## 在 Node.js 14 与 16 上安装
 

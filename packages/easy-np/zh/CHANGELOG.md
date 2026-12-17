@@ -71,15 +71,15 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 
 ### 破坏性变更
 
-- 未知参数现在会以退出码 1 失败，并提示最接近的已知参数，例如 `unknown option --prodd (did you mean --prod?)`；`--key=value` 形式与 `--` 之后的参数仍原样传递。请修正或删掉脚本里传入的这类参数（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/troubleshooting.md#参数相关的报错)）。
+- 未知参数现在会以退出码 1 失败，并提示最接近的已知参数，例如 `unknown option --prodd (did you mean --prod?)`；`--key=value` 形式与 `--` 之后的参数仍原样传递。请修正或删掉脚本里传入的这类参数（[详见](./docs/troubleshooting.md#参数相关的报错)）。
 
 ### 变更
 
 - 用法错误与配置错误只打印错误信息，后面跟 `np version` 与 `np argv`，不再输出调用栈。
 - 没有 `package.json` 也没有指定包名时，`np-x install` 与 npm 一样直接失败，不写入任何文件。
-- 文档改为英文并附中文翻译，使用手册拆成每个任务一页，见[手册目录](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/README.md)。
+- 文档改为英文并附中文翻译，使用手册拆成每个任务一页，见[手册目录](./docs/README.md)。
 - easy-np 现在要求 Node.js 14.19.3 或更高版本（原为 14.18.0），这是 urllib 3.27.3 声明的最低版本；在 Node.js 14.18 上请先升级 Node.js。
-- 包里现在带 `npm-shrinkwrap.json`，并把 tar 与 urllib 固定在测试过的版本（7.5.22 与 3.27.3），用 npm 安装时整棵依赖树都按测试过的版本解析，后续的小版本不会引入 Node.js 14 与 16 缺少的 API。在 Node.js 14 与 16 上安装时出现 `EBADENGINE` 警告属正常现象，没有影响；开启了 `engine-strict` 时，用 `--engine-strict=false` 安装，或改用 Node.js 18 及以上版本（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/node-versions.md#在-nodejs-14-与-16-上安装)）。
+- 包里现在带 `npm-shrinkwrap.json`，并把 tar 与 urllib 固定在测试过的版本（7.5.22 与 3.27.3），用 npm 安装时整棵依赖树都按测试过的版本解析，后续的小版本不会引入 Node.js 14 与 16 缺少的 API。在 Node.js 14 与 16 上安装时出现 `EBADENGINE` 警告属正常现象，没有影响；开启了 `engine-strict` 时，用 `--engine-strict=false` 安装，或改用 Node.js 18 及以上版本（[详见](./docs/node-versions.md#在-nodejs-14-与-16-上安装)）。
 
 ### 修复
 
@@ -96,7 +96,7 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 ### 破坏性变更
 
 - `np` 现在等同于 `np-x install` 加上 `--no-lockfile --dangerously-allow-all-scripts`，与 `np-x install` 一样读取 `.npmrc` 与 pnpm 配置，任何配置文件都改不了这两个参数；想用锁文件或经过审核的脚本，传 `--lockfile` 或 `--no-dangerously-allow-all-scripts`，或者改用 `np-x install`。
-- 已移除的安装参数现在会报错退出，并指出替代写法；按[替换已移除的命令与参数](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/migrate-from-npminstall.md#替换已移除的命令与参数)中的对照表替换。
+- 已移除的安装参数现在会报错退出，并指出替代写法；按[替换已移除的命令与参数](./docs/migrate-from-npminstall.md#替换已移除的命令与参数)中的对照表替换。
 - 移除 `-S/--save`、`-D/--save-dev`、`-O/--save-optional` 与 `-E/--save-exact`，改用 `--write=<type>` 与 `--write-exact`。
 - 移除 `--no-optional`、`--legacy-peer-deps`、`--client`、`--save-client` 等 cnpm 参数，改用 `--omit=optional`、`--omit=peer`、`--only` 与 `--include`。
 - `clientDependencies` 等非标准字段默认不再安装（完整安装时会给出警告），已安装的包里的同名字段一律不装；要安装它们，传 `--include=<type>`。
@@ -113,19 +113,19 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 
 ### 新增
 
-- 在后台执行失败的依赖脚本，会把命令与完整输出写进缓存目录 `np-script-logs/` 下的日志，日志文件名列在错误信息末尾（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/registry.md#缓存放在哪里)）。
-- 两个入口都读取 npm 与 pnpm 的配置：构建设置、`lockfile`、提升规则，以及 `pnpm-workspace.yaml` 或 `pnpm` 字段里的 `packages`，还有 `.npmrc` 里的对应键（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/configuration.md#easy-np-读取哪些文件)）。
+- 在后台执行失败的依赖脚本，会把命令与完整输出写进缓存目录 `np-script-logs/` 下的日志，日志文件名列在错误信息末尾（[详见](./docs/registry.md#缓存放在哪里)）。
+- 两个入口都读取 npm 与 pnpm 的配置：构建设置、`lockfile`、提升规则，以及 `pnpm-workspace.yaml` 或 `pnpm` 字段里的 `packages`，还有 `.npmrc` 里的对应键（[详见](./docs/configuration.md#easy-np-读取哪些文件)）。
 - 只配置了 pnpm 的 `neverBuiltDependencies` 时，其余依赖的脚本全部放行。
 - `--no-write` 与 `--no-save` 效果相同。
 - `--lockfile` 显式开启 `np-lock.json`，`--frozen-lockfile` 也视为开启。
-- `--prefer-offline` 直接使用缓存的 manifest，不再重新校验（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/registry.md#使用缓存参数)）。
+- `--prefer-offline` 直接使用缓存的 manifest，不再重新校验（[详见](./docs/registry.md#使用缓存参数)）。
 - `--ws` 是 `--workspaces` 的别名。
 - `np-x approve` 与 `np-x deny` 是 `approve-scripts` 与 `deny-scripts` 的别名，每个命令都接受 `-v`。
 - `np-x uninstall --write=<type>` 会同时从 `<type>Dependencies` 里删除该包；四个标准字段始终会清理。
 
 ### 变更
 
-- 公共源从 npmmirror 与 npmjs 两个扩展为 npm、yarn、alibaba（npmmirror）、tencent 与 huawei：选用最快的三个，manifest 或 tgz 失败时按顺序在它们之间重试，最多 6 次（原为 4 次）；升级后第一次运行会重新测速（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/registry.md#让-easy-np-切换公共源)）。
+- 公共源从 npmmirror 与 npmjs 两个扩展为 npm、yarn、alibaba（npmmirror）、tencent 与 huawei：选用最快的三个，manifest 或 tgz 失败时按顺序在它们之间重试，最多 6 次（原为 4 次）；升级后第一次运行会重新测速（[详见](./docs/registry.md#让-easy-np-切换公共源)）。
 - 全局安装跳过了依赖脚本时，重新安装的提示改为 `np-x install -g --allow-scripts=...`。
 
 ### 修复
@@ -136,24 +136,24 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 
 ### 破坏性变更
 
-- 与 npm 12 一样，依赖的安装脚本默认不再执行：依赖的 `preinstall` / `install` / `postinstall`、隐式的 `binding.gyp` 构建以及 git 依赖的 `prepare`，只有在根 `package.json` 的 `allowScripts` 里放行后才会执行；用 `np-x approve-scripts` 放行，或者传 `--dangerously-allow-all-scripts` 保留旧行为。0.0.3 之前装出的 `node_modules` 里的脚本未经审核就执行过，请重新安装（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/allow-scripts.md)）。
+- 与 npm 12 一样，依赖的安装脚本默认不再执行：依赖的 `preinstall` / `install` / `postinstall`、隐式的 `binding.gyp` 构建以及 git 依赖的 `prepare`，只有在根 `package.json` 的 `allowScripts` 里放行后才会执行；用 `np-x approve-scripts` 放行，或者传 `--dangerously-allow-all-scripts` 保留旧行为。0.0.3 之前装出的 `node_modules` 里的脚本未经审核就执行过，请重新安装（[详见](./docs/allow-scripts.md)）。
 - git 依赖现在一律用 git 命令行拉取，托管在代码平台上的仓库也一样，不再下载 codeload 的 tarball；需要安装 git 依赖的机器请装好 git。
-- 不再内置 node-gyp，第一次编译原生模块时按需安装到 `<cache directory>/np-node-gyp`；无法联网的机器请用 `npm i -g` 安装 node-gyp，并设置 `npm_config_node_gyp`（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/node-versions.md#获取-node-gyp)）。
+- 不再内置 node-gyp，第一次编译原生模块时按需安装到 `<cache directory>/np-node-gyp`；无法联网的机器请用 `npm i -g` 安装 node-gyp，并设置 `npm_config_node_gyp`（[详见](./docs/node-versions.md#获取-node-gyp)）。
 
 ### 新增
 
 - 已安装版本与 `np-lock.json` 不一致时，替换成锁定的版本；`np <pkg>` 记录写进 `package.json` 的声明，命令行上的 tag 或 `*` 会重新解析。
-- `np-lock.json` 记录每条依赖声明解析到的版本，下次安装时复用；它与 easy-npd 共用（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/lockfile.md)）。
+- `np-lock.json` 记录每条依赖声明解析到的版本，下次安装时复用；它与 easy-npd 共用（[详见](./docs/lockfile.md)）。
 - `--frozen-lockfile` 只按 `np-lock.json` 安装，缺少条目时失败。
 - `np-lock.json` 锁定 git 依赖的提交与 tarball 地址依赖的 sha512 完整性校验值，tarball 内容变化时失败。
 - `np-x approve-scripts`、`np-x deny-scripts`、`--allow-scripts`（可重复传入，取值合并）、`--strict-allow-scripts` 与 `--dangerously-allow-all-scripts` 控制依赖的安装脚本；后两个是布尔开关，不会把后面的包名当作自己的值，未传时回退到 `npm_config_*` 与 `~/.nprc`。
-- 支持 npm 的 `overrides`，优先级高于 `resolutions`（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/install-options.md#用-overrides-强制版本)）。
+- 支持 npm 的 `overrides`，优先级高于 `resolutions`（[详见](./docs/install-options.md#用-overrides-强制版本)）。
 - 与 npm 7+ 一样，自动安装缺少的 peerDependencies，安装失败时像可选依赖一样跳过并给出警告；`--legacy-peer-deps` 恢复为只警告。
 - 公共源测速结果缓存在 `~/.np_tarball/np-probe.json`，有效期 5 分钟；用 `--probe-cache=<minutes>` 或 `np_probe_cache` 修改。
-- `--proxy`、`--https-proxy` 与 `--noproxy` 设置代理，并一并传给安装脚本、node-gyp 与 git（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/registry.md#使用源与网络参数)）。
+- `--proxy`、`--https-proxy` 与 `--noproxy` 设置代理，并一并传给安装脚本、node-gyp 与 git（[详见](./docs/registry.md#使用源与网络参数)）。
 - `--cafile` 设置 CA 证书，`--no-strict-ssl` 关闭证书校验，两者都会传给安装脚本与 git；命令行上的 `--strict-ssl` / `--no-strict-ssl` 优先于 `npm_config_strict_ssl` 与 `~/.nprc`。
 - `--lockfile-path` 支持 workspaces：每个 workspace 都按 npm 锁文件里的版本安装，同一声明在锁文件里锁定了不同版本时给出警告，并采用最靠近根目录的那个。
-- `np-x prune` 删除没有任何链接引用的包版本（`node_modules` 是符号链接时也一样），并清理它们在 `.np-state.json` 里的记录；`--dry-run` 只列出不删除（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/workspaces.md#回收旧版本)）。
+- `np-x prune` 删除没有任何链接引用的包版本（`node_modules` 是符号链接时也一样），并清理它们在 `.np-state.json` 里的记录；`--dry-run` 只列出不删除（[详见](./docs/workspaces.md#回收旧版本)）。
 - 支持 Node.js 14.18：`engines` 从 16.14 降到 14.18。
 - 在较老的 Node.js 上，每次运行打印一行 `np WARN Node vX: ...`，指出受影响的功能，以及恢复该功能所需的 Node.js 版本；`np_node_warning=false` 可关闭这条提示。
 
@@ -206,7 +206,7 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 
 ### 新增
 
-- 单个包失败（下载、子依赖或脚本）不再中止整个安装：其余的包照常安装，失败的包列在最后，退出码为 1；再次运行 `np` 会从每个包中断的地方继续（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-np/zh/docs/resume.md)）。
+- 单个包失败（下载、子依赖或脚本）不再中止整个安装：其余的包照常安装，失败的包列在最后，退出码为 1；再次运行 `np` 会从每个包中断的地方继续（[详见](./docs/resume.md)）。
 - `np-x rebuild` / `np --rebuild` 重新执行全部依赖或列出的 `<pkg>[@<range>]` 的 `preinstall` / `install` / `postinstall`，优先使用磁盘缓存。
 - 安装结束时列出失败后被跳过的可选依赖，并给出重新执行它们的 `np-x rebuild <pkg>` 命令。
 - `np-x -h` 列出命令 `install`（`i`、`add`）、`uninstall`（`un`、`remove`、`rm`、`r`）、`update`（`up`、`upgrade`）、`link`（`ln`）、`fetch` 与 `rebuild`（`rb`），`np-x <command> -h` 与 `np-x help <command>` 显示各命令的参数。

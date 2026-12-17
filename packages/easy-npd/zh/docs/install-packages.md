@@ -2,15 +2,15 @@
 
 [English](../../docs/install-packages.md) · **简体中文**
 
-`npd` 安装 `package.json` 声明的依赖，或添加并保存你指定的包；参数决定安装哪些依赖字段、新包保存到哪里。前提是已按[安装 npd 并选择入口](install.md)装好 npd。
+[安装 easy-npd](install.md) 后，用 `npd-x install` 安装项目依赖或添加指定的包。下方的选项决定读取哪些依赖字段，以及把新包保存到哪里。
 
 ## 安装项目依赖或添加包
 
-运行 `npd [<pkg> ...] [options]`；`npd-x install` 接受同样的参数。
+两个入口接受相同的参数。下面用 `npd-x install` 安装，以便审核依赖脚本。第二条命令要求 `./local-lib` 是已有的本地包。
 
 ```bash
-npd                       # 安装 package.json 中的依赖
-npd lodash@4 ./local-lib  # 只安装并保存这两个包
+npd-x install                       # 安装 package.json 中的依赖
+npd-x install lodash@4 ./local-lib  # 只安装并保存这两个包
 ```
 
 - 不带 `<pkg>` 时，安装 `package.json` 中的依赖，并执行根包的生命周期脚本。

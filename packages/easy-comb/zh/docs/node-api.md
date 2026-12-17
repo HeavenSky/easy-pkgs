@@ -2,7 +2,7 @@
 
 [English](../../docs/node-api.md) · **简体中文**
 
-这页讲怎样在自己的脚本里格式化和检查文件与字符串；前提是项目里已经[装好 easy-comb](install.md)。
+在自己的脚本里格式化和检查文件与字符串。先在项目中[安装 easy-comb](install.md)。
 包是带 TypeScript 类型声明的 ES 模块，完整签名见 [src/core.ts](../../src/core.ts) 和 [src/csscomb.ts](../../src/csscomb.ts)。
 
 ## 引入包

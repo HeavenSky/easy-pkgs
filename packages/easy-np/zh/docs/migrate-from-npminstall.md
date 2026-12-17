@@ -9,19 +9,19 @@
 1. 删除 npminstall 装出的 `node_modules`：easy-np 把它视为未完成的安装。
 2. 把 `~/.cnpmrc` 中的设置复制到 `~/.nprc`，并把 `package.json` 中的 `config.npminstall` 改名为 `config.np`。
 3. 按下面的表格替换脚本中的命令与参数；传入已移除的命令行参数时，easy-np 报错退出并给出替代写法。
-4. 安装：`np`。应看到：默认行为与 npminstall 相同，不写锁文件，执行全部依赖脚本；想要锁文件和脚本审核时改用 `np-x install`（[选择 np 还是 np-x install](install.md#选择-np-还是-np-x-install)）。
+4. 用 `np-x install` 安装并审核依赖脚本。若要保留原来的默认行为，可以用 `np`，它会跳过锁文件并执行所有依赖脚本。见[选择 np 还是 np-x install](install.md#选择-np-还是-np-x-install)。
 
 ## 改名的命令、文件与配置
 
-| 项                  | npminstall                                                                   | easy-np                                                                                                                                |
-| ------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 包名与命令          | 包名 `npminstall`；命令 `npminstall`、`npmlink`、`npmuninstall`、`npmupdate` | 包名 `easy-np`；命令 `np` 与 `np-x`                                                                                                    |
-| 用户配置文件        | `~/.cnpmrc`                                                                  | `~/.nprc`，与 easy-npd 共用                                                                                                            |
-| 缓存目录            | `~/.npminstall_tarball`，环境变量 `npminstall_cache`                         | `~/.np_tarball`，环境变量 `np_cache`；两边都认 `npm_config_cache`                                                                      |
-| `package.json` 配置 | `config.npminstall`                                                          | `config.np`                                                                                                                            |
-| 包版本目录          | `node_modules/.store/<name>@<version>/node_modules/<name>`                   | `node_modules/.np/<name>@<version>/node_modules/<name>`；第一次不带包名运行 `np` 时删掉已有的 `node_modules/.store` 并重新安装其中的包 |
-| 安装完成标记        | 包内 `package.json` 的 `__npminstall_done`                                   | `node_modules/.np/.np-state.json`                                                                                                      |
-| User-Agent          | `npminstall/<version>`                                                       | `easy-np/<version>`                                                                                                                    |
+| 项                  | npminstall                                                                   | easy-np                                                                                                                                          |
+| ------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 包名与命令          | 包名 `npminstall`；命令 `npminstall`、`npmlink`、`npmuninstall`、`npmupdate` | 包名 `easy-np`；命令 `np` 与 `np-x`                                                                                                              |
+| 用户配置文件        | `~/.cnpmrc`                                                                  | `~/.nprc`，与 easy-npd 共用                                                                                                                      |
+| 缓存目录            | `~/.npminstall_tarball`，环境变量 `npminstall_cache`                         | `~/.np_tarball`，环境变量 `np_cache`；两边都认 `npm_config_cache`                                                                                |
+| `package.json` 配置 | `config.npminstall`                                                          | `config.np`                                                                                                                                      |
+| 包版本目录          | `node_modules/.store/<name>@<version>/node_modules/<name>`                   | [`node_modules/.np/` 下的实例](workspaces.md#理解-node_modulesnp)；第一次不带包名运行 `np` 时删掉已有的 `node_modules/.store` 并重新安装其中的包 |
+| 安装完成标记        | 包内 `package.json` 的 `__npminstall_done`                                   | `node_modules/.np/.np-state.json`                                                                                                                |
+| User-Agent          | `npminstall/<version>`                                                       | `easy-np/<version>`                                                                                                                              |
 
 ## 预期这些行为差异
 
@@ -42,7 +42,7 @@ npminstall 已有的功能中，行为不同且对使用有影响的项：
 | 缓存中损坏的 tgz               | 每次重试都读到同一个坏文件                                       | 删除后重新下载                                                                                                                                                                    |
 | 重复传入的单值参数             | 部分取第一个，部分变成数组后报错                                 | 与 npm 一致取最后一个；`--allow-scripts`、`--only`、`--include`、`--omit` 合并全部取值                                                                                            |
 | `--from-package-lock` 加载失败 | 告警后改为联网解析                                               | 报错退出                                                                                                                                                                          |
-| `--offline`                    | 缓存中没有时仍会联网                                             | 只读磁盘缓存，不发任何请求                                                                                                                                                        |
+| `--offline`                    | 缓存中没有时仍会联网                                             | 从缓存读取包，安装器不发请求；脚本仍可能联网                                                                                                                                      |
 | `--proxy`、`--strict-ssl`      | 不生效                                                           | 生效，并传给安装脚本、node-gyp 与 git                                                                                                                                             |
 
 ## 替换已移除的命令与参数

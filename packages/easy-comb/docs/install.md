@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/install.md)
 
-This page gets the `csscomb` command and the `easy-comb` package working in a project or globally; you need npm and Node.js `^16.17.0 || >=18.3.0`.
+Install `easy-comb` in a project or globally to use the `csscomb` command. You need npm and Node.js `^16.17.0 || >=18.3.0`.
 The shortest path is the README's [quick start](../README.md#format-your-first-stylesheets).
 
 ## Install in a project

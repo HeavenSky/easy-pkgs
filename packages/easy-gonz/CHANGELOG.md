@@ -26,11 +26,11 @@ easy-gonz is based on [tonyganch/gonzales-pe](https://github.com/tonyganch/gonza
 
 ### Breaking changes
 
-- Indented Sass `math.div(1, 2)` and other module member calls that already parsed are now a `module` node followed by a `function`, as in SCSS (was `ident` + `class` + `parentheses`). Migrate: match the `module` node where you matched the namespace `ident`; see [Check code that walks the tree by node type](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/migrate-from-gonzales-pe.md#check-code-that-walks-the-tree-by-node-type).
+- Indented Sass `math.div(1, 2)` and other module member calls that already parsed are now a `module` node followed by a `function`, as in SCSS (was `ident` + `class` + `parentheses`). Migrate: match the `module` node where you matched the namespace `ident`; see [Check code that walks the tree by node type](./docs/migrate-from-gonzales-pe.md#check-code-that-walks-the-tree-by-node-type).
 
 ### Added
 
-- `-v` / `--version` prints the package version ([Run the gonzales command](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/api.md#run-the-gonzales-command)).
+- `-v` / `--version` prints the package version ([Run the gonzales command](./docs/api.md#run-the-gonzales-command)).
 
 ### Fixed
 
@@ -43,15 +43,15 @@ easy-gonz is based on [tonyganch/gonzales-pe](https://github.com/tonyganch/gonza
 
 ## 0.0.1 (2026-10-16)
 
-Initial release, a drop-in replacement for gonzales-pe 4.3.0; see [Migrate from gonzales-pe](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/migrate-from-gonzales-pe.md).
+Initial release, a drop-in replacement for gonzales-pe 4.3.0; see [Migrate from gonzales-pe](./docs/migrate-from-gonzales-pe.md).
 
 ### Breaking changes
 
 - The package is now `easy-gonz`, restarting at 0.0.1; the command is still `gonzales` and the API is unchanged. Migrate: run `npm install easy-gonz` and replace `require('gonzales-pe')` with `require('easy-gonz')` (deep imports become `easy-gonz/lib/gonzales`).
-- CSS and Less no longer throw on invalid input; unrecognized text becomes `raw` nodes. Migrate: pass [`recover: false`](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/api.md#gonzalesparsecss-options) to `parse` to throw as before.
+- CSS and Less no longer throw on invalid input; unrecognized text becomes `raw` nodes. Migrate: pass [`recover: false`](./docs/api.md#gonzalesparsecss-options) to `parse` to throw as before.
 - SCSS module members become a `module` node followed by a `function`, `variable` or `ident`: `math.div(1px, 2)` was `ident` + `class` + `parentheses`, and `@include ns.mixin` was cut after `ns`. Migrate: match the `module` node where you matched the namespace `ident`.
 - SCSS custom property values that are not plain values (`--x: {a: b}`) are one `raw` node instead of `block` and `declaration` nodes. Migrate: read the value from the `content` of the `raw` node.
-- Other inputs that 4.3.0 parsed into a wrong tree now give the corrected tree, among them scientific notation, quoted interpolation in SCSS strings, indented Sass line endings and some Less statements. Migrate: if you match on node types, check the list in [Check code that walks the tree by node type](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/migrate-from-gonzales-pe.md#check-code-that-walks-the-tree-by-node-type).
+- Other inputs that 4.3.0 parsed into a wrong tree now give the corrected tree, among them scientific notation, quoted interpolation in SCSS strings, indented Sass line endings and some Less statements. Migrate: if you match on node types, check the list in [Check code that walks the tree by node type](./docs/migrate-from-gonzales-pe.md#check-code-that-walks-the-tree-by-node-type).
 - The webpack UMD bundle and the browser global `gonzales` are gone; `main` is now `src/gonzales.js`. Migrate: bundle `easy-gonz` with your own bundler to use it in a browser.
 - Node.js 6 or later is required (gonzales-pe declared `>=0.6.0`). Migrate: run on Node.js 6+.
 - The parsing error's `version` and the `Gonzales PE version:` line of its `toString()` report the easy-gonz version. Migrate: do not compare that value with gonzales-pe versions.
@@ -59,12 +59,12 @@ Initial release, a drop-in replacement for gonzales-pe 4.3.0; see [Migrate from 
 
 ### Added
 
-- SCSS parses Sass module members: `math.div()`, `math.$pi`, `@include ns.mixin`, `ns.fn()` and `ns.$var` in arguments, and `ns.$var: 1` (#319); the namespace is the new `module` node in [Node types](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/node-types.md).
+- SCSS parses Sass module members: `math.div()`, `math.$pi`, `@include ns.mixin`, `ns.fn()` and `ns.$var` in arguments, and `ns.$var: 1` (#319); the namespace is the new `module` node in [Node types](./docs/node-types.md).
 - CSS parses native nesting: nested rules (`.a { .b {} }`, `.a { > .b {} }`) are `ruleset` nodes under `block`, and `&` (`&:hover`, `.b &`, `@scope (&)`, `@supports selector(&)`) is a `parentSelector`, as in SCSS.
 - CSS parses media query range syntax (`(width >= 0)`, `(400px <= width <= 700px)`), with comparison operators as `operator` nodes.
 - CSS parses relative selectors (`:has(> a)`, `:has(+ a, ~ b)`) into `selector` nodes under `arguments`.
 - CSS parses other selector arguments into nodes: `:nth-child(… of S)`, custom idents (`:state(--foo)`, `::part(--foo)`), number lists (`:heading(1, 2)`) and any other pseudo-class or pseudo-element argument (`::part(label)`), plus the draft class-prefix selector `.foo-*`.
-- CSS recovers from invalid input per the CSS Syntax spec instead of throwing: blocks, brackets, strings and escapes left open at the end, unmatched `}`, and invalid selectors and declarations become `raw` nodes following postcss's rules ([`parse`](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/api.md#gonzalesparsecss-options)).
+- CSS recovers from invalid input per the CSS Syntax spec instead of throwing: blocks, brackets, strings and escapes left open at the end, unmatched `}`, and invalid selectors and declarations become `raw` nodes following postcss's rules ([`parse`](./docs/api.md#gonzalesparsecss-options)).
 - CSS accepts empty declarations (`a{b:}`, `a{foo:;}`), which get an empty `value` node.
 - CSS accepts `!important` in any case, with whitespace or comments between `!` and `important`.
 - CSS parses scientific notation (`12e2`, `1E-3`, `34e+1%`), with the exponent inside the `number` node.
@@ -90,8 +90,8 @@ Initial release, a drop-in replacement for gonzales-pe 4.3.0; see [Migrate from 
 - Indented Sass accepts `/* */` in the middle of values, `@include … using (…)`, whitespace before rest arguments (`$b ...`) and `=a` without a body.
 - Indented Sass parses nested properties (a more deeply indented `d: e` under `b: c`, with a `block` in the value), curly braces in custom property values (`raw`) and `\:nth-child()`.
 - Indented Sass parses a style rule alone on its line with no child block (`a`) into a `ruleset` holding only a `selector`.
-- New `parse` option [`recover`](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/api.md#gonzalesparsecss-options) (default `true`): with `false`, CSS and Less throw the gonzales-pe 4.3.0 parsing error instead of recovering.
-- TypeScript declarations ship in `gonzales.d.ts` ([API reference](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/docs/api.md)).
+- New `parse` option [`recover`](./docs/api.md#gonzalesparsecss-options) (default `true`): with `false`, CSS and Less throw the gonzales-pe 4.3.0 parsing error instead of recovering.
+- TypeScript declarations ship in `gonzales.d.ts` ([API reference](./docs/api.md)).
 
 ### Changed
 

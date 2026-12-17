@@ -2,13 +2,13 @@
 
 [English](../../docs/manage-packages.md) · **简体中文**
 
-下面的 `npd-x` 子命令用于在已用 npd 安装过的项目中卸载、更新、链接、下载、重建和回收包；每个包版本各占一个目录，旧版本会一直留着，直到你回收。
+项目用 easy-npd 安装过依赖后，可以用 `npd-x` 管理这些包。旧版本可能留在磁盘上，直到你主动回收。
 
 ## 看懂 node_modules 布局
 
-每个包版本各占一个目录，根目录链接每个包的最高版本。
+同名同版本的包也可能因来源、peer 依赖或嵌套的 overrides 不同而分目录存放。
 
-- 包内容位于 `node_modules/.npd/_<name>@<version>@<name>`；每个包的依赖以链接形式放在它自己的 `node_modules` 下。
+- 沿 `node_modules` 下的链接查找包的实际目录。从 registry 安装的包可能位于 `node_modules/.npd/_<name>@<version>+registry.<id>@<name>`。每个包的依赖链接放在它自己的 `node_modules` 下。
 - 每个包的最高版本另外链接到根 `node_modules/<name>`；根 `package.json` 声明的包保持它声明的版本。
 - 完整安装会把上次的根目录链接换成本次依赖树中的最高版本，可能因此降级。
 - git、tarball url 与本地包在版本号后带来源后缀，如 `_foo@1.0.0+git.1a2b3c4d@foo`、`+url.<integrity digest>`、`+file.<source path digest>`，不会与同名同版本的源上的包共用目录。
@@ -62,7 +62,7 @@
 - `npd-x rebuild <pkg>[@<range>] ...` 只重跑列出的包；列出的包之间有依赖时，被依赖的先跑。
 - 优先使用磁盘缓存，缺少的包才联网下载。
 - `--registry`、`--offline`、`--ignore-scripts` 等安装参数同样生效。
-- 切换 Node.js 版本后运行它重新编译原生模块；普通的失败或中断改为运行 `npd`，见[从失败的安装中恢复](resume.md)。
+- 切换 Node.js 版本后运行它重新编译原生模块；普通的失败或中断改为再次运行同一条安装命令，见[从失败的安装中恢复](resume.md)。
 - 不支持 `-g`。
 
 ## 回收旧版本目录

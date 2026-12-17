@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/configuration.md)
 
-This page shows how to write a config file and how easy-comb finds it; it assumes easy-comb is [installed](install.md).
+Write a config file to control formatting and learn how easy-comb finds it. First [install easy-comb](install.md).
 What each option does is on [Choose option values](options.md).
 
 ## Start from the built-in config

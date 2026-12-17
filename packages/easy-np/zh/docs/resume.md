@@ -2,13 +2,13 @@
 
 [English](../../docs/resume.md) · **简体中文**
 
-再运行一次同一条命令，easy-np 就会把失败或中断的安装接着装完，不必从头再来；两个入口、每个 workspace 以及一次装多个包的 `np -g` 都适用。
+排除安装中断的原因后，保留 `node_modules` 并重跑原命令。两个入口都支持续装，包括工作区安装和一次全局安装多个包。
 
 ## 失败后继续安装
 
 1. 读失败那次运行末尾的汇总。应看到：`✖ Install finished with <n> failed package(s)`、失败包的列表，退出码为 1。
 2. 排除原因，例如网络问题或缺少编译工具。
-3. 再次运行同一条命令，例如 `np`。应看到：easy-np 从停下的地方继续，并汇总成一行 `[np:resume] continued <n> package(s) left unfinished by the previous run`（加 `--detail` 可逐个列出）；不需要删除 `node_modules`。
+3. 用原来的参数重跑安装命令。原来用 `np-x install` 时，不要改用 `np`，否则锁文件和脚本策略都会变化。看到 `[np:resume] continued <n> package(s) left unfinished by the previous run` 就表示已续装。加 `--detail` 可逐个列出包名。
 
 ## 失败时会发生什么
 

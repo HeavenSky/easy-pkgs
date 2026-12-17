@@ -2,15 +2,15 @@
 
 **English** · [简体中文](../zh/docs/install-packages.md)
 
-`npd` installs what `package.json` declares, or adds and saves the packages you name; flags choose which dependency fields are installed and where new packages are saved. This page assumes npd is installed as in [Install npd and pick an entry point](install.md).
+After you [install easy-npd](install.md), use `npd-x install` to install project dependencies or add specific packages. Choose the fields to read and where to save new packages with the options below.
 
 ## Install project dependencies or add packages
 
-Run `npd [<pkg> ...] [options]`; `npd-x install` takes the same arguments.
+Both commands accept the same arguments. These examples use `npd-x install` to check dependency script approvals. The second assumes `./local-lib` is a local package.
 
 ```bash
-npd                       # install the dependencies in package.json
-npd lodash@4 ./local-lib  # install and save only these two packages
+npd-x install                       # install the dependencies in package.json
+npd-x install lodash@4 ./local-lib  # install and save only these two packages
 ```
 
 - Without `<pkg>`, npd installs the dependencies in `package.json` and runs the root package's lifecycle scripts.

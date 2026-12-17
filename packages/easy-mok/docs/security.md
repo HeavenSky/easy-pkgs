@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/security.md)
 
-By the end of this page, you can reach mocks and the admin page from a custom domain, another device on your LAN, or a page on another origin, and you know which defaults stand in the way. easy-mok is built for development servers only; do not mount it in production.
+Configure access to mocks and the admin page from custom domains or other LAN devices, and allow trusted cross-origin pages to read mock responses. easy-mok is built for development servers only; do not mount it in production.
 
 ## Open the admin page from another machine
 

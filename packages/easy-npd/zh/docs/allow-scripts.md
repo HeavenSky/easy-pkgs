@@ -8,7 +8,7 @@
 
 **与 npm 12 一致，依赖的安装脚本要在根 `package.json` 的 `allowScripts` 中放行后才执行。**
 
-1. 运行 `npd-x install`。预期：结束时输出 `<n> package(s) have install scripts that are not in allowScripts and were skipped:`，随后是包列表与放行命令。
+1. 在依赖 esbuild 的项目中运行 `npd-x install`。预期：结束时输出 `<n> package(s) have install scripts that are not in allowScripts and were skipped:`，随后是包列表与放行命令。
 2. 运行 `npd-x approve-scripts esbuild`。预期：`package.json` 的 `allowScripts` 多出 `"esbuild@<installed version>": true`。
 3. 运行 `npd-x rebuild esbuild`。预期：它的安装脚本开始执行。
 
@@ -22,7 +22,7 @@
 - 来自源、git 或 tarball url 的包可以声明 `file:` 依赖；这类依赖随声明者一起放行，只执行 preinstall / install / postinstall，在跳过列表中显示为 `<name>@<spec> (declared by <declarer>)`。
 - git 依赖声明了 prepare、build、install 等脚本或 workspaces 时需要构建，构建前按仓库地址审核。
 - 构建时用 npd 自身安装这个 git 依赖的依赖（含 devDependencies），不执行任何依赖脚本，不构建嵌套的 git 依赖，不读取克隆仓库自带的 `allowScripts` 与 `~/.nprc`，也不读写 `np-lock.json`。
-- git 依赖只在获取时构建：放行后按 approve 的提示删除它的包目录，再运行 `npd`。
+- git 依赖只在获取时构建：放行后按 approve 的提示删除它的包目录，再运行原来的 `npd-x install` 命令。
 - 来自源的包按源上的 `name@version` 审核；tarball 内的 `package.json` 自称其他包时，告警 `manifest mismatch`，不借用被冒充包的放行。
 - `--ignore-scripts` 不执行任何安装脚本，同时跳过 git 依赖的构建与根项目的 `binding.gyp` 构建。
 

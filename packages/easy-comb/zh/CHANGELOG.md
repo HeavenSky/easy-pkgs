@@ -49,19 +49,19 @@ easy-comb 基于 [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js) 4.3
 
 ### 破坏性变更
 
-- 命令行遇到未知参数时打印错误和帮助文本，并以 `2` 退出，不处理任何文件，不再忽略该参数：删除或改正这个参数，`csscomb --help` 列出了全部参数（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/command-line.md#看懂退出码)）。
+- 命令行遇到未知参数时打印错误和帮助文本，并以 `2` 退出，不处理任何文件，不再忽略该参数：删除或改正这个参数，`csscomb --help` 列出了全部参数（[详见](./docs/command-line.md#看懂退出码)）。
 
 ### 新增
 
-- `--version`（`-V`）打印 easy-comb 的版本号（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/command-line.md#查阅命令行参数)）。
-- TypeScript 配置文件加载失败时（Node.js 不支持类型剥离、用了无法擦除的语法、CommonJS 项目里写了 ESM 语法），会说明原因，并建议改用 `.mts`、`.mjs` 或 `.json`（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/configuration.md#修复加载失败的-typescript-配置)）。
-- `--syntax <name>` 把标准输入按 `scss`、`less` 或 `sass` 解析，不再固定按 CSS 解析，例如 `cat main.scss | csscomb --syntax scss -`；文件仍按扩展名决定语法，取值不合法时以 `2` 退出（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/command-line.md#格式化标准输入)）。
+- `--version`（`-V`）打印 easy-comb 的版本号（[详见](./docs/command-line.md#查阅命令行参数)）。
+- TypeScript 配置文件加载失败时（Node.js 不支持类型剥离、用了无法擦除的语法、CommonJS 项目里写了 ESM 语法），会说明原因，并建议改用 `.mts`、`.mjs` 或 `.json`（[详见](./docs/configuration.md#修复加载失败的-typescript-配置)）。
+- `--syntax <name>` 把标准输入按 `scss`、`less` 或 `sass` 解析，不再固定按 CSS 解析，例如 `cat main.scss | csscomb --syntax scss -`；文件仍按扩展名决定语法，取值不合法时以 `2` 退出（[详见](./docs/command-line.md#格式化标准输入)）。
 
 ### 变更
 
 - 标准输入是终端时不带路径运行 `csscomb`，会打印帮助并以 `1` 退出，不再什么都不做。
-- 配置文件（自动找到的或用 `--config` 传入的）里的 `exclude` 改为相对配置文件所在目录，不再相对当前目录，所以从子目录或编辑器里运行 `csscomb` 时也能生效；内置配置和传给 `configure()` 的配置仍相对当前目录。迁移方法：原先相对运行 `csscomb` 时所在目录写的 glob，改成相对配置文件所在目录（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/configuration.md#选项之外的配置项)）。
-- 配置文件里的 `template` 和 `exclude` 一样，改为相对配置文件所在目录，不再相对当前目录。迁移方法：原先相对运行 `csscomb` 时所在目录写的 `template` 路径，改成相对配置文件所在目录（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/detect-config.md#用-template-补齐未设置的选项)）。
+- 配置文件（自动找到的或用 `--config` 传入的）里的 `exclude` 改为相对配置文件所在目录，不再相对当前目录，所以从子目录或编辑器里运行 `csscomb` 时也能生效；内置配置和传给 `configure()` 的配置仍相对当前目录。迁移方法：原先相对运行 `csscomb` 时所在目录写的 glob，改成相对配置文件所在目录（[详见](./docs/configuration.md#选项之外的配置项)）。
+- 配置文件里的 `template` 和 `exclude` 一样，改为相对配置文件所在目录，不再相对当前目录。迁移方法：原先相对运行 `csscomb` 时所在目录写的 `template` 路径，改成相对配置文件所在目录（[详见](./docs/detect-config.md#用-template-补齐未设置的选项)）。
 
 ### 修复
 
@@ -73,13 +73,13 @@ easy-comb 基于 [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js) 4.3
 
 ## 0.0.1 (2026-10-16)
 
-首个版本。逐步迁移说明见[从 CSScomb 4.3.0 迁移](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/migrate-from-csscomb.md)。
+首个版本。逐步迁移说明见[从 CSScomb 4.3.0 迁移](./docs/migrate-from-csscomb.md)。
 
 ### 破坏性变更
 
 - 包名改为 `easy-comb`，版本号从 0.0.1 起算：运行 `npm uninstall csscomb && npm install easy-comb --save-dev`；`csscomb` 命令、配置文件名和内置配置名 `'csscomb'` 都不变。
 - 全局安装会和原 `csscomb` 包的命令冲突：先运行 `npm uninstall csscomb -g`，或者加 `--force` 安装。
-- 包改为 ES 模块：用 `import Comb from 'easy-comb'` 引入，在 CommonJS 中写 `const { default: Comb } = await import('easy-comb')`（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/node-api.md#引入包)）。
+- 包改为 ES 模块：用 `import Comb from 'easy-comb'` 引入，在 CommonJS 中写 `const { default: Comb } = await import('easy-comb')`（[详见](./docs/node-api.md#引入包)）。
 - 需要 Node.js `^16.17.0 || >=18.3.0`：安装前先升级 Node.js。
 - `Comb.getCustomConfig()` 改为返回 Promise：写成 `await Comb.getCustomConfig()`。
 - 移除 `zen` 和 `yandex` 预设，只保留 `csscomb`：把预设里的选项复制进自己的配置文件。
@@ -90,17 +90,17 @@ easy-comb 基于 [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js) 4.3
 
 ### 新增
 
-- 配置文件可以是 `.csscomb.{json,js,cjs,mjs,ts,cts,mts}` 或 `csscomb.config.{json,js,cjs,mjs,ts,cts,mts}`，并提供 `defineConfig` 和 `Config` 类型，用于补全和类型检查（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/configuration.md#编写带类型的配置)）。
-- 自定义属性（`--foo`）可以参与排序，csscomb/csscomb.js#636（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/sort-order.md#指定自定义属性的位置)）。
-- `lines-between-rulesets`、`space-between-declarations` 和 `tab-size` 可以从样式表中检测出来，csscomb/csscomb.js#518、csscomb/csscomb.js#519、csscomb/csscomb.js#520（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/detect-config.md)）。
-- 借助内置的 [easy-gonz](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-gonz/zh/README.md) 解析器，属性名和类名中的 Less 插值（`padding-@{side}`、`.btn-@{size}`）、Less mixin guard，以及字符串内 SCSS 插值里的引号都能解析（详见它的更新日志）。
-- `lintString`、`lintFile` 和 `lintPath` 报告所有选项的错误，选项名放在新增的 `option` 字段里；`always-semicolon` 的错误格式不变（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/node-api.md#读取-lint-错误)）。
+- 配置文件可以是 `.csscomb.{json,js,cjs,mjs,ts,cts,mts}` 或 `csscomb.config.{json,js,cjs,mjs,ts,cts,mts}`，并提供 `defineConfig` 和 `Config` 类型，用于补全和类型检查（[详见](./docs/configuration.md#编写带类型的配置)）。
+- 自定义属性（`--foo`）可以参与排序，csscomb/csscomb.js#636（[详见](./docs/sort-order.md#指定自定义属性的位置)）。
+- `lines-between-rulesets`、`space-between-declarations` 和 `tab-size` 可以从样式表中检测出来，csscomb/csscomb.js#518、csscomb/csscomb.js#519、csscomb/csscomb.js#520（[详见](./docs/detect-config.md)）。
+- 借助内置的 [easy-gonz](../../easy-gonz/zh/README.md) 解析器，属性名和类名中的 Less 插值（`padding-@{side}`、`.btn-@{size}`）、Less mixin guard，以及字符串内 SCSS 插值里的引号都能解析（详见它的更新日志）。
+- `lintString`、`lintFile` 和 `lintPath` 报告所有选项的错误，选项名放在新增的 `option` 字段里；`always-semicolon` 的错误格式不变（[详见](./docs/node-api.md#读取-lint-错误)）。
 - 包里自带 TypeScript 类型声明。
 - 配置值不合法或选项未知时，用 `console.warn` 打印警告并忽略它们。
 
 ### 变更
 
-- `sort-order` 中没有列出的带厂商前缀属性排在对应标准属性的紧前面，不再排到末尾（[详见](https://github.com/HeavenSky/easy-pkgs/blob/main/packages/easy-comb/zh/docs/sort-order.md#带厂商前缀的属性放在哪)）。
+- `sort-order` 中没有列出的带厂商前缀属性排在对应标准属性的紧前面，不再排到末尾（[详见](./docs/sort-order.md#带厂商前缀的属性放在哪)）。
 - 字符串里含有未转义的目标引号时，`quotes` 保留原来的引号，不再转义：在 `quotes: double` 下 `'say "hi"'` 保持原样，csscomb/csscomb.js#645。
 - `unitless-zero` 保留 `0%`（在 `flex`、`text-size-adjust`、Sass 颜色函数等场合它与 `0` 并不等价），也保留自定义属性、`flex` 简写、预处理器变量、map 以及 `0px + 1pt` 这类算术操作数里的单位。
 - 安装 easy-comb 只会带入一个运行时依赖 tinyglobby，取代原来的 gonzales-pe、minimist、minimatch、vow、vow-fs 和 @babel/polyfill。

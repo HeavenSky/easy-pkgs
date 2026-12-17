@@ -1,6 +1,6 @@
 # easy-comb guide (moved)
 
-**English** · [简体中文](../zh/docs/README.md)
+**English** · [简体中文](../zh/docs/guide.md)
 
 This page keeps links from the easy-comb 0.0.1 package page working; the guide is now split by task, starting at the [documentation index](./README.md).
 

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/sort-order.md)
 
-This page shows how to put properties, preprocessor variables and mixins in the order you want with `sort-order`; it assumes you have a [config file](configuration.md), or are happy with the [built-in order](#use-the-built-in-order).
+Use `sort-order` to arrange properties, preprocessor variables and mixins. Set it in a [config file](configuration.md), or use the [built-in order](#use-the-built-in-order).
 
 ## Define the order
 

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/connect.md)
 
-By the end of this page, your existing dev server answers mocked routes and serves the admin page at `/__mock/`; requests that match no mock continue to your own routes and proxies. The shortest path is in the README [quick start](../README.md#get-your-first-mock-running); to run mocks without a dev server, see [Run a standalone mock server](standalone.md).
+Mount easy-mok on your dev server to answer mock routes and serve the admin page at `/__mock/`; unmatched requests continue to your own routes and proxies. For the shortest path, see the README [quick start](../README.md#get-your-first-mock-running); to run without a dev server, see [Run a standalone mock server](standalone.md).
 
 ## Install
 
@@ -46,13 +46,15 @@ app.use(createMock({ folder: "src/mocks" }));
 ```js
 const { createMock } = require("easy-mok");
 
-// webpack-dev-server 4+
-devServer: {
-	setupMiddlewares: (m, s) => {
-		s.app.use(createMock());
-		return m;
-	};
-}
+// webpack.config.js (webpack-dev-server 4+)
+module.exports = {
+	devServer: {
+		setupMiddlewares: (m, s) => {
+			s.app.use(createMock());
+			return m;
+		},
+	},
+};
 ```
 
 For webpack-dev-server 1-3, register the same `app.use(createMock())` in the `setup` hook.

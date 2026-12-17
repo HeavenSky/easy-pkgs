@@ -2,7 +2,7 @@
 
 [English](../../docs/configuration.md) · **简体中文**
 
-这页讲怎样写配置文件，以及 easy-comb 怎样找到它；前提是已经[装好 easy-comb](install.md)。
+编写配置文件来控制格式，并了解 easy-comb 如何查找它。先[安装 easy-comb](install.md)。
 每个选项的作用见[选项取值](options.md)。
 
 ## 从内置配置开始

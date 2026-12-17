@@ -2,7 +2,7 @@
 
 [English](../../docs/registry.md) · **简体中文**
 
-公共源不需要任何配置：npd 自动挑最快的几个并在它们之间切换；只有私有网络或受限网络才需要设置源、代理或 CA。
+需要自动换源重试时，使用默认的公共源选择策略。安装私有包时，按下文配置私有源。代理和 CA 设置对 `npd` 与 `npd-x install` 都生效。
 
 ## 选择源
 
@@ -37,7 +37,7 @@
 
 npd 只把源的凭据发给配置它的那个 host。
 
-- `.npmrc` 中某个源的 `_authToken`，以及 `~/.nprc` 中某个源的用户名与密码，只发给与该源同 host 的请求。
+- 安装器按主机和路径在 `~/.nprc` 与 `.npmrc` 中查找 `_authToken` 或 `username` 和 `_password`。先查最具体的路径，再逐级查找上级路径。
 - `always-auth` 不会把凭据发给其他 host。
 - 凭据会在报错、告警、`npd-debug.log` 与 debug 输出中替换为 `***`，包括：URL 里的凭据（`user:pass@`），`_authToken`、`_auth`、`_password` 的值，以及 `token`、`access_token`、`auth`、`_authToken`、`password` 等查询参数的值。
 

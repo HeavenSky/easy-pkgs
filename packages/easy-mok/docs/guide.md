@@ -1,6 +1,6 @@
 # easy-mok guide (moved)
 
-**English** · [简体中文](../zh/docs/README.md)
+**English** · [简体中文](../zh/docs/guide.md)
 
 This page keeps links from the easy-mok 0.0.1 package page working; the guide is now split by task, starting at the [documentation index](./README.md). The section titles below are kept in Chinese because the old links point at them.
 

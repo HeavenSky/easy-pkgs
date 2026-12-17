@@ -6,6 +6,8 @@
 
 ## 在 CI 中锁定项目
 
+如果项目已有其他包管理器的锁文件但没有 `np-lock.json`，本次安装不会生成它；见 [np-lock.json 记录什么](#np-lockjson-记录什么)。
+
 1. 先用 `np-x install` 安装一次（默认开启锁文件）。应看到：输出以 `np np-lock.json updated` 结尾，项目根目录出现 `np-lock.json`。
 2. 把 `np-lock.json` 与 `package.json` 一起提交。
 3. 在 CI 中只按锁文件安装：`np-x install --frozen-lockfile`。应看到：在 `np-lock.json` 中没有条目的依赖报 `<pkg> is not in np-lock.json, run np-x install to update it` 并失败。

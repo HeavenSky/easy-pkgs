@@ -2,9 +2,10 @@
 
 [English](../../docs/node-versions.md) · **简体中文**
 
-运行 easy-np 需要 Node.js 14.19.3 或更高版本。如果要编译原生模块，请先准备 Python 3 和 C/C++ 编译工具链。安装器可以在编译时按需下载兼容的 node-gyp。
+- **运行时兼容性：Node.js >= 14.19.3。** easy-np 在加载 `tar` 前通过 [运行时补丁](../../lib/runtime.js) 补齐 `String.prototype.replaceAll` 和 `Array.prototype.at`。补丁只在安装器进程中生效，不代表所有 npm 包或你的项目脚本都支持 Node.js 14。
+- **严格安装兼容性：Node.js >= 18.0.0。** npm 启用 `engine-strict` 时，会在运行安装器之前检查各依赖的 `engines.node`。当前锁定的生产依赖中，`tar@7.5.22` 等要求 Node.js 18，运行时补丁无法改变这项检查。
 
-**Node.js 14.19.3 是 easy-np 通过代码适配并在 CI 中验证的运行下限，不代表所有依赖或你要安装的 npm 包都兼容 Node.js 14。** 例如，`tar@7.5.22` 声明需要 Node.js 18 或更高版本。安装器在加载 `tar` 前先加载 [运行时补丁](../../lib/runtime.js)，按需补齐 `String.prototype.replaceAll` 和 `Array.prototype.at`。这些补丁只在当前进程中生效，不会更改依赖的 `engines.node`，也不会让你的项目或安装脚本自动支持旧版 Node.js。
+编译原生模块还需要 Python 3 和 C/C++ 编译工具链。安装器可以按需下载兼容的 node-gyp。
 
 ## 在 Node.js 14 与 16 上安装
 

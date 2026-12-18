@@ -2,9 +2,10 @@
 
 **English** · [简体中文](../zh/docs/node-versions.md)
 
-Use Node.js 14.19.3 or later for easy-npd. To build native modules, install Python 3 and a C/C++ toolchain first. The installer can fetch a compatible node-gyp when a build needs it.
+- **Runtime compatibility: Node.js >= 14.19.3.** Before loading `tar`, easy-npd applies [runtime patches](../lib/runtime.js) for missing `String.prototype.replaceAll` and `Array.prototype.at` methods. These patches only affect the installer process. They do not make every npm package or your project scripts compatible with Node.js 14.
+- **Strict installation compatibility: Node.js >= 18.0.0.** With `engine-strict` enabled, npm checks each dependency’s `engines.node` before the installer can run. Several pinned production dependencies, including `tar@7.5.22`, require Node.js 18. Runtime patches cannot change this check.
 
-**Node.js 14.19.3 is the minimum runtime supported by easy-npd through compatibility code and CI testing.** This does not mean that all its dependencies or the npm packages you install support Node.js 14. For example, `tar@7.5.22` declares Node.js 18 or later. Before loading `tar`, the installer loads [runtime patches](../lib/runtime.js) that provide `String.prototype.replaceAll` and `Array.prototype.at` when missing. These patches apply only to the current process. They cannot change a dependency’s `engines.node` or make your project or its install scripts run on older Node.js versions.
+To build native modules, install Python 3 and a C/C++ toolchain. The installer can fetch a compatible node-gyp when needed.
 
 ## Know what changes on older Node.js
 

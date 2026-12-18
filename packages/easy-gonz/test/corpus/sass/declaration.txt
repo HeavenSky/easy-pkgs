@@ -32,6 +32,17 @@ declaration 1:1-1:17 {sass}
   value 1:13-1:17
     ident 1:13-1:17 "value"
 
+=== filter.2
+*filter: progid:DXImageTransform.Microsoft.AlphaImageLoader(src='images/transparent-border.png',sizingMethod='scale')
+---
+declaration 1:1-1:117 {sass}
+  property 1:1-1:7
+    ident 1:1-1:7 "*filter"
+  propertyDelimiter 1:8-1:8 ":"
+  space 1:9-1:9 " "
+  value 1:10-1:117
+    progid 1:10-1:117 "progid:DXImageTransform.Microsoft.AlphaImageLoader(src='images/transparent-border.png',sizingMethod='scale')"
+
 === module.0
 ns.$var: 1
 ---

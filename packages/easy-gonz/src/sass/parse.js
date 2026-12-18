@@ -1598,6 +1598,9 @@ function checkDeclaration1Body(i) {
 	if ((l = checkPropertyDelim(i))) i++;
 	else return 0;
 
+	// 缩进 Sass 的星号属性需要冒号后有空白, 否则可能是选择器.
+	if (tokens[start].type === TokenType.Asterisk && !checkS(i)) return 0;
+
 	if ((l = checkValue(i))) {
 		i += l;
 		return i + checkNestedProperties(start, i) - start;
@@ -3993,6 +3996,7 @@ function checkProperty1(i) {
 	let l;
 
 	if (i >= tokensLength) return 0;
+	if (tokens[i].type === TokenType.Asterisk) i++;
 
 	if ((l = checkIdentOrInterpolation(i))) i += l;
 	else return 0;
@@ -4009,7 +4013,17 @@ function getProperty1() {
 	const token = tokens[pos];
 	const line = token.ln;
 	const column = token.col;
+	const star = token.type === TokenType.Asterisk ? tokens[pos++] : null;
 	const content = getIdentOrInterpolation();
+
+	// 和 SCSS 一样, *filter 的星号属于属性名, 遇到插值则单独保留前缀.
+	if (star && content[0].type === NodeType.IdentType) {
+		const ident = content[0];
+		const end = [ident.end.line, ident.end.column];
+		content[0] = newNode(NodeType.IdentType, "*" + ident.content, line, column, end);
+	} else if (star) {
+		content.unshift(newNode(NodeType.IdentType, "*", line, column, tokenEnd(star)));
+	}
 
 	return newNode(type, content, line, column);
 }

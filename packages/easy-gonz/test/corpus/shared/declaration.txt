@@ -182,7 +182,7 @@ declaration 1:1-1:206 {*}
     progid 1:8-1:115 "progid:DXImageTransform.Microsoft.AlphaImageLoader(src='images/transparent-border.png',sizingMethod='scale')"
     progid 1:116-1:206 "progid:DXImageTransform.Microsoft.AlphaImageLoader(src='test.png',sizingMethod='something')"
 
-=== filter.2 [css less sass scss] [skip]
+=== filter.2 [css less scss]
 *filter:progid:DXImageTransform.Microsoft.AlphaImageLoader(src='images/transparent-border.png',sizingMethod='scale')
 ---
 declaration 1:1-1:116 {*}

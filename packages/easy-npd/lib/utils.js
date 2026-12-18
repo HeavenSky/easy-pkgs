@@ -20,11 +20,10 @@ const fse = require("fs-extra");
 const destroy = require("destroy");
 const normalizeData = require("normalize-package-data");
 const normalizeBin = require("npm-normalize-package-bin");
-const semver = require("semver");
-const npa = require("npm-package-arg");
 const { assertManifest, redactQuery } = require("./lock_url");
 const packlist = require("npm-packlist");
 const installState = require("./install_state");
+const origin = require("./_core/store/origin");
 const utility = require("utility");
 const config = require("./config");
 const get = require("./get");
@@ -186,6 +185,13 @@ exports.pruneJSON = async (filepath, depName) => {
 
 exports.readJSON = require("./_core/plan/files").readJSON;
 
+exports.readInstalled = async dir => {
+	const pkg = await exports.readJSON(path.join(dir, "package.json"));
+	if (!pkg.name) return pkg;
+	const state = await installState.get(dir);
+	return origin.attach(pkg, state?.source || {});
+};
+
 exports.readPackageJSON = async root => {
 	const pkg = await exports.readJSON(path.join(root, "package.json"));
 	normalizeData(pkg);
@@ -197,15 +203,11 @@ exports.FIRST_INSTALL_STAGE = "deps";
 // finish: 包自身的步骤已完成, 但同一次运行中有包失败, 下次运行仍要遍历它的子依赖才能找到失败的包
 exports.FINISH_INSTALL_STAGE = "finish";
 
-// 状态按包写入 store; 不在 store 中的目录退回写 package.json
-async function updateInstallState(pkgRoot, patch) {
-	const legacy = await installState.update(pkgRoot, patch);
-	if (legacy) await exports.addMetaToJSONFile(path.join(pkgRoot, "package.json"), legacy);
-}
+const updateInstallState = installState.update;
 
 // 设置 pkg 解压完成的标记, 同一次写入记下起始阶段, 避免中断在两次写入之间时包被当作已完成
-exports.setInstallDone = async (pkgRoot, stage) => {
-	await updateInstallState(pkgRoot, { done: true, stage });
+exports.setInstallDone = async (pkgRoot, stage, metadata) => {
+	await updateInstallState(pkgRoot, { done: true, stage, ...metadata });
 };
 
 // stage 为 undefined 时删除阶段标记
@@ -823,82 +825,7 @@ function redactValue(value, seen) {
 	return copy;
 }
 
-exports.getMaxRange = spec => {
-	// >=1.0.0 <2.0.0
-	const r = /^>=.*?<(.*?)$/.exec(spec);
-	if (r) {
-		return r[1];
-	}
-};
-
-// 对齐 npm-pick-manifest: 未写版本或写的是 range 时, 优先选未 deprecated 的版本, 其次选 engines.node 兼容当前 Node.js 的版本;
-// 显式 tag 与精确版本原样使用; 范围内都不满足时仍返回原本会选中的版本, 由安装阶段告警
-// options.versions: manifest 的 versions 字段, 不传时不检查 deprecated 与 engines
-// options.implicitTag: spec 是未写版本时补上的 latest, 而不是用户显式写的 tag
-exports.findMaxSatisfyingVersion = (spec, distTags, allVersions, options = {}) => {
-	const { versions, nodeVersion = process.version, implicitTag = false } = options;
-	// 0 最优; deprecated 的权重高于 engines 不兼容, 与 npm-pick-manifest 的排序一致
-	const rank = version => {
-		const manifest = versions && versions[version];
-		if (!manifest) return 0;
-		const node = manifest.engines && manifest.engines.node;
-		return (
-			(manifest.deprecated ? 2 : 0) + (node && !semver.satisfies(nodeVersion, node) ? 1 : 0)
-		);
-	};
-	const maxSatisfying = range => {
-		const max = semver.maxSatisfying(allVersions, range);
-		if (!max || rank(max) === 0) return max;
-		for (let level = 0; level < rank(max); level++) {
-			const candidate = semver.maxSatisfying(
-				allVersions.filter(version => rank(version) === level),
-				range
-			);
-			if (candidate) return candidate;
-		}
-		return max;
-	};
-
-	// try tag first
-	let realPkgVersion = distTags[spec];
-	if (realPkgVersion) {
-		if (implicitTag && rank(realPkgVersion) > 0) {
-			const better = maxSatisfying("*");
-			if (better && rank(better) < rank(realPkgVersion)) {
-				realPkgVersion = better;
-			}
-		}
-	} else {
-		const version = semver.valid(spec);
-		const range = semver.validRange(spec, true);
-		if (semver.satisfies(distTags.latest, spec) && (version || rank(distTags.latest) === 0)) {
-			realPkgVersion = distTags.latest;
-		} else if (version) {
-			// use the valid version
-			realPkgVersion = version;
-		} else if (range) {
-			realPkgVersion = maxSatisfying(range);
-			if (realPkgVersion) {
-				// try to use latest-{major} tag version on range
-				// ^1.0.1 =range=> get 1.0.3 in (1.0.2, 1.0.3), but latest-1 tag is 1.0.2
-				// finnaly we should use 1.0.2 on ^1.0.1
-				const major = semver.major(realPkgVersion);
-				if (major) {
-					const latestMajorVersion = distTags[`latest-${major}`];
-					if (
-						latestMajorVersion &&
-						semver.satisfies(latestMajorVersion, spec) &&
-						rank(latestMajorVersion) <= rank(realPkgVersion)
-					) {
-						realPkgVersion = latestMajorVersion;
-					}
-				}
-			}
-		}
-	}
-
-	return realPkgVersion;
-};
+Object.assign(exports, require("./_core/registry/versions"));
 
 // git / tarball url / 本地包的 store 目录名带来源后缀, 不占用同名同版本 registry 包的目录, 内容换了来源也不复用旧目录
 const SOURCE_SUFFIX_RE = /[+.]((?:git|url|file)\.[0-9a-f]{8}|registry\.[0-9a-f]{32})$/;
@@ -991,18 +918,6 @@ exports.copyPackFiles = async (dir, dest) => {
 	}
 };
 
-const NON_REGISTRY_SPEC_TYPES = new Set(["git", "remote", "file", "directory"]);
-// 按安装时写入的 _from / _resolved 判断包是否来自 git, tarball url 或本地路径; 没有这两个字段的包(npm 等工具装出)按 registry 包处理
-exports.isNonRegistryInstall = pkg => {
-	if (typeof pkg._resolved === "string" && /^(?:git[+:]|file:)/.test(pkg._resolved)) return true;
-	if (typeof pkg._from !== "string") return false;
-	try {
-		return NON_REGISTRY_SPEC_TYPES.has(npa(pkg._from).type);
-	} catch {
-		return false;
-	}
-};
-
 // 目录内全部文件的相对路径与内容的摘要, 与时间戳和权限无关; 符号链接不计入
 exports.hashDir = async dir => {
 	const hash = crypto.createHash("sha1");
@@ -1023,7 +938,7 @@ exports.hashDir = async dir => {
 	return hash.digest("hex");
 };
 
-exports.copyInstall = async (src, options, source) => {
+exports.copyInstall = async (src, options, source, metadata) => {
 	// 1. make sure source folder has package.json, and package.json contains name
 	// 2. get the target directory: $storeDir/${pkg.name}/${pkg.version}
 	// 3. check if this package has been installed, and make sure only copy once.
@@ -1033,7 +948,7 @@ exports.copyInstall = async (src, options, source) => {
 	if (!(await exports.exists(pkgpath))) {
 		throw new Error(`package.json is missing (${pkgpath})`);
 	}
-	const realPkg = await exports.readPackageJSON(src);
+	const realPkg = origin.attach(await exports.readPackageJSON(src), metadata);
 	assertManifest(realPkg);
 	if (!realPkg.name || !realPkg.version) {
 		throw new Error(`package.json must contain name and version (${pkgpath})`);
@@ -1045,11 +960,11 @@ exports.copyInstall = async (src, options, source) => {
 	const existing = options.cache[key];
 	if (existing) {
 		const result = await existing;
-		return { dir: targetdir, package: result.package, exists: true };
+		return { dir: targetdir, package: result.package, exists: true, source: metadata };
 	}
 	const pending = (async () => {
-		const result = { dir: targetdir, package: realPkg, exists: true };
-		const current = await exports.readJSON(path.join(targetdir, "package.json"));
+		const result = { dir: targetdir, package: realPkg, exists: true, source: metadata };
+		const current = await exports.readInstalled(targetdir);
 		if (
 			!(await exports.isInstallDone(targetdir)) ||
 			(realPkg._contentHash && current._contentHash !== realPkg._contentHash)
@@ -1058,7 +973,9 @@ exports.copyInstall = async (src, options, source) => {
 			await installState.reset(targetdir);
 			await fse.emptyDir(targetdir);
 			await fse.copy(src, targetdir);
-			await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE);
+			await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE, {
+				source: metadata,
+			});
 			result.exists = false;
 		} else {
 			result.stage = await exports.getResumeStage(targetdir, options);
@@ -1088,11 +1005,20 @@ exports.getLockedInstall = async (locked, options, source) => {
 	const dir =
 		options.ungzipDir ||
 		exports.getPackageStorePath(options.lockedStoreDir || options.storeDir, locked, source);
-	if (!(await exports.isInstallDone(dir)) || (await installState.get(dir))?.stage) return null;
-	const pkg = await exports.readPackageJSON(dir);
+	const state = await installState.get(dir);
+	if (!state?.done || state.stage || !(await exports.exists(path.join(dir, "package.json"))))
+		return null;
+	if (!state.source) return null;
+	const pkg = origin.attach(await exports.readPackageJSON(dir), state.source);
 	// 同版本号的包可能来自另一个 commit 或 url; 锁文件里的地址去掉了凭据
 	if (exports.stripUrlAuth(pkg._resolved) !== exports.stripUrlAuth(locked._resolved)) return null;
-	return { dir, package: pkg, exists: true, fromProject: !!options.lockedStoreDir };
+	return {
+		dir,
+		package: pkg,
+		exists: true,
+		fromProject: !!options.lockedStoreDir,
+		source: state.source,
+	};
 };
 
 exports.getPkgFromPaths = async (name, paths) => {

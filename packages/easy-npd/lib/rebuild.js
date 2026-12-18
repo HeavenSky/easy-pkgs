@@ -149,7 +149,7 @@ async function findInstalled(spec, options) {
 		const version = utils.parsePackageStorePath(dir)?.version;
 		if (!version) continue;
 		if (spec.range && !semver.satisfies(version, spec.range)) continue;
-		const pkg = await utils.readJSON(path.join(dir, "package.json"));
+		const pkg = await utils.readInstalled(dir);
 		// 包内 package.json 的 name 与 version 可以和 registry 不一致, 以目录名为准
 		if (pkg.name) matched.push({ pkg, dir, name: spec.name, version });
 	}

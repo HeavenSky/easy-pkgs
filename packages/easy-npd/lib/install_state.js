@@ -5,15 +5,12 @@ const fs = require("fs/promises");
 const { randomUUID } = require("crypto");
 const { promisify } = require("util");
 
+const origin = require("./_core/store/origin");
 const sleep = promisify(setTimeout);
 
 const STATE_DIR = ".npd-state";
-const OLD_STATE_FILE = ".npd-state.json";
 const PACKAGES_DIR = ".npd";
 exports.PACKAGES_DIR = PACKAGES_DIR;
-const LEGACY_FIELDS = { done: "__npd_done", stage: "__npd_stage", scripts: "__npd_scripts" };
-
-const oldStores = new Map();
 const pendingUpdates = new Map();
 
 function locate(realRoot) {
@@ -23,11 +20,7 @@ function locate(realRoot) {
 		if (base !== PACKAGES_DIR && !/^\..+_npd$/.test(base)) continue;
 		const entry = path.basename(dir);
 		if (!entry.startsWith("_")) return null;
-		return {
-			store,
-			file: path.join(store, STATE_DIR, entry, "state.json"),
-			oldKey: path.relative(store, realRoot).split(path.sep).join("/"),
-		};
+		return { store, file: path.join(store, STATE_DIR, entry, "state.json") };
 	}
 	return null;
 }
@@ -39,38 +32,6 @@ async function readJSON(file) {
 		if (err.code === "ENOENT" || err instanceof SyntaxError) return undefined;
 		throw err;
 	}
-}
-
-async function readOldStore(store) {
-	const file = path.join(store, OLD_STATE_FILE);
-	const stat = await fs.stat(file).catch(err => {
-		if (err.code !== "ENOENT") throw err;
-	});
-	if (!stat) return {};
-	const signature = `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-	let current = oldStores.get(store);
-	if (current?.signature !== signature) {
-		const entries = readJSON(file).then(data => data?.packages || {});
-		current = { signature, entries };
-		oldStores.set(store, current);
-	}
-	return await current.entries;
-}
-
-async function readEntry(location, pkgRoot) {
-	if (location) {
-		const current = await readJSON(location.file);
-		if (current !== undefined) return current || undefined;
-		const entry = (await readOldStore(location.store))[location.oldKey];
-		if (entry) return entry;
-	}
-	const pkg = await readJSON(path.join(pkgRoot, "package.json"));
-	if (!pkg) return undefined;
-	const values = {};
-	for (const [key, field] of Object.entries(LEGACY_FIELDS)) {
-		if (field in pkg) values[key] = pkg[field];
-	}
-	return Object.keys(values).length ? values : undefined;
 }
 
 async function open(pkgRoot) {
@@ -112,20 +73,25 @@ async function updateEntry(file, update) {
 	}
 }
 
-exports.get = async pkgRoot => readEntry(await open(pkgRoot), pkgRoot);
+exports.get = async pkgRoot => {
+	const location = await open(pkgRoot);
+	if (location) return readJSON(location.file);
+};
+
+exports.origin = async pkgRoot => {
+	const location = await open(pkgRoot);
+	if (location) return origin.read(location.store, await readJSON(location.file));
+};
 
 exports.update = async (pkgRoot, patch) => {
 	const location = await open(pkgRoot);
-	if (!location) {
-		const legacy = {};
-		for (const [key, value] of Object.entries(patch)) legacy[LEGACY_FIELDS[key]] = value;
-		return legacy;
-	}
+	if (!location) return;
 	await updateEntry(location.file, async () => {
-		const previous = await readEntry(location, pkgRoot);
-		await writeEntry(location.file, { ...previous, ...patch });
+		const previous = await readJSON(location.file);
+		const entry = { ...previous, ...patch };
+		if (patch.origin) entry.origin = await origin.save(location.store, patch.origin);
+		await writeEntry(location.file, entry);
 	});
-	return null;
 };
 
 exports.reset = async pkgRoot => {
@@ -135,26 +101,17 @@ exports.reset = async pkgRoot => {
 	}
 };
 
-// 旧格式保持可读。旧记录被回收后用 null 屏蔽，避免再次回退到旧的完成标记。
-async function removeEntry(store, entry, hadOldState) {
-	const dir = path.join(store, STATE_DIR, entry);
-	const file = path.join(dir, "state.json");
-	await updateEntry(file, () =>
-		hadOldState ? writeEntry(file, null) : fs.rm(dir, { recursive: true, force: true })
-	);
-}
-
 exports.removeEntries = async (store, shouldDrop) => {
-	const oldEntries = new Set(
-		Object.keys(await readOldStore(store)).map(key => key.split("/")[0])
-	);
 	const entries = await fs.readdir(path.join(store, STATE_DIR)).catch(err => {
 		if (err.code !== "ENOENT") throw err;
 		return [];
 	});
-	const removed = [...new Set([...entries, ...oldEntries])].filter(
-		entry => entry.startsWith("_") && shouldDrop(entry)
-	);
-	for (const entry of removed) await removeEntry(store, entry, oldEntries.has(entry));
+	const removed = entries.filter(entry => entry.startsWith("_") && shouldDrop(entry));
+	for (const entry of removed) {
+		const dir = path.join(store, STATE_DIR, entry);
+		await updateEntry(path.join(dir, "state.json"), () =>
+			fs.rm(dir, { recursive: true, force: true })
+		);
+	}
 	return removed;
 };

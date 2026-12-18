@@ -129,7 +129,13 @@ function candidates(mode, prefix) {
 		if (mode === "review") {
 			// 缺少可确认的来源或涉及其他审批规则时不猜测待审核身份.
 			if (pkg.pnpm || pkg.workspaces || fs.existsSync("pnpm-workspace.yaml")) continue;
-			if (!installed._npRegistry && !installed._npdRegistry) continue;
+			const dir = fs.realpathSync(path.join(modules, name));
+			const [store, entry] = path.relative(modules, dir).split(path.sep);
+			if (
+				![".np", ".npd"].includes(store) ||
+				!/[+.]registry\.[a-f0-9]{32}(?:\.|@|$)/.test(entry)
+			)
+				continue;
 			if (
 				!["preinstall", "install", "postinstall"].some(
 					key => typeof installed.scripts?.[key] === "string"

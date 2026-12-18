@@ -3,6 +3,7 @@
 
 const schedule = require("./schedule");
 const prefetch = require("./prefetch");
+const index = require("./manifest_index");
 // 服务端可以返回任意 manifest 字段, 并发状态不可取自 manifest.
 const refreshes = Symbol("refreshes");
 const selections = Symbol("selections");
@@ -48,6 +49,7 @@ module.exports = async function selectMetadata(pkg, options, services) {
 		if (!jobs.has(key)) {
 			const job = load(flags)
 				.then(data => {
+					index.reset(packageMeta);
 					Object.assign(packageMeta, data, {
 						[selections]: new Map(),
 						[key]: true,
@@ -75,7 +77,7 @@ module.exports = async function selectMetadata(pkg, options, services) {
 				spec,
 				packageMeta["dist-tags"],
 				packageMeta.allVersions,
-				{ versions: packageMeta.versions, implicitTag }
+				{ versions: index.hints(packageMeta), implicitTag }
 			);
 			cache.set(key, picked);
 		}

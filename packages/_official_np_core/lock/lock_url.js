@@ -75,6 +75,7 @@ exports.assertManifest = (pkg, includeDev = false) =>
 
 function containsCredentials(value) {
 	if (typeof value === "string") {
+		if (!value.includes("://")) return false;
 		const addresses = value.match(/[a-z][a-z0-9+.-]*:\/\/[^\s'"<>`]+/gi) || [];
 		return hasCredentials(value) || addresses.some(hasCredentials);
 	}

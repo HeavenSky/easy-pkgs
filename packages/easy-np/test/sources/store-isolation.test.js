@@ -92,7 +92,13 @@ describe("test/sources/store-isolation.test.js", () => {
 		await npminstall({ root });
 		assert.notEqual(await readInstalled("pedding", "index.js"), 'module.exports = "fake";');
 		const installed = JSON.parse(await readInstalled("pedding", "package.json"));
-		assert.equal(installed._from, "pedding@1.1.0");
+		assert(!("_from" in installed) && !("_resolved" in installed));
+		const origin = await require("../../lib/install_state").origin(
+			path.join(root, "node_modules/pedding")
+		);
+		assert.equal(origin.name, "pedding");
+		assert.equal(origin.version, "1.1.0");
+		assert.match(origin.registry, /^[a-f0-9]{64}$/);
 	});
 
 	if (process.platform !== "win32") {

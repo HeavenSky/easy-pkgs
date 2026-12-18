@@ -33,7 +33,10 @@ describe("test/install/cleanup.test.js", () => {
 		const versions = (await fs.readdir(path.join(tmp, "node_modules/.npd"))).filter(
 			dir => !dir.startsWith(".")
 		);
-		assert.deepEqual(versions, [path.basename(pkgDir)]);
+		const expected = [path.basename(pkgDir)];
+		if (typeof (await utils.getInstallState(pkgDir)).origin === "string")
+			expected.push("state.db");
+		assert.deepEqual(versions.sort(), expected.sort());
 		assert.match(versions[0], /^_install-error@1\.0\.1\+registry\.[\da-f]{32}@install-error$/);
 		const state = await utils.getInstallState(pkgDir);
 		assert(state.stage);
@@ -85,8 +88,7 @@ describe("test/install/cleanup.test.js", () => {
 		assert.equal(done, false);
 	});
 
-	it("should move packages installed by an older version into node_modules/.npd", async () => {
-		// 0.0.6 及更早版本的布局: 版本目录直接在 node_modules 下, 顶层链接与 .bin 入口指向它
+	it("完整安装只创建当前布局, 不清理旧目录或旧状态", async () => {
 		await fs.writeFile(
 			path.join(tmp, "package.json"),
 			JSON.stringify({ name: "root", version: "1.0.0", dependencies: { pedding: "1.0.0" } })
@@ -115,10 +117,10 @@ describe("test/install/cleanup.test.js", () => {
 
 		await npminstall({ root: tmp });
 		const names = await fs.readdir(nodeModules);
-		assert(!names.some(name => name.startsWith("_")), names.join(", "));
-		assert(!names.includes(".npd-state.json"));
+		assert(names.includes(path.basename(legacy)));
+		assert(names.includes(".npd-state.json"));
 		if (checkBin)
-			assert(!(await fs.readdir(path.join(nodeModules, ".bin"))).includes("pedding-cli"));
+			assert((await fs.readdir(path.join(nodeModules, ".bin"))).includes("pedding-cli"));
 		const current = await fs.realpath(path.join(nodeModules, "pedding"));
 		assert.equal(path.dirname(current), await fs.realpath(path.join(nodeModules, ".npd")));
 		assert.match(path.basename(current), /^_pedding@1\.0\.0\+registry\.[\da-f]{32}@pedding$/);

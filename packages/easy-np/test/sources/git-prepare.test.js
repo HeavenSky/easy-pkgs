@@ -98,7 +98,9 @@ describe("test/sources/git-prepare.test.js", () => {
 			await fs.readFile(path.join(pkgDir, "dist/index.js"), "utf8"),
 			"module.exports = 1;\n"
 		);
-		const pkg = await helper.readJSON(path.join(pkgDir, "package.json"));
+		const manifest = await helper.readJSON(path.join(pkgDir, "package.json"));
+		assert(!("_from" in manifest) && !("_resolved" in manifest));
+		const pkg = await require("../../lib/utils").readInstalled(pkgDir);
 		assert.equal(pkg._from, `prep-demo@git+file://${repo}#semver:^1.0.0`);
 		assert.match(
 			pkg._resolved,
@@ -330,6 +332,14 @@ describe("test/sources/git-prepare.test.js local dependencies of a git dependenc
 			assert.equal(await exists(postinstallMarker), false);
 			assert.equal(await exists(prepackMarker), false);
 			assert.equal(await exists(decoyMarker), false);
+			await coffee
+				.fork(path.join(__dirname, "../../bin/x.js"), ["approve-scripts", "--pending"], {
+					cwd: root,
+				})
+				.expect("code", 0)
+				.expect("stdout", /inner@.*\(declared by git\+file:.*\) \(postinstall\)/)
+				.notExpect("stdout", /prepack/)
+				.end();
 			const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 			assert.match(
 				warnings.join("\n"),

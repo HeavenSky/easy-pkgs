@@ -376,6 +376,7 @@ describe("test/scripts/allow-scripts.test.js", () => {
 				"1.0.0": await helper.packTarball(tmp, {
 					name: "trusted",
 					version: "9.9.9",
+					_from: "trusted@file:../trusted",
 					scripts: { postinstall: script },
 				}),
 			};

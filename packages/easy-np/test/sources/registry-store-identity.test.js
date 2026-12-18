@@ -82,7 +82,7 @@ describe("registry store archive identity", () => {
 		assert.equal(await value(b), "from second");
 	});
 
-	it("reuses a verified legacy directory and keeps it after a failed replacement", async () => {
+	it("忽略无来源后缀的旧实例, 替换失败时保留当前实例", async () => {
 		await writeProject(root, "app", { dependencies: { variant: "1.0.0" } });
 		const first = await publish("legacy", "legacy data");
 		await install(root, first.registry);
@@ -91,16 +91,20 @@ describe("registry store archive identity", () => {
 		const legacy = path.join(store, "variant@1.0.0");
 		await fs.rename(path.dirname(path.dirname(current)), legacy);
 		const original = path.join(legacy, "node_modules/variant");
+		const file = path.join(original, "package.json");
+		const manifest = JSON.parse(await fs.readFile(file));
+		await fs.writeFile(file, JSON.stringify({ ...manifest, _npArchive: state.archive }));
 		await utils.setInstallDone(original, undefined, { archive: state.archive });
 		const beforeRequests = first.log.filter(line => line.includes(":tgz:")).length;
 		await install(root, first.registry);
-		assert.equal(await fs.realpath(installed(root)), await fs.realpath(original));
+		assert.equal(await fs.realpath(installed(root)), current);
+		assert.equal(await fs.realpath(original), original);
 		assert.equal(first.log.filter(line => line.includes(":tgz:")).length, beforeRequests);
 
 		const failing = await publish("unavailable", "unavailable data");
 		failing.registry.behavior.tarballStatus = 404;
 		await assert.rejects(install(root, failing.registry), /404/);
 		assert.equal(await value(root), "legacy data");
-		assert.equal(await fs.realpath(installed(root)), await fs.realpath(original));
+		assert.equal(await fs.realpath(installed(root)), current);
 	});
 });

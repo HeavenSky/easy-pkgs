@@ -13,7 +13,7 @@ Packages with the same name and version can occupy separate directories when the
 - A full install replaces the previous root links with the highest versions in the current tree, which can mean a downgrade.
 - Git, tarball url and local packages get a source suffix after the version, such as `_foo@1.0.0+git.1a2b3c4d@foo`, `+url.<integrity digest>` or `+file.<source path digest>`, so they never share a folder with the registry package of the same name and version.
 - A git dependency on a new commit, or a tarball whose content changed under the same version, is installed into a new folder.
-- Install progress is recorded in `node_modules/.npd/.npd-state.json`; the packages' own `package.json` files are not modified.
+- Each instance has a progress record under `node_modules/.npd/.npd-state/`.
 
 ## Uninstall packages
 
@@ -70,7 +70,7 @@ Run `npd-x rebuild` to rerun preinstall / install / postinstall of all installed
 Run `npd-x prune` to delete the folders in `node_modules/.npd` that no link refers to; installs never delete them on their own.
 
 1. Run `npd-x prune --dry-run`. Expected: the folders that would be deleted are listed, nothing is removed.
-2. Run `npd-x prune`. Expected: those folders and their records in `.npd-state.json` are gone.
+2. Run `npd-x prune`. Expected: those folders and their records under `.npd-state/` are gone.
 
 Prune works when `node_modules` or the project path goes through a symlink.
 

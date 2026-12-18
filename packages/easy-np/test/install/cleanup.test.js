@@ -55,8 +55,7 @@ describe("test/install/cleanup.test.js", () => {
 		assert.equal(throwError, true);
 	});
 
-	it("should move packages installed by an older version from node_modules/.store into node_modules/.np", async () => {
-		// 0.0.6 及更早版本的布局: 包版本目录在 node_modules/.store 下, 顶层链接与 .bin 入口指向它
+	it("完整安装只创建当前布局, 不清理旧目录或旧状态", async () => {
 		await fs.writeFile(
 			path.join(tmp, "package.json"),
 			JSON.stringify({ name: "root", version: "1.0.0", dependencies: { pedding: "1.0.0" } })
@@ -89,12 +88,10 @@ describe("test/install/cleanup.test.js", () => {
 				env: { ...process.env, np_lockfile: "false" },
 			})
 			.expect("code", 0)
-			.expect("stderr", /move node_modules\/\.store to node_modules\/\.np/)
 			.end();
-		const names = await fs.readdir(nodeModules);
-		assert(!names.includes(".store"), names.join(", "));
+		assert((await fs.readdir(nodeModules)).includes(".store"));
 		if (checkBin)
-			assert(!(await fs.readdir(path.join(nodeModules, ".bin"))).includes("pedding-cli"));
+			assert((await fs.readdir(path.join(nodeModules, ".bin"))).includes("pedding-cli"));
 		assert.equal(
 			await fs.realpath(path.join(nodeModules, "pedding")),
 			await fs.realpath(

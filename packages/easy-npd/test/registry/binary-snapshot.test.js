@@ -4,53 +4,47 @@ const assert = require("assert");
 const path = require("path");
 const fs = require("fs/promises");
 const helper = require("../support/helper");
-const { useBinarySource } = require("../../lib/download/npm");
 
-describe("test/registry/binary-snapshot.test.js", () => {
+describe("二进制镜像", () => {
 	const [dir, cleanup] = helper.tmp();
-
 	beforeEach(cleanup);
 	afterEach(cleanup);
 
-	it("should restore files rewritten by the binary mirror from the snapshot saved in the package dir", async () => {
-		const official = { host: "https://official.example.com" };
-		await fs.writeFile(
-			path.join(dir, "package.json"),
-			JSON.stringify({
-				name: "snapshot-pkg",
-				version: "1.0.0",
-				binary: { host: "https://mirror.example.com" },
-			})
-		);
-		await fs.mkdir(path.join(dir, "lib"));
-		await fs.writeFile(path.join(dir, "lib/install.js"), "rewritten by mirror");
-		await fs.writeFile(
-			path.join(dir, ".npd-binary-snapshot.json"),
-			JSON.stringify({
-				pkg: { name: "snapshot-pkg", version: "1.0.0", binary: official },
-				binaryMirror: { host: "https://mirror.example.com" },
-				binary: official,
-				files: { "lib/install.js": Buffer.from("original content").toString("base64") },
-			})
-		);
-
-		// 进程内没有解压时的快照, 模拟中断后继续或 rebuild
-		await useBinarySource(dir, "official", { mirror: { binaryPackages: new Map() }, console });
+	it("只改写私有实例内的镜像文件, 不生成重试快照或使用包内伪造快照", async () => {
+		const binary = require("../../lib/_core/store/binary");
+		const pkg = {
+			name: "sample",
+			version: "1.0.0",
+			dist: { tarball: "https://example.org/pkg" },
+		};
+		const root = path.join(dir, ".npd", "_sample@1.0.0@sample");
+		await fs.mkdir(path.join(root, "lib"), { recursive: true });
+		const file = path.join(root, "lib/install.js");
+		const outside = path.join(root, "../outside");
+		await fs.writeFile(file, "official");
+		await fs.writeFile(outside, "official");
+		await fs.writeFile(path.join(root, "package.json"), JSON.stringify(pkg));
+		const options = {
+			mirror: { binaryOrder: ["mirror"], binaryPackages: new Map() },
+			binaryMirrors: {
+				sample: {
+					replaceHostFiles: ["lib/install.js", "../outside"],
+					replaceHostMap: { official: "mirror" },
+				},
+			},
+			console,
+		};
+		await fs.writeFile(path.join(root, ".npd-binary-snapshot.json"), "invalid");
+		assert.equal(await binary.prepare(pkg, root, options), null);
+		assert.equal(await fs.readFile(file, "utf8"), "mirror");
+		assert.equal(await fs.readFile(outside, "utf8"), "official");
 		assert.equal(
-			await fs.readFile(path.join(dir, "lib/install.js"), "utf8"),
-			"original content"
+			await fs.readFile(path.join(root, ".npd-binary-snapshot.json"), "utf8"),
+			"invalid"
 		);
-		const pkg = await helper.readJSON(path.join(dir, "package.json"));
-		assert.deepEqual(pkg.binary, official);
-	});
-
-	it("should do nothing without a snapshot", async () => {
-		await fs.writeFile(
-			path.join(dir, "package.json"),
-			JSON.stringify({ name: "no-snapshot", version: "1.0.0" })
+		assert.equal(
+			await fs.readFile(path.join(root, "package.json"), "utf8"),
+			JSON.stringify(pkg)
 		);
-		await useBinarySource(dir, "official", { mirror: { binaryPackages: new Map() }, console });
-		const pkg = await helper.readJSON(path.join(dir, "package.json"));
-		assert.equal(pkg.binary, undefined);
 	});
 });

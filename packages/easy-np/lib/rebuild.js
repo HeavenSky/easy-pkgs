@@ -157,7 +157,7 @@ async function findInstalled(spec, options) {
 			options,
 			suffix
 		);
-		const pkg = await utils.readJSON(path.join(dir, "package.json"));
+		const pkg = await utils.readInstalled(dir);
 		if (pkg.name) matched.push({ pkg, dir, name: spec.name, version });
 	}
 	return matched;

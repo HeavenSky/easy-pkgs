@@ -64,15 +64,12 @@ module.exports = async (pkg, options) => {
 					"remove the entry from np-lock.json to accept the new content"
 			);
 		}
-		await utils.addMetaToJSONFile(path.join(ungzipDir, "package.json"), {
-			_from: name ? `${name}@${remoteUrl}` : remoteUrl,
-			_resolved: remoteUrl,
-		});
 		const res = await utils.copyInstall(
 			ungzipDir,
 			options,
 			utils.sourceSuffix("url", integrity),
-			pkg.instanceSuffix
+			pkg.instanceSuffix,
+			{ _from: name ? `${name}@${remoteUrl}` : remoteUrl, _resolved: remoteUrl }
 		);
 		if (name && name !== res.package.name) {
 			throw new Error(`Invalid Package, expected ${name} but found ${res.package.name}`);

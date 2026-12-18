@@ -421,7 +421,7 @@ describe("test/unit/utils.test.js", () => {
 			assert.deepEqual(await stateKeys(), ["_b@1.0.0@b"]);
 		});
 
-		it("should preserve updates from multiple processes and read old store state", async () => {
+		it("并发更新独立实例时忽略旧的集中状态文件", async () => {
 			const a = await createPackage("_a@1.0.0@a");
 			const b = await createPackage("_b@1.0.0@b");
 			const legacy = path.join(store, ".npd-state.json");
@@ -449,9 +449,7 @@ describe("test/unit/utils.test.js", () => {
 			);
 			assert.deepEqual(await installState.get(a), { done: true, stage: "stage-0" });
 			assert.deepEqual(await installState.get(b), { done: true, stage: "stage-1" });
-			assert.deepEqual(await installState.get(path.join(store, "_c@1.0.0@c")), {
-				done: true,
-			});
+			assert.equal(await installState.get(path.join(store, "_c@1.0.0@c")), undefined);
 		});
 
 		it("should retry an atomic state replacement after EPERM", async () => {

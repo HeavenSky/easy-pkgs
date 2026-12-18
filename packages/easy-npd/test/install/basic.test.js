@@ -95,7 +95,7 @@ describe("test/install/basic.test.js", () => {
 		beforeEach(cleanup);
 		afterEach(cleanup);
 
-		it("should add _from, _resolved to package.json", async () => {
+		it("registry、URL 与 Git 来源可从项目状态还原且不改写清单", async () => {
 			await npminstall({ root });
 			const versionDir = await fs.realpath(path.join(root, "node_modules", "debug"));
 			assert.match(
@@ -106,12 +106,18 @@ describe("test/install/basic.test.js", () => {
 			const debugPkg = await readJSON(
 				path.join(root, "node_modules", "debug", "package.json")
 			);
-			assert.equal(debugPkg._from, "debug@2.2.0");
-			assert(debugPkg._resolved);
-
-			const peddingPkg = await readJSON(
-				path.join(root, "node_modules", "pedding", "package.json")
+			assert(!("_from" in debugPkg) && !("_resolved" in debugPkg));
+			const origin = await require("../../lib/install_state").origin(
+				path.join(root, "node_modules/debug")
 			);
+			assert.equal(origin.name, "debug");
+			assert.equal(origin.version, "2.2.0");
+			assert.match(origin.resolved, /debug-2\.2\.0\.tgz$/);
+
+			const peddingDir = path.join(root, "node_modules", "pedding");
+			const peddingJSON = await readJSON(path.join(peddingDir, "package.json"));
+			assert(!("_from" in peddingJSON) && !("_resolved" in peddingJSON));
+			const peddingPkg = await require("../../lib/utils").readInstalled(peddingDir);
 			assert.equal(
 				peddingPkg._from,
 				"pedding@https://registry.npmjs.org/pedding/-/pedding-1.0.0.tgz"
@@ -121,9 +127,10 @@ describe("test/install/basic.test.js", () => {
 				"https://registry.npmjs.org/pedding/-/pedding-1.0.0.tgz"
 			);
 
-			const bytesPkg = await readJSON(
-				path.join(root, "node_modules", "bytes", "package.json")
-			);
+			const bytesDir = path.join(root, "node_modules", "bytes");
+			const bytesJSON = await readJSON(path.join(bytesDir, "package.json"));
+			assert(!("_from" in bytesJSON) && !("_resolved" in bytesJSON));
+			const bytesPkg = await require("../../lib/utils").readInstalled(bytesDir);
 			assert.equal(bytesPkg._from, "bytes@https://github.com/visionmedia/bytes.js.git");
 			assert(
 				/git\+ssh:\/\/git@github.com\/visionmedia\/bytes\.js\.git#\w+/.test(

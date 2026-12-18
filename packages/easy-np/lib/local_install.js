@@ -6,7 +6,6 @@ const debug = require("node:util").debuglog("np:local_install");
 const path = require("node:path");
 const os = require("node:os");
 const Module = require("node:module");
-const fs = require("node:fs/promises");
 const { writeChanged } = require("./_core/plan/files");
 const util = require("node:util");
 const chalk = require("chalk");
@@ -119,6 +118,7 @@ module.exports = async (options, context = new Context()) => {
 		throw err;
 	} finally {
 		await require("./_core/registry/prefetch").finish(options);
+		await require("./_core/registry/manifest_index").flush(options);
 		if (traceTimer) {
 			clearInterval(traceTimer);
 			showTrace();
@@ -320,8 +320,6 @@ async function finishProject(options, context, rootPkg, displayName, pkgs) {
 	options.spinner?.succeed(`Installed ${pkgs.length} packages on ${options.root}`);
 	// print install finished
 	finishInstall(options);
-
-	await utils.removeInstallDone(options.root);
 }
 
 // 上次中断留下的包逐个打印会刷屏, 默认只汇总成一行; --detail 时安装过程中已逐个打印
@@ -406,11 +404,6 @@ async function needInstall(parentDir, childPkg, options) {
 	// alias 依赖装在别名目录下, 按真实包名检查与清理会误删同名的另一个根依赖
 	const pkgDir = path.join(parentDir, "node_modules", childPkg.alias || childPkg.name);
 	const pkg = await utils.readJSON(path.join(pkgDir, "package.json"));
-	if (options.legacyStore) {
-		const target = await fs.realpath(pkgDir).catch(() => null);
-		const legacy = await fs.realpath(options.legacyStore);
-		if (target?.startsWith(legacy + path.sep)) return true;
-	}
 	if (
 		options.lockPackages ||
 		options.importedLockfile ||
@@ -433,9 +426,7 @@ async function needInstall(parentDir, childPkg, options) {
 			if (
 				semver.validRange(childPkg.version, true) &&
 				utils.fastSemverSatisfies(pkg.version, childPkg.version) &&
-				!utils.isNonRegistryInstall(pkg) &&
-				(!(await utils.isStoreLink(pkgDir)) ||
-					(await matchesRegistry(pkgDir, pkg, options)))
+				(await matchesRegistry(pkgDir, pkg, options))
 			) {
 				return false;
 			}

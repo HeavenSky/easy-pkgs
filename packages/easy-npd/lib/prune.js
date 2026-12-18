@@ -5,7 +5,7 @@ const path = require("path");
 const fs = require("fs/promises");
 const utils = require("./utils");
 const installState = require("./install_state");
-const planManifestPrune = require("./prune_manifest");
+const planManifestPrune = require("./_core/plan/prune")(require("./dependency_types"), utils);
 
 // .npd 下的包版本目录: _name@version@name, scope 包为 _@scope_name@version@@scope, 包本体在其下的 name 子目录
 const isStoreEntry = name => name.startsWith("_") && name.includes("@");

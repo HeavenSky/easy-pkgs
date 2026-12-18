@@ -40,9 +40,7 @@ exports.eligible = (pkg, options, registry, sources) => {
 	if (
 		!options.cacheDir ||
 		options.registryAuthorization ||
-		options.highSpeedStore ||
 		options.formatNpmTarballUrl ||
-		options.formatNpmTarbalUrl ||
 		!dist?.tarball ||
 		dist.runtimeTarball ||
 		typeof registry !== "string" ||
@@ -118,8 +116,16 @@ async function claim(lock) {
 				fs.rmdirSync(lock);
 			};
 		} catch (err) {
-			if (err.code !== "EEXIST" || Date.now() >= deadline || !trusted(lock)) return;
-			const [file] = fs.readdirSync(lock);
+			if (err.code !== "EEXIST" || Date.now() >= deadline) return;
+			let file;
+			try {
+				if (!trusted(lock)) return;
+				[file] = fs.readdirSync(lock);
+			} catch (error) {
+				// 发现冲突后, 原持有者可能已经释放锁.
+				if (error.code === "ENOENT") continue;
+				throw error;
+			}
 			if (/^[1-9]\d*-[\da-f-]{36}$/.test(file)) {
 				try {
 					process.kill(Number(file.split("-")[0]), 0);
@@ -138,6 +144,8 @@ async function claim(lock) {
 		}
 	}
 }
+
+exports.claim = claim;
 
 async function save(entry, pkg, dir, options) {
 	const archive = archiveSignature(entry.archive);

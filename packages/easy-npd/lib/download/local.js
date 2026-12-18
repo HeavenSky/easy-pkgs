@@ -54,14 +54,10 @@ async function localFolder(filepath, pkg, meta, source, options) {
 		}
 		const packageDir = path.join(tmpDir, "package");
 		await utils.copyPackFiles(filepath, packageDir);
-		const pkgFile = path.join(packageDir, "package.json");
-		if (await utils.exists(pkgFile)) {
-			await utils.addMetaToJSONFile(pkgFile, {
-				...meta,
-				_contentHash: await utils.hashDir(packageDir),
-			});
-		}
-		return await utils.copyInstall(packageDir, options, source);
+		return await utils.copyInstall(packageDir, options, source, {
+			...meta,
+			_contentHash: await utils.hashDir(packageDir),
+		});
 	} finally {
 		await removeTmpDir(tmpDir, pkg, options);
 	}
@@ -103,14 +99,10 @@ async function localTarball(filepath, pkg, meta, source, options) {
 	const ungzipDir = await utils.makeSourceWorkDir(options);
 	try {
 		await utils.unpack(createReadStream(filepath), ungzipDir, pkg);
-		const pkgFile = path.join(ungzipDir, "package.json");
-		if (await utils.exists(pkgFile)) {
-			await utils.addMetaToJSONFile(pkgFile, {
-				...meta,
-				_contentHash: await utils.hashDir(ungzipDir),
-			});
-		}
-		const result = await utils.copyInstall(ungzipDir, options, source);
+		const result = await utils.copyInstall(ungzipDir, options, source, {
+			...meta,
+			_contentHash: await utils.hashDir(ungzipDir),
+		});
 		options.remoteNames[pkg.fetchSpec] = result.package.name;
 		return result;
 	} finally {

@@ -169,11 +169,12 @@ with tempfile.TemporaryDirectory(prefix="shells-") as tmp:
     (cwd / "np-lock.json").write_text(json.dumps({
         "lockfileVersion": 1, "packages": {"@org/pkg@^1": {"name": "@org/pkg", "version": "1.2.3"}}
     }))
-    installed = cwd / "node_modules" / "insect"
+    modules = cwd / "node_modules"
+    installed = modules / ".np" / ("insect@1.0.0+registry." + "f" * 32) / "node_modules" / "insect"
     installed.mkdir(parents=True)
+    (modules / "insect").symlink_to(installed, target_is_directory=True)
     (installed / "package.json").write_text(json.dumps({
         "name": "insect", "version": "1.0.0", "scripts": {"postinstall": "touch bad"},
-        "_npRegistry": "f" * 64, "_npdRegistry": "f" * 64,
     }))
     with socket.socket() as registry:
         registry.bind(("127.0.0.1", 0))

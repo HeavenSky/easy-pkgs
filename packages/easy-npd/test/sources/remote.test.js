@@ -48,6 +48,13 @@ describe("test/sources/remote.test.js", () => {
 				"_pedding@1.0.0+registry.*@pedding",
 				"_taffydb@2.7.2+url.*@taffydb",
 				".npd-state",
+				...(typeof (
+					await require("../../lib/install_state").get(
+						path.join(root, "node_modules/pedding")
+					)
+				).origin === "string"
+					? ["state.db"]
+					: []),
 			].sort()
 		);
 	});

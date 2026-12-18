@@ -20,10 +20,9 @@ const destroy = require("destroy");
 const normalizeData = require("normalize-package-data");
 const normalizeBin = require("npm-normalize-package-bin");
 const packlist = require("npm-packlist");
-const npa = require("npm-package-arg");
 const { assertManifest, redactQuery } = require("./lock_url");
-const semver = require("semver");
 const installState = require("./install_state");
+const origin = require("./_core/store/origin");
 const globalConfig = require("./config");
 const get = require("./get");
 const schedule = require("./_core/registry/schedule");
@@ -194,6 +193,13 @@ exports.pruneJSON = async (filepath, depName) => {
 
 exports.readJSON = require("./_core/plan/files").readJSON;
 
+exports.readInstalled = async dir => {
+	const pkg = await exports.readJSON(path.join(dir, "package.json"));
+	if (!pkg.name) return pkg;
+	const state = await installState.get(dir);
+	return origin.attach(pkg, state?.source || {});
+};
+
 exports.readPackageJSON = async root => {
 	const pkg = await exports.readJSON(path.join(root, "package.json"));
 	normalizeData(pkg);
@@ -205,11 +211,7 @@ exports.FIRST_INSTALL_STAGE = "deps";
 // finish: 包自身的步骤已完成, 但同一次运行中有包失败, 下次运行仍要遍历它的子依赖才能找到失败的包
 exports.FINISH_INSTALL_STAGE = "finish";
 
-// 状态写入 store 的 .np-state.json; 不在 store 中的目录退回写 package.json
-async function updateInstallState(pkgRoot, patch) {
-	const legacy = await installState.update(pkgRoot, patch);
-	if (legacy) await exports.addMetaToJSONFile(path.join(pkgRoot, "package.json"), legacy);
-}
+const updateInstallState = installState.update;
 
 // 设置 pkg 解压完成的标记, 同一次写入记下起始阶段, 避免中断在两次写入之间时包被当作已完成
 exports.setInstallDone = async (pkgRoot, stage, metadata) => {
@@ -232,16 +234,6 @@ exports.getResumeStage = async (pkgRoot, options) => {
 
 exports.unsetInstallDone = async pkgRoot => {
 	await updateInstallState(pkgRoot, { done: false });
-};
-
-// 清除项目根 package.json 中旧版本写入的完成标记
-exports.removeInstallDone = async pkgRoot => {
-	const pkgFile = path.join(pkgRoot, "package.json");
-	if (!(await exports.exists(pkgFile))) return;
-	const pkg = await exports.readJSON(pkgFile);
-	if (!("__np_done" in pkg)) return;
-
-	await exports.addMetaToJSONFile(pkgFile, { __np_done: undefined });
 };
 
 // 判断 pkg 是否已经安装完成; 目录被手动删除后状态文件里的记录不再算数
@@ -660,135 +652,7 @@ exports.spawnWithTimeout = (cmd, args, { cwd, env, timeout, name, shell }) => {
 	});
 };
 
-exports.getMaxRange = spec => {
-	// >=1.0.0 <2.0.0
-	const r = /^>=.*?<(.*?)$/.exec(spec);
-	if (r) {
-		return r[1];
-	}
-};
-
-const semverRangeCacheMap = new Map();
-function getCacheSemverRange(range) {
-	let semverRange = semverRangeCacheMap.get(range);
-	if (semverRange === undefined) {
-		try {
-			semverRange = new semver.Range(range, { loose: true, includePrerelease: false });
-		} catch {
-			semverRange = null;
-		}
-		semverRangeCacheMap.set(range, semverRange);
-	}
-	return semverRange;
-}
-
-// faster semver.satisfies with Range Instance cache
-// https://github.com/cnpm/npminstall/issues/453
-// https://github.com/pnpm/pnpm/pull/6336
-exports.fastSemverSatisfies = (version, range) => {
-	const semverRange = getCacheSemverRange(range);
-	if (semverRange) {
-		try {
-			return semverRange.test(
-				new semver.SemVer(version, { loose: true, includePrerelease: false })
-			);
-		} catch {
-			return false;
-		}
-	}
-	return false;
-};
-
-// https://github.com/npm/node-semver/blob/09c69e23cdf6c69c51f83635482fff89ab2574e3/ranges/max-satisfying.js#L4
-exports.fastSemverMaxSatisfying = (versions, range) => {
-	const semverRange = getCacheSemverRange(range);
-	if (!semverRange) return null;
-	let max = null;
-	let maxSV = null;
-	for (const version of versions) {
-		const semVersion = new semver.SemVer(version, { loose: true, includePrerelease: false });
-		if (semverRange.test(semVersion)) {
-			if (!max || maxSV.compare(semVersion) === -1) {
-				max = version;
-				maxSV = semVersion;
-			}
-		}
-	}
-	return max;
-};
-
-// 对齐 npm-pick-manifest: 未写版本或写的是 range 时, 优先选未 deprecated 的版本, 其次选 engines.node 兼容当前 Node.js 的版本;
-// 显式 tag 与精确版本原样使用; 范围内都不满足时仍返回原本会选中的版本, 由安装阶段告警
-// options.versions: manifest 的 versions 字段, 不传时不检查 deprecated 与 engines
-// options.implicitTag: spec 是未写版本时补上的 latest, 而不是用户显式写的 tag
-exports.findMaxSatisfyingVersion = (spec, distTags, allVersions, options = {}) => {
-	const { versions, nodeVersion = process.version, implicitTag = false } = options;
-	// 0 最优; deprecated 的权重高于 engines 不兼容, 与 npm-pick-manifest 的排序一致
-	const rank = version => {
-		const manifest = versions && versions[version];
-		if (!manifest) return 0;
-		const node = manifest.engines && manifest.engines.node;
-		return (
-			(manifest.deprecated ? 2 : 0) +
-			(node && !exports.fastSemverSatisfies(nodeVersion, node) ? 1 : 0)
-		);
-	};
-	const maxSatisfying = range => {
-		const max = exports.fastSemverMaxSatisfying(allVersions, range);
-		if (!max || rank(max) === 0) return max;
-		for (let level = 0; level < rank(max); level++) {
-			const candidate = exports.fastSemverMaxSatisfying(
-				allVersions.filter(version => rank(version) === level),
-				range
-			);
-			if (candidate) return candidate;
-		}
-		return max;
-	};
-
-	// try tag first
-	let realPkgVersion = distTags[spec];
-	if (realPkgVersion) {
-		if (implicitTag && rank(realPkgVersion) > 0) {
-			const better = maxSatisfying("*");
-			if (better && rank(better) < rank(realPkgVersion)) {
-				realPkgVersion = better;
-			}
-		}
-	} else {
-		const version = semver.valid(spec);
-		const range = semver.validRange(spec, true);
-		if (
-			exports.fastSemverSatisfies(distTags.latest, spec) &&
-			(version || rank(distTags.latest) === 0)
-		) {
-			realPkgVersion = distTags.latest;
-		} else if (version) {
-			// use the valid version
-			realPkgVersion = version;
-		} else if (range) {
-			realPkgVersion = maxSatisfying(range);
-			if (realPkgVersion) {
-				// try to use latest-{major} tag version on range
-				// ^1.0.1 =range=> get 1.0.3 in (1.0.2, 1.0.3), but latest-1 tag is 1.0.2
-				// finnaly we should use 1.0.2 on ^1.0.1
-				const major = semver.major(realPkgVersion);
-				if (major) {
-					const latestMajorVersion = distTags[`latest-${major}`];
-					if (
-						latestMajorVersion &&
-						exports.fastSemverSatisfies(latestMajorVersion, spec) &&
-						rank(latestMajorVersion) <= rank(realPkgVersion)
-					) {
-						realPkgVersion = latestMajorVersion;
-					}
-				}
-			}
-		}
-	}
-
-	return realPkgVersion;
-};
+Object.assign(exports, require("./_core/registry/versions"));
 
 // git / tarball url / 本地包的 store 目录名在版本号后附加来源标识, 与同名同版本的 registry 包及其他来源互不覆盖;
 // 改变计算方式会让已安装的这类依赖指向新目录, 需要重装一次
@@ -851,18 +715,6 @@ exports.unpack = async (readstream, target) => {
 	await promisify(pipeline)(readstream, extracter);
 };
 
-const NON_REGISTRY_SPEC_TYPES = new Set(["git", "remote", "file", "directory"]);
-// 按安装时写入的 _from / _resolved 判断包是否来自 git, tarball url 或本地路径; 没有这两个字段的包(npm 等工具装出)按 registry 包处理
-exports.isNonRegistryInstall = pkg => {
-	if (typeof pkg._resolved === "string" && /^(?:git[+:]|file:)/.test(pkg._resolved)) return true;
-	if (typeof pkg._from !== "string") return false;
-	try {
-		return NON_REGISTRY_SPEC_TYPES.has(npa(pkg._from).type);
-	} catch {
-		return false;
-	}
-};
-
 // 目录内全部文件的相对路径与内容的摘要, 与时间戳和权限无关; 符号链接不计入
 exports.hashDir = async dir => {
 	const hash = crypto.createHash("sha1");
@@ -883,7 +735,7 @@ exports.hashDir = async dir => {
 	return hash.digest("hex");
 };
 
-exports.copyInstall = async (src, options, suffix, instanceSuffix) => {
+exports.copyInstall = async (src, options, suffix, instanceSuffix, metadata) => {
 	// 1. make sure source folder has package.json, and package.json contains name
 	// 2. get the target directory: $storeDir/${pkg.name}/${pkg.version}
 	// 3. check if this package has been installed, and make sure only copy once.
@@ -893,7 +745,7 @@ exports.copyInstall = async (src, options, suffix, instanceSuffix) => {
 	if (!(await exports.exists(pkgpath))) {
 		throw new Error(`package.json is missing (${pkgpath})`);
 	}
-	const realPkg = await exports.readPackageJSON(src);
+	const realPkg = origin.attach(await exports.readPackageJSON(src), metadata);
 	assertManifest(realPkg);
 	if (!realPkg.name || !realPkg.version) {
 		throw new Error(`package.json must contain name and version (${pkgpath})`);
@@ -919,14 +771,15 @@ exports.copyInstall = async (src, options, suffix, instanceSuffix) => {
 	const pending = (async () => {
 		const outdated = async () =>
 			!!realPkg._contentHash &&
-			(await exports.readJSON(path.join(targetdir, "package.json")))._contentHash !==
-				realPkg._contentHash;
+			(await exports.readInstalled(targetdir))._contentHash !== realPkg._contentHash;
 		if (!(await exports.isInstallDone(targetdir)) || (await outdated())) {
 			await exports.mkdirp(targetdir);
 			await installState.reset(targetdir);
 			await fse.emptyDir(targetdir);
 			await fse.copy(src, targetdir);
-			await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE);
+			await exports.setInstallDone(targetdir, exports.FIRST_INSTALL_STAGE, {
+				source: metadata,
+			});
 			result.exists = false;
 		} else {
 			result.stage = await exports.getResumeStage(targetdir, options);
@@ -966,8 +819,11 @@ exports.getLockedInstall = async (locked, options, suffix, instanceSuffix) => {
 	if (instanceSuffix) suffix = [suffix, instanceSuffix(locked)].filter(Boolean).join(".");
 	const dir =
 		options.ungzipDir || exports.getPackageStorePath(options.storeDir, locked, options, suffix);
-	if (!(await exports.isInstallDone(dir)) || (await installState.get(dir))?.stage) return null;
-	const pkg = await exports.readPackageJSON(dir);
+	const state = await installState.get(dir);
+	if (!state?.done || state.stage || !(await exports.exists(path.join(dir, "package.json"))))
+		return null;
+	if (!state.source) return null;
+	const pkg = origin.attach(await exports.readPackageJSON(dir), state.source);
 	// np-lock.json 中的地址不带凭据, store 中记录的是声明里带凭据的地址
 	if (exports.stripUrlAuth(pkg._resolved) !== exports.stripUrlAuth(locked._resolved)) return null;
 	return {
@@ -1365,9 +1221,7 @@ exports.INSTALL_FAILURES_CODE = INSTALL_FAILURES_CODE;
 
 // 本次运行写过阶段标记且没有失败的包, 在整次运行没有失败时统一清除标记
 exports.clearInstallStages = async options => {
-	for (const dir of await installState.clearStages(options.stagedDirs)) {
-		await exports.setInstallStage(dir);
-	}
+	await installState.clearStages(options.stagedDirs);
 	options.stagedDirs.clear();
 };
 

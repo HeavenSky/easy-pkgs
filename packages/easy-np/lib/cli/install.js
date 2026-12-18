@@ -172,61 +172,6 @@ function editDistance(a, b) {
 
 // mode: install, 或由 np-x fetch / np-x rebuild 转入的 fetch, rebuild
 
-// 完整安装成功后才清理 0.0.6 及更早版本留下的 store 与旧链接
-async function removeLegacyStore(root, workspaceRoots) {
-	const legacyPath = path.join(root, "node_modules", ".store");
-	const stat = await lstatIfPresent(legacyPath);
-	if (!stat?.isDirectory() || !(await lstatIfPresent(path.dirname(legacyPath)))?.isDirectory())
-		return;
-	const legacy = await fs.realpath(legacyPath);
-	console.warn(
-		chalk.yellow(
-			"[np:migrate] move node_modules/.store to node_modules/%s, installing its packages again"
-		),
-		utils.STORE_DIR
-	);
-	const pointsToLegacy = async file => {
-		const stat = await lstatIfPresent(file);
-		if (!stat || !stat.isSymbolicLink()) return false;
-		const target = await fs.realpath(file).catch(() => null);
-		if (!target) return false;
-		const relative = path.relative(legacy, target);
-		return !relative.startsWith("..") && !path.isAbsolute(relative);
-	};
-	const stale = new Set();
-	const readEntries = dir =>
-		fs.readdir(dir).catch(err => {
-			if (err.code !== "ENOENT") throw err;
-			return [];
-		});
-	for (const dir of new Set([root, ...workspaceRoots])) {
-		const nodeModules = path.join(dir, "node_modules");
-		if (!(await lstatIfPresent(nodeModules))?.isDirectory()) continue;
-		for (const name of await readEntries(nodeModules)) {
-			if (name === ".store") continue;
-			const full = path.join(nodeModules, name);
-			if (name === ".bin") {
-				for (const bin of await utils.findBinsPointingTo(full, [legacy])) stale.add(bin);
-				continue;
-			}
-			const entries =
-				name.startsWith("@") && (await lstatIfPresent(full))?.isDirectory()
-					? (await readEntries(full)).map(sub => path.join(full, sub))
-					: [full];
-			for (const entry of entries) {
-				if (await pointsToLegacy(entry)) stale.add(entry);
-			}
-		}
-	}
-	for (const entry of stale) await utils.rimraf(entry);
-	await utils.rimraf(legacyPath);
-}
-
-const lstatIfPresent = file =>
-	fs.lstat(file).catch(err => {
-		if (err.code !== "ENOENT") throw err;
-	});
-
 module.exports = async function install(
 	args,
 	{ mode = "install", targets = [], selectors = [] } = {}
@@ -893,25 +838,11 @@ async function main(args, mode, targets, selectors, signal) {
 		}
 	}
 
-	const migrateLegacyStore =
-		!argv.global &&
-		pkgs.length === 0 &&
-		!installOnAllWorkspaces &&
-		installWorkspaceNames.length === 0 &&
-		only.length === 0 &&
-		omitted.size === 0 &&
-		skippedDepFields.length === 0 &&
-		(await lstatIfPresent(path.join(root, "node_modules", ".store")))?.isDirectory() &&
-		(await lstatIfPresent(path.join(root, "node_modules")))?.isDirectory();
-
 	// main installation logic
 	// 一个 workspace 有包失败时继续安装其余 workspace, 最后统一汇总
 	const failures = [];
 	for (const installConfig of installRootConfigs) {
 		installConfig.deferBuild = installRootConfigs.length > 1 && pkgs.length === 0;
-		installConfig.legacyStore = migrateLegacyStore
-			? path.join(root, "node_modules", ".store")
-			: null;
 		installConfig.env = {
 			...installConfig.env,
 			npm_rootpath: process.env.npm_rootpath || installConfig.root,
@@ -954,7 +885,6 @@ async function main(args, mode, targets, selectors, signal) {
 			omitted.size === 0 &&
 			skippedDepFields.length === 0,
 	});
-	if (migrateLegacyStore) await removeLegacyStore(root, workspaceRoots);
 }
 
 // package.json 中声明了但本次不安装的非标准依赖字段, 如未传 --include=client 时的 clientDependencies

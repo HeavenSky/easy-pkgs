@@ -31,7 +31,10 @@ describe("test/deps/bundled.test.js", () => {
 			path.basename(installed),
 			/^_node-pre-gyp@0\.6\.19\+registry\.[\da-f]{32}@node-pre-gyp$/
 		);
-		assert.deepEqual(versions.sort(), [".npd-state", path.basename(installed)].sort());
+		const expected = [".npd-state", path.basename(installed)];
+		if (typeof (await require("../../lib/install_state").get(installed)).origin === "string")
+			expected.push("state.db");
+		assert.deepEqual(versions.sort(), expected.sort());
 	});
 
 	it("should install bundleDependencies not exist(nyc@6.4.2)", async () => {

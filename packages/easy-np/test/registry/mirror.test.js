@@ -226,12 +226,13 @@ describe("test/registry/mirror.test.js", () => {
 
 	it("should replace a corrupted tarball in the cache", async () => {
 		const tarball = await publish({ name: "foo", version: "1.0.0" });
-		const cacheFile = path.join(tmp, "cache/np-tgz/foo", `1.0.0-${tarball.shasum}.tgz`);
+		const key = require("../../lib/_core/store/raw").cacheKey(tarball);
+		const cacheFile = path.join(tmp, "cache/np-tgz/foo", `1.0.0-${key}.tgz`);
 		await fs.mkdir(path.dirname(cacheFile), { recursive: true });
 		await fs.writeFile(cacheFile, "broken");
 		await install([{ name: "foo", version: "1.0.0" }]);
 		assert(await fs.stat(path.join(tmp, "root/node_modules/foo/package.json")));
-		await assert.rejects(fs.stat(cacheFile), { code: "ENOENT" });
+		assert.deepEqual(await fs.readFile(cacheFile), tarball.content);
 		const [cached] = await fs.readdir(path.dirname(cacheFile));
 		assert.match(cached, /^1\.0\.0-[0-9a-f]{64}\.tgz$/);
 		assert.deepEqual(

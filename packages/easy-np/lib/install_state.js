@@ -3,15 +3,12 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
 const { lock } = require("proper-lockfile");
+const origin = require("./_core/store/origin");
 
 const STATE_FILE = ".np-state.json";
 // 包版本目录集中放在 node_modules/.np 下
 const STORE_DIR = ".np";
 exports.STORE_DIR = STORE_DIR;
-// 0.0.2 及更早版本把标记写在包的 package.json 里; 状态文件中没有该包时按旧标记判断, 升级后不必重装整个 node_modules
-const LEGACY_DONE_KEY = "__np_done";
-const LEGACY_STAGE_KEY = "__np_stage";
-
 // 包实体位于 <storeDir>/.np/<name>@<version>/node_modules/<name>, 状态文件放在 .np 下
 function locate(realRoot) {
 	let dir = realRoot;
@@ -177,7 +174,7 @@ async function open(pkgRoot) {
 	const realRoot = await fs.realpath(pkgRoot).catch(() => path.resolve(pkgRoot));
 	const location = locate(realRoot);
 	if (!location) return null;
-	return { stateFile: stateFileOf(location.file), key: location.key, realRoot };
+	return { stateFile: stateFileOf(location.file), key: location.key };
 }
 
 function stateFileOf(file) {
@@ -189,50 +186,38 @@ function stateFileOf(file) {
 	return stateFile;
 }
 
-async function readLegacy(pkgRoot) {
-	try {
-		const pkg = JSON.parse(await fs.readFile(path.join(pkgRoot, "package.json"), "utf8"));
-		if (!(LEGACY_DONE_KEY in pkg) && !(LEGACY_STAGE_KEY in pkg)) return undefined;
-		return { done: pkg[LEGACY_DONE_KEY], stage: pkg[LEGACY_STAGE_KEY] };
-	} catch {
-		return undefined;
-	}
-}
+exports.origin = async pkgRoot => {
+	const opened = await open(pkgRoot);
+	if (opened)
+		return origin.read(
+			path.dirname(opened.stateFile.file),
+			await opened.stateFile.get(opened.key)
+		);
+};
 
 // 返回 { done, stage } 或 undefined(没有任何标记)
 exports.get = async pkgRoot => {
 	const opened = await open(pkgRoot);
-	const entry = opened ? await opened.stateFile.get(opened.key) : undefined;
-	return entry || (await readLegacy(pkgRoot));
+	return opened?.stateFile.get(opened.key);
 };
 
-// patch 中值为 undefined 的字段被删除; 不在 store 中的目录(无法定位状态文件)仍写入 package.json
 exports.update = async (pkgRoot, patch) => {
 	const opened = await open(pkgRoot);
-	if (!opened) {
-		const legacy = {};
-		if ("done" in patch) legacy[LEGACY_DONE_KEY] = patch.done;
-		if ("stage" in patch) legacy[LEGACY_STAGE_KEY] = patch.stage;
-		return legacy;
-	}
-	const previous = (await opened.stateFile.get(opened.key)) || (await readLegacy(pkgRoot)) || {};
+	if (!opened) return;
+	const previous = await opened.stateFile.get(opened.key);
 	const entry = { ...previous, ...patch };
+	if (patch.origin)
+		entry.origin = await origin.save(path.dirname(opened.stateFile.file), patch.origin);
 	for (const key of Object.keys(entry)) {
 		if (entry[key] === undefined) delete entry[key];
 	}
 	await opened.stateFile.set(opened.key, entry);
-	return null;
 };
 
 // 重新解压前调用: 写入 done: false 而不是删除记录, 没有记录的包会被当作其他工具装好的而跳过安装
 exports.reset = async pkgRoot => {
 	const opened = await open(pkgRoot);
 	if (opened) await opened.stateFile.set(opened.key, { done: false });
-};
-
-exports.remove = async pkgRoot => {
-	const opened = await open(pkgRoot);
-	if (opened) await opened.stateFile.set(opened.key, undefined);
 };
 
 // shouldDrop 收到的是 store 目录名(<name>@<version>), 即记录键的第一段
@@ -245,17 +230,12 @@ exports.removeEntries = async (stateDir, shouldDrop) => {
 
 exports.clearStages = async pkgRoots => {
 	const grouped = new Map();
-	const unmanaged = [];
 	for (const dir of pkgRoots) {
 		const opened = await open(dir);
-		if (!opened) {
-			unmanaged.push(dir);
-			continue;
-		}
+		if (!opened) continue;
 		const { stateFile, key } = opened;
 		if (!grouped.has(stateFile)) grouped.set(stateFile, []);
 		grouped.get(stateFile).push(key);
 	}
 	for (const [stateFile, keys] of grouped) await stateFile.clearStages(keys);
-	return unmanaged;
 };

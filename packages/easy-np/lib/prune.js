@@ -3,7 +3,7 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const utils = require("./utils");
 const installState = require("./install_state");
-const planManifestPrune = require("./prune_manifest");
+const planManifestPrune = require("./_core/plan/prune")(require("./dependency_types"), utils);
 
 module.exports = async ({ root, dryRun = false, only = [] }) => {
 	const { workspaceRoots } = await utils.readWorkspaces(root);
@@ -17,7 +17,7 @@ module.exports = async ({ root, dryRun = false, only = [] }) => {
 	let entries;
 	try {
 		entries = (await fs.readdir(storeRoot)).filter(
-			entry => entry !== "node_modules" && !entry.startsWith(".")
+			entry => entry.includes("@") && !entry.startsWith(".")
 		);
 	} catch (error) {
 		if (error.code !== "ENOENT") throw error;

@@ -125,6 +125,7 @@ function branch(root, options, adapter, cache, lock) {
 			info = {
 				installed,
 				dir,
+				identity,
 				version,
 				signature: digest([installed, stat.ino, stat.mtimeMs]),
 			};
@@ -134,7 +135,7 @@ function branch(root, options, adapter, cache, lock) {
 		if (
 			installed.name !== name ||
 			installed.version !== pkg.version ||
-			(flat ? installed._npdRegistryIdentity : installed._npArchive) !== identity ||
+			info.identity !== identity ||
 			digest(installed.dependencies || {}) !== digest(pkg.dependencies || {})
 		)
 			return;
@@ -204,7 +205,6 @@ module.exports = async function incremental(pkgs, options, adapter) {
 		options.refreshCache ||
 		options.rebuild ||
 		options.enableWorkspace ||
-		options.legacyStore ||
 		options.ungzipDir ||
 		options.global ||
 		options.globalRootDeclarer ||
@@ -262,15 +262,20 @@ module.exports = async function incremental(pkgs, options, adapter) {
 			const invalid = new Set();
 			for (const [pkg, group] of groups) {
 				if (previous.roots[digest(pkg.name)] !== group.hash) continue;
-				for (const { dir } of group.dirs) {
-					if (!consumers.has(dir)) consumers.set(dir, new Set());
-					consumers.get(dir).add(pkg);
+				for (const info of group.dirs) {
+					if (!consumers.has(info)) consumers.set(info, new Set());
+					consumers.get(info).add(pkg);
 				}
 			}
 			await Promise.all(
-				[...consumers].map(async ([dir, owners]) => {
+				[...consumers].map(async ([{ dir, identity }, owners]) => {
 					const state = await utils.getInstallState(dir).catch(() => null);
-					if (!state?.done || state.stage || state.scripts === "skipped")
+					if (
+						!state?.done ||
+						state.stage ||
+						state.scripts === "skipped" ||
+						state.archive !== identity
+					)
 						for (const pkg of owners) invalid.add(pkg);
 				})
 			);

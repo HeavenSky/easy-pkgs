@@ -115,6 +115,7 @@ module.exports = async (options, context = new Context()) => {
 		throw err;
 	} finally {
 		await require("./_core/registry/prefetch").finish(options);
+		await require("./_core/registry/manifest_index").flush(options);
 		if (traceTimer) {
 			clearInterval(traceTimer);
 			showTrace();
@@ -161,8 +162,6 @@ async function _install(options, context) {
 
 	const releaseStore = pkgs.length ? await install.acquire(options) : undefined;
 	try {
-		if (options.installRoot) await removeLegacyLayout(options);
-
 		context.nested.update(
 			pkgs.map(pkg => `${pkg.name}@${pkg.version}`),
 			rootPkg.name && rootPkg.version ? displayName : "root"
@@ -349,9 +348,7 @@ async function needInstall(parentDir, childPkg, options) {
 			if (
 				semver.validRange(childPkg.version, true) &&
 				semver.satisfies(pkg.version, childPkg.version) &&
-				!utils.isNonRegistryInstall(pkg) &&
-				(matchesRegistry(pkg, options) ||
-					!utils.parsePackageStorePath(await fs.realpath(pkgDir)))
+				(await matchesRegistry(pkgDir, pkg, options))
 			) {
 				return false;
 			}
@@ -519,49 +516,6 @@ async function linkLatestVersion(pkg, storeDir, options) {
 		linkDir,
 		relative
 	);
-}
-
-// 0.0.6 及更早版本把包版本目录直接放在 node_modules 下: 完整安装前删掉旧目录, 指向它们的顶层链接与 .bin 入口, 以及旧的状态文件,
-// 随后按 node_modules/.npd 下的新位置重新安装(tarball 仍在磁盘缓存中, 不重新下载); 只装指定包时不迁移, 旧目录照常可用
-async function removeLegacyLayout(options) {
-	const realDir = await fs.realpath(options.storeDir).catch(() => null);
-	if (!realDir) return;
-	const names = await fs.readdir(realDir);
-	const legacy = new Set(names.filter(name => name.startsWith("_") && name.includes("@")));
-	if (legacy.size === 0) return;
-	options.console.warn(
-		chalk.yellow(
-			"[npd:migrate] move %s package folder(s) from node_modules/_<name>@<version>@<name> to node_modules/.npd, installing them again"
-		),
-		legacy.size
-	);
-	const pointsToLegacy = async file => {
-		const stat = await fs.lstat(file).catch(() => null);
-		if (!stat || !stat.isSymbolicLink()) return false;
-		const target = await fs.realpath(file).catch(() => null);
-		if (!target) return false;
-		const relative = path.relative(realDir, target);
-		return (
-			!relative.startsWith("..") &&
-			!path.isAbsolute(relative) &&
-			legacy.has(relative.split(path.sep)[0])
-		);
-	};
-	const stale = [];
-	for (const name of names) {
-		if (legacy.has(name)) continue;
-		const dir = path.join(realDir, name);
-		let entries = [dir];
-		if (name === ".bin" || name.startsWith("@")) {
-			entries = (await fs.readdir(dir).catch(() => [])).map(sub => path.join(dir, sub));
-		}
-		for (const entry of entries) {
-			if (await pointsToLegacy(entry)) stale.push(entry);
-		}
-	}
-	for (const entry of stale) await utils.rimraf(entry);
-	for (const name of legacy) await utils.rimraf(path.join(realDir, name));
-	await utils.rimraf(path.join(realDir, ".npd-state.json"));
 }
 
 async function clearInstallStages(options) {

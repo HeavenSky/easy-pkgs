@@ -72,6 +72,8 @@ module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 				package: packageInfo,
 				dir: sourceDir,
 				fromProject,
+				origin,
+				source,
 			} = await downloads.get(requestKey);
 			const identity = installContext.contentKey(packageInfo, sourceDir, p.scriptsOwner);
 			const resolutionKey = options.resolution.contextKey(ancestors);
@@ -92,7 +94,7 @@ module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 			]);
 			let node = occurrences.get(key);
 			if (!node) {
-				node = { identity, package: packageInfo, sourceDir, edges: [] };
+				node = { identity, package: packageInfo, sourceDir, origin, source, edges: [] };
 				if (fromProject)
 					node.freshSource = () =>
 						download(p, installContext.contentOptions(options, p, false));

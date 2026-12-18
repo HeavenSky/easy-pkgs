@@ -51,7 +51,7 @@ module.exports.cleanupHoistedLinks = async (root, names, logger = console) => {
 		const selfPrefix = `${name.replace("/", "+")}@`;
 		let required = false;
 		for (const entry of storeEntries) {
-			if (entry === "node_modules" || entry.startsWith(".") || entry.startsWith(selfPrefix))
+			if (!entry.includes("@") || entry.startsWith(".") || entry.startsWith(selfPrefix))
 				continue;
 			if (await utils.exists(path.join(storeDir, entry, "node_modules", name))) {
 				required = true;

@@ -1,9 +1,8 @@
 "use strict";
 
-// np 经 NODE_OPTIONS --require 预加载进后台依赖脚本的 Node 进程(含脚本再启动的 Node 子进程), 把 http / https 下载进度写进
-// np_progress_file 指向的路径加 .<pid> 的文件, 由 lib/script_progress.js 读取展示
+// 只向本次安装脚本的进度文件上报下载字节数.
 // 只包装响应的 emit 计数 data 事件, 不改变流的读取方式; 脚本可能用任意 Node 版本运行, 写法保持保守, 任何异常都吞掉
-const file = process.env.np_progress_file;
+const file = process.env.np_progress_file || process.env.npd_progress_file;
 if (file) {
 	const fs = require("fs");
 	const out = file + "." + process.pid;

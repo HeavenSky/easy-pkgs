@@ -16,7 +16,7 @@ A failed or interrupted install does not need a clean `node_modules`: rerun the 
 
 ## Know how progress is recorded
 
-Each package's stage is stored in `node_modules/.npd/.npd-state.json`; the packages' own `package.json` files are not modified.
+Each package's stage is stored under `node_modules/.npd/.npd-state/`. Package origins live in the project's `node_modules/.npd/state.db` or install state files. The installer adds no tracking fields to dependency manifests. Binary mirrors can still change download URLs in the project copy.
 
 - The stages are `deps`, `preinstall`, `install`, `postinstall` and `finish`.
 - Dependency scripts, preinstall included, run only after the whole dependency tree is linked.

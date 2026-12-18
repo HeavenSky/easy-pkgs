@@ -32,6 +32,8 @@ npd uses the disk cache by default and revalidates cached manifests online; thes
 
 Both installers default to `archive`: they cache metadata and tarballs and extract from `.tgz` when needed, without reading or writing persistent extracted trees. Switching modes does not remove old caches or change installed files. easy-npd stages package contents while planning dependencies and cleans up its own staging directory on completion or installation errors.
 
+On a local disk with built-in SQLite available, both installers share `np.db` in the cache directory. It indexes versions in large anonymous public registry responses. One process writes at a time while projects read independently. If the index is unavailable, the installers read JSON. Before going offline, install once online with the current version. Tarballs with only the old SHA-1 filenames cannot be reused.
+
 Run `npd-x install --cache-mode=expanded` to cache extracted files, or set `cache-mode=expanded` in `~/.nprc`. The command line overrides `np_cache_mode`, which overrides `~/.nprc`. Use `npd-x config get cache-mode` to check the setting and `--cache-mode=archive` to switch back for one run. `--no-cache` overrides both modes and cannot be combined with `--offline`.
 
 In `expanded` mode both installers share original files in `np-store/v1` under the cache directory. Only public registry archives with a strong integrity digest, a known source and a tree that can be copied safely qualify. The extra layer takes disk space and **keeps the original `.tgz` files**. Use a cache directory that only you control. Never restore it from an untrusted shared volume.

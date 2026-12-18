@@ -191,5 +191,32 @@ exports.scan = async (root, check) => {
 		}
 		rows.push(row);
 	}
+	const index = {
+		layer: "np.db",
+		files: 0,
+		bytes: 0,
+		allocatedBytes: 0,
+		verified: 0,
+		mismatch: 0,
+		unchecked: 0,
+		skipped: 0,
+	};
+	for (const file of ["np.db", "np.db-shm", "np.db-wal"]) {
+		try {
+			const stat = await fs.promises.lstat(path.join(root, file));
+			if (!stat.isFile()) {
+				index.skipped++;
+				continue;
+			}
+			index.files++;
+			index.unchecked++;
+			index.bytes += stat.size;
+			if (typeof stat.blocks === "number") index.allocatedBytes += stat.blocks * 512;
+			else index.allocatedBytes = null;
+		} catch (err) {
+			if (err.code !== "ENOENT") index.skipped++;
+		}
+	}
+	if (index.files || index.skipped) rows.push(index);
 	return rows;
 };

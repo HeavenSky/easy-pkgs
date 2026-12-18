@@ -17,5 +17,5 @@ After fixing the cause of an interrupted install, rerun the original command wit
 - The next run does not download or extract again, and scripts that already succeeded do not run again.
 - A failed optional dependency, or a failure in its sub-dependencies, only skips that optional dependency, as in npm (when a script of one of its sub-dependencies fails, the already linked optional dependency is removed again); the end of the run lists them with the `np-x rebuild <pkg>` command to rerun their scripts.
 - The progress of each package is recorded in `node_modules/.np/.np-state.json` through the stages `deps`, `preinstall`, `install`, `postinstall` and `finish`; it is cleared when a run has no failure.
-- easy-np does not change the `package.json` of installed packages.
+- Package origins live in the project's `node_modules/.np/state.db` or install state files. The installer adds no tracking fields to dependency manifests. Binary mirrors can still change download URLs in the project copy.
 - After you switch Node.js versions, run `np-x rebuild` to recompile native modules; an ordinary failure or interruption does not need a rebuild.

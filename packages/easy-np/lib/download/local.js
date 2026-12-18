@@ -95,14 +95,10 @@ async function copyFolder(filepath, pkg, options, meta, suffix) {
 	const tmpDir = path.join(options.storeDir, ".tmp", randomUUID());
 	try {
 		await utils.copyPackFiles(filepath, tmpDir);
-		const pkgFile = path.join(tmpDir, "package.json");
-		if (await utils.exists(pkgFile)) {
-			await utils.addMetaToJSONFile(pkgFile, {
-				...meta,
-				_contentHash: await utils.hashDir(tmpDir),
-			});
-		}
-		return await utils.copyInstall(tmpDir, options, suffix, pkg.instanceSuffix);
+		return await utils.copyInstall(tmpDir, options, suffix, pkg.instanceSuffix, {
+			...meta,
+			_contentHash: await utils.hashDir(tmpDir),
+		});
 	} finally {
 		await utils.rimraf(tmpDir);
 	}
@@ -115,14 +111,10 @@ async function localTarball(filepath, pkg, options, meta, suffix) {
 	await utils.mkdirp(ungzipDir);
 	try {
 		await utils.unpack(createReadStream(filepath), ungzipDir);
-		const pkgFile = path.join(ungzipDir, "package.json");
-		if (await utils.exists(pkgFile)) {
-			await utils.addMetaToJSONFile(pkgFile, {
-				...meta,
-				_contentHash: await utils.hashDir(ungzipDir),
-			});
-		}
-		return await utils.copyInstall(ungzipDir, options, suffix, pkg.instanceSuffix);
+		return await utils.copyInstall(ungzipDir, options, suffix, pkg.instanceSuffix, {
+			...meta,
+			_contentHash: await utils.hashDir(ungzipDir),
+		});
 	} finally {
 		// clean up
 		try {

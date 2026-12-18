@@ -20,7 +20,7 @@
 | 用户配置文件                         | `~/.cnpmrc`                                                                  | `~/.nprc`，与 easy-np 共用                                                              |
 | 缓存目录                             | `~/.npminstall_tarball`，环境变量 `npminstall_cache`                         | `~/.np_tarball`，环境变量 `np_cache`；两边都认 `npm_config_cache`；旧布局的缓存不再读取 |
 | 包版本目录                           | `node_modules/_<name>@<version>@<name>`                                      | [`node_modules/.npd/` 下的包实例](manage-packages.md#看懂-node_modules-布局)            |
-| 安装完成标记                         | 每个包 `package.json` 中的 `__npminstall_done`                               | `node_modules/.npd/.npd-state.json`；切换前先删除 npminstall 装出的 `node_modules`      |
+| 安装完成标记                         | 每个包 `package.json` 中的 `__npminstall_done`                               | `node_modules/.npd/.npd-state/`；切换前先删除 npminstall 装出的 `node_modules`          |
 | User-Agent、日志前缀、debug 命名空间 | `npminstall`                                                                 | User-Agent 为 `easy-npd/<version>`，日志前缀与 debug 命名空间为 `npd`                   |
 
 ## 了解行为差异

@@ -20,7 +20,7 @@ Moving a project from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.x 
 | User configuration file                 | `~/.cnpmrc`                                                                         | `~/.nprc`, shared with easy-np                                                                                     |
 | Cache folder                            | `~/.npminstall_tarball`, environment variable `npminstall_cache`                    | `~/.np_tarball`, environment variable `np_cache`; both accept `npm_config_cache`; the old cache layout is not read |
 | Package folders                         | `node_modules/_<name>@<version>@<name>`                                             | [Package instances in `node_modules/.npd/`](manage-packages.md#read-the-node_modules-layout)                       |
-| Install-complete marker                 | `__npminstall_done` in each package's `package.json`                                | `node_modules/.npd/.npd-state.json`; delete an npminstall `node_modules` before switching                          |
+| Install-complete marker                 | `__npminstall_done` in each package's `package.json`                                | `node_modules/.npd/.npd-state/`; delete an npminstall `node_modules` before switching                              |
 | User-Agent, log prefix, debug namespace | `npminstall`                                                                        | User-Agent `easy-npd/<version>`, log prefix and debug namespace `npd`                                              |
 
 ## Know the behavior differences

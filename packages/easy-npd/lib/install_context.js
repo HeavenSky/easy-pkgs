@@ -199,8 +199,7 @@ exports.propagateNames = (nodes, namesByContent) => {
 };
 
 exports.contentKey = (packageInfo, dir, owner) => {
-	const identity =
-		packageInfo._npdRegistryIdentity || packageInfo._contentHash || packageInfo._resolved || "";
+	const identity = packageInfo._contentHash || packageInfo._resolved || "";
 	const relative = utils.parsePackageStorePath(dir);
 	return hash([relative || dir, identity, owner]);
 };
@@ -330,13 +329,10 @@ exports.materialize = async (node, options) => {
 	if (
 		done?.done &&
 		installed.name &&
-		(done.content === node.identity ||
-			(!done.content && (await matchesLegacy(node, installed)))) &&
-		(done.links === links || !done.links)
+		done.content === node.identity &&
+		done.links === links &&
+		(!node.origin || done.archive === node.origin.archive)
 	) {
-		if (!done.content) {
-			await installState.update(node.dir, { content: node.identity, links });
-		}
 		return { exists: true, stage: await utils.getResumeStage(node.dir, options) };
 	}
 
@@ -360,7 +356,7 @@ exports.materialize = async (node, options) => {
 			}
 		}
 		if (!moved) {
-			const files = node.package._npdRegistryIdentity && tree.scan(node.sourceDir);
+			const files = node.origin && tree.scan(node.sourceDir);
 			if (files) await tree.copy(node.sourceDir, candidate, files, options.cache);
 			else await fse.copy(node.sourceDir, candidate);
 		}
@@ -368,6 +364,9 @@ exports.materialize = async (node, options) => {
 			done: true,
 			stage: utils.FIRST_INSTALL_STAGE,
 			content: node.identity,
+			archive: node.origin?.archive,
+			origin: node.origin,
+			source: node.source,
 			links,
 			context: node.instanceId,
 		};
@@ -408,23 +407,3 @@ exports.hasCurrentInstance = async node => {
 	const state = await utils.getInstallState(node.dir);
 	return state?.done && state.content === node.identity && state.links === instanceLinks(node);
 };
-
-async function matchesLegacy(node, installed) {
-	if (node.instanceId) return false;
-	const expected = await utils.readJSON(path.join(node.sourceDir, "package.json"));
-	if (
-		expected._npdRegistryIdentity !== installed._npdRegistryIdentity ||
-		expected._contentHash !== installed._contentHash ||
-		utils.stripUrlAuth(expected._resolved) !== utils.stripUrlAuth(installed._resolved)
-	)
-		return false;
-	for (const edge of node.edges) {
-		if (!edge.node.dir) return false;
-		const linked = await fs
-			.realpath(path.join(node.dir, "node_modules", edge.name))
-			.catch(() => null);
-		const target = await fs.realpath(edge.node.dir).catch(() => null);
-		if (!linked || linked !== target) return false;
-	}
-	return true;
-}

@@ -519,6 +519,22 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 		assert.ok(!fs.existsSync(path.join(cwd, "node_modules")));
 		assert.equal((await install(bin, cwd, true)).unpack, undefined);
 		assert.equal(createRequire(path.join(cwd, "app.js"))("alpha"), "alpha");
+		const instance = path.join(cwd, "node_modules/alpha");
+		assert.deepEqual(
+			fs.readFileSync(path.join(instance, "package.json")),
+			fs.readFileSync(path.join(store, slot, "tree/package.json"))
+		);
+		const state = createRequire(import.meta.url)(
+			"../packages/easy-" + bin + "/lib/install_state"
+		);
+		const origin = await state.origin(instance);
+		assert.equal(origin.name, "alpha");
+		assert.equal(origin.resolved, tree["alpha@1.0.0"].dist.tarball);
+		const db = path.join(cwd, "node_modules/." + bin, "state.db");
+		if (process.versions.sqlite && process.getBuiltinModule) {
+			assert.ok(fs.statSync(db).size > 0);
+			assert.match((await state.get(instance)).origin, /^[a-f0-9]{64}$/);
+		}
 		assert.deepEqual(
 			(await preview()).map(edge => [edge.name, edge.installed]),
 			plan.map(edge => [edge.name, edge.locked])
@@ -584,6 +600,103 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 	assert.equal(createRequire(path.join(c, "app.js"))("alpha"), "alpha");
 	assert.ok(report((await verify("npd")).stdout).quarantinedBytes > 0);
 });
+
+test(
+	"两包并发写入共享版本索引, 跨项目离线选版, 旧 JSON 变化或数据库损坏时回退",
+	{ timeout: 45000 },
+	async t => {
+		const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-index-")));
+		t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+		const registry = helper.createRegistry("index", []);
+		registry.server.listen(0, "127.0.0.1");
+		await once(registry.server, "listening");
+		t.after(() => registry.server.close());
+		registry.prefix = "http://127.0.0.1:" + registry.server.address().port + "/";
+		const cache = path.join(home, "cache");
+		const file = path.join(cache, "np.db");
+		const libs = ["easy-np", "easy-npd"].map(name =>
+			path.resolve(import.meta.dirname, "../packages", name, "lib")
+		);
+		const names = ["index-a", "index-b"];
+		for (const name of names) {
+			registry.packages[name] = {};
+			for (const version of ["1.0.0", "1.2.0", "1.3.0"]) {
+				const pkg = { name, version };
+				const tar = await helper.packTarball(home, pkg, {
+					"index.js": "module.exports = 42",
+				});
+				registry.packages[name][version] = {
+					...tar,
+					manifest: {
+						...pkg,
+						description: "非 ASCII".repeat(6000) + "x".repeat(140000),
+						deprecated: version === "1.3.0" ? "old" : undefined,
+					},
+				};
+			}
+		}
+		async function install(i, name, offline) {
+			const cwd = fs.mkdtempSync(path.join(home, "app-"));
+			write(path.join(cwd, "package.json"), { name: "test", dependencies: { [name]: "^1" } });
+			const result = await call(
+				process.execPath,
+				[
+					"-e",
+					`
+			const lib = process.argv[1];
+			const registry = process.argv[2];
+			const mirror = require(lib+"/mirror");
+			// 仅在此测试进程把回环地址识别为允许建立索引的匿名公共源.
+			mirror.sourceOf = url => url.startsWith(registry) ? "fixture" : null;
+			require(lib)({root:process.cwd(),cacheDir:process.argv[3],registry,
+				offline: process.argv[4]==="true", ignoreScripts:true, detail:true
+			}).catch(error=>{console.error(error);process.exitCode=1});
+		`,
+					libs[i],
+					registry.prefix,
+					cache,
+					String(offline),
+				],
+				{
+					cwd,
+					env: { HOME: home, USERPROFILE: home, TMPDIR: home, PATH: process.env.PATH },
+					timeout: 12000,
+				}
+			);
+			assert.equal(
+				read(path.join(cwd, "node_modules", name, "package.json")).version,
+				"1.2.0"
+			);
+			return (result.stdout + result.stderr).includes("[cache] hit manifest index:");
+		}
+		await Promise.all(names.map((name, i) => install(i, name, false)));
+		const supported = !!process.versions.sqlite && !!process.getBuiltinModule;
+		assert.equal(fs.existsSync(file), supported);
+		for (const [i, name] of names.entries())
+			assert.equal(await install(1 - i, name, true), supported);
+		const dir = path.join(cache, "np-manifests", names[0]);
+		fs.appendFileSync(path.join(dir, fs.readdirSync(dir)[0]), " ");
+		assert.equal(await install(0, names[0], true), false);
+		if (supported) {
+			const inventory = createRequire(import.meta.url)(libs[0] + "/_core/registry/inventory");
+			const layer = (await inventory.scan(cache, false)).find(row => row.layer === "np.db");
+			assert.ok(layer.bytes >= fs.statSync(file).size);
+			const Database = process.getBuiltinModule("node:sqlite").DatabaseSync;
+			const db = new Database(file, { readOnly: true });
+			try {
+				assert.equal(db.prepare("SELECT count(*) n FROM versions").get().n, 6);
+				assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+			} finally {
+				db.close();
+			}
+			fs.writeFileSync(file, "broken");
+			assert.equal(await install(0, names[1], true), false);
+			fs.rmSync(path.join(cache, "np-manifests", names[1]), { recursive: true });
+			assert.equal(await install(1, names[1], false), false);
+			assert.equal(fs.readFileSync(file, "utf8"), "broken");
+		}
+	}
+);
 
 test("预取合并解析与归档, 不碰私有源、可选依赖或审批状态, 摘要失败不发布", async t => {
 	const require = createRequire(import.meta.url);

@@ -178,13 +178,22 @@ describe("依赖安装实例", () => {
 		}
 	});
 
-	it("核验旧 store 后复用同布局的已完成安装", async () => {
+	it("不把旧状态或包内的来源字段当作有效的完成记录", async () => {
 		await publish("sample", "1.0.0");
 		await project({ dependencies: { sample: "1.0.0" } });
 		await install();
 		const old = await fs.realpath(installed("sample"));
 		const store = path.dirname(old);
 		const entry = path.basename(old);
+		const origin = await installState.origin(old);
+		const pkg = {
+			...(await json(old)),
+			_npdRegistryIdentity: origin.archive,
+			_npdRegistry: origin.registry,
+			_resolved: origin.resolved,
+			_from: "sample@1.0.0",
+		};
+		await fs.writeFile(path.join(old, "package.json"), JSON.stringify(pkg));
 		await fs.writeFile(path.join(old, "artifact"), "preserve");
 		await installState.removeEntries(store, name => name === entry);
 		await fs.writeFile(
@@ -193,7 +202,9 @@ describe("依赖安装实例", () => {
 		);
 		await install();
 		assert.equal(await fs.realpath(installed("sample")), old);
-		assert.equal(await fs.readFile(path.join(old, "artifact"), "utf8"), "preserve");
+		await assert.rejects(fs.readFile(path.join(old, "artifact")), { code: "ENOENT" });
+		assert.equal((await json(old))._npdRegistryIdentity, undefined);
+		assert.equal((await installState.origin(old)).archive, origin.archive);
 	});
 
 	it("在独立暂存根解包长 scoped 路径，并在最终实例中运行脚本", async () => {
@@ -235,7 +246,8 @@ describe("依赖安装实例", () => {
 		assert(instanceStages.length > 0);
 		assert(instanceStages.every(prefix => path.relative(store, prefix) === ".i-"));
 		const instance = await fs.realpath(installed(name));
-		assert.match((await json(instance))._npdRegistryIdentity, /^[a-f0-9]{64}$/);
+		assert(!("_npdRegistryIdentity" in (await json(instance))));
+		assert.match((await installState.origin(instance)).archive, /^[a-f0-9]{64}$/);
 		assert.match((await installState.get(instance)).context, /^[a-f0-9]{64}$/);
 		assert.equal(await fs.readFile(path.join(instance, "working-dir"), "utf8"), instance);
 	});

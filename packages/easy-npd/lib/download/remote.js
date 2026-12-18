@@ -1,6 +1,5 @@
 "use strict";
 
-const path = require("path");
 const { Transform } = require("stream");
 const { createHash } = require("crypto");
 const chalk = require("chalk");
@@ -55,11 +54,10 @@ module.exports = async (pkg, options) => {
 					"remove the entry from np-lock.json to accept the new content"
 			);
 		}
-		await utils.addMetaToJSONFile(path.join(ungzipDir, "package.json"), {
+		const res = await utils.copyInstall(ungzipDir, options, utils.urlSource(integrity), {
 			_from: name ? `${name}@${remoteUrl}` : remoteUrl,
 			_resolved: remoteUrl,
 		});
-		const res = await utils.copyInstall(ungzipDir, options, utils.urlSource(integrity));
 		if (name && name !== res.package.name) {
 			throw new Error(`Invalid Package, expected ${name} but found ${res.package.name}`);
 		}

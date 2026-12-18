@@ -96,7 +96,9 @@ describe("test/sources/git-prepare.test.js", () => {
 			await fs.readFile(path.join(pkgDir, "dist/index.js"), "utf8"),
 			"module.exports = 1;\n"
 		);
-		const pkg = await helper.readJSON(path.join(pkgDir, "package.json"));
+		const manifest = await helper.readJSON(path.join(pkgDir, "package.json"));
+		assert(!("_from" in manifest) && !("_resolved" in manifest));
+		const pkg = await require("../../lib/utils").readInstalled(pkgDir);
 		assert.equal(pkg._from, `prep-demo@git+file://${repo}#semver:^1.0.0`);
 		assert.match(
 			pkg._resolved,
@@ -306,7 +308,11 @@ describe("test/sources/git-prepare.test.js", () => {
 				});
 				const inner = await installedInner();
 				assert.equal(inner.version, "1.0.0");
-				assert.equal(inner._scriptsOwner, `git+file://${hostRepo}#${sha}`);
+				assert(!("_scriptsOwner" in inner) && !("_contentHash" in inner));
+				const state = await require("../../lib/install_state").get(
+					path.join(root, "node_modules/host/node_modules/inner")
+				);
+				assert.equal(state.source._scriptsOwner, `git+file://${hostRepo}#${sha}`);
 				assert.equal(await marked("inner-postinstall"), false);
 				assert.equal(await marked("inner-prepack"), false);
 				assert(

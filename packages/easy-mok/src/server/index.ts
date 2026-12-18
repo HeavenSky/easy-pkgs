@@ -189,6 +189,7 @@ export const createMock = (options?: MockOptions): MockApp => {
 	responder = handler;
 
 	const app = express();
+	app.set("query parser", "simple");
 	const listen = app.listen;
 	app.listen = (...args: unknown[]) => {
 		const server = Reflect.apply(listen, app, args);
@@ -237,6 +238,7 @@ export const createMock = (options?: MockOptions): MockApp => {
 			reqRes: own(req, "res") ? [req.res] : null,
 			resReq: own(res, "req") ? [res.req] : null,
 			locals: own(res, "locals") ? [res.locals] : null,
+			query: Object.getOwnPropertyDescriptor(req, "query"),
 		};
 		return handle(req, res, (err?: unknown) => {
 			Object.setPrototypeOf(req, reqProto);
@@ -247,6 +249,8 @@ export const createMock = (options?: MockOptions): MockApp => {
 			else delete res.req;
 			if (saved.locals) res.locals = saved.locals[0];
 			else delete res.locals;
+			if (saved.query) Object.defineProperty(req, "query", saved.query);
+			else delete req.query;
 			callback(err);
 		});
 	};

@@ -14,7 +14,7 @@ The admin page and floating bar display Chinese text; the guide explains their l
 
 ## Get your first mock running
 
-You need Node.js 18 or later.
+Use Node.js 16.17 or later in the 16.x line, or Node.js 18 and newer.
 
 1. Install easy-mok in your project:
 

@@ -54,15 +54,16 @@
 		"dev:server": "node test/dev-server.js",
 		"typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
 		"test": "vitest run",
+		"test:compat": "node scripts/compat.mjs",
 		"test:e2e": "node test/e2e/run.mjs",
 		"prepack": "npm run build"
 	},
 	"dependencies": {
-		"@types/express": "^5.0.6",
-		"body-parser": "^2.3.0",
+		"@types/express": "^4.17.25",
+		"body-parser": "^1.20.9",
 		"chokidar": "^4.0.3",
 		"cookie-parser": "^1.4.7",
-		"express": "^5.3.0",
+		"express": "^4.22.3",
 		"http-proxy-middleware": "^3.0.7",
 		"jiti": "^2.7.0",
 		"multer": "^2.4.0",
@@ -106,6 +107,6 @@
 		"zod": "^4.6.7"
 	},
 	"engines": {
-		"node": ">=18"
+		"node": "^16.17.0 || >=18"
 	}
 }

@@ -16,7 +16,7 @@ npm 包页只显示英文版 README。
 
 ## 跑通第一个 mock
 
-需要 Node.js 18 或更高版本。
+需要 Node.js 16.x（至少 16.17）或 Node.js 18 及以上版本。
 
 1. 在项目里安装 easy-mok：
 

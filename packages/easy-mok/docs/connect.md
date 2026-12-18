@@ -10,7 +10,9 @@ Mount easy-mok on your dev server to answer mock routes and serve the admin page
 npm i -D easy-mok
 ```
 
-easy-mok requires Node.js 18 or later. It ships its own express 5 and http-proxy-middleware 3, so it does not depend on the versions in your project. The type declarations reference `@types/express`, which is installed as a runtime dependency, so TypeScript projects need nothing extra.
+Use Node.js 16.17 or later in the 16.x line, or Node.js 18 and newer. You can mount easy-mok in Express 4 or 5. The app returned by `createMock()` uses Express 4 and ships with its own `@types/express` and http-proxy-middleware 3.
+
+If you add async middleware directly to that app, pass rejected promises to `next(err)`. Express 4 does not forward them automatically.
 
 ## Create the mock folder
 

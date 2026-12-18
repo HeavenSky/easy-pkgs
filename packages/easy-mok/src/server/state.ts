@@ -1,5 +1,6 @@
 // 运行状态(手选场景, 模式, 延迟, 场景组, 全局开关)的持久化
 import fs from "fs";
+import { deserialize, serialize } from "v8";
 import { isFinalStatus, isPlainObject, writeJsonAtomic } from "./util";
 
 export const STATE_VERSION = 1;
@@ -156,7 +157,7 @@ export const createStateStore = (
 		},
 		get: (): MockState => state,
 		update: (mutate: (draft: MockState) => void): MockState => {
-			const draft = structuredClone(state) as MockState;
+			const draft = deserialize(serialize(state)) as MockState;
 			mutate(draft);
 			const next = sanitize(draft);
 			if (!readOnly) {

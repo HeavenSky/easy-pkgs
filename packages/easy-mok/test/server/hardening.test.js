@@ -202,7 +202,7 @@ describe("响应与诊断", () => {
 });
 
 describe("非 express 宿主", () => {
-	it("未命中交回宿主前还原 req/res 原型与 express 挂上的属性", async () => {
+	it("未命中时还原 req/res 原型与属性", async () => {
 		const dir = makeFixture({ "m/a.js": "module.exports = { 'GET /a': 1 };" });
 		const app = createMock({ cwd: dir, folder: "m", stateFile: "s.json", watch: false });
 		let seen = null;
@@ -210,12 +210,12 @@ describe("非 express 宿主", () => {
 			seen = {
 				req: Object.getPrototypeOf(req) === http.IncomingMessage.prototype,
 				res: Object.getPrototypeOf(res) === http.ServerResponse.prototype,
-				extra: ["res" in req, res.req === req, "locals" in res], // Node 自身就有 res.req
+				extra: ["res" in req, res.req === req, "locals" in res, "query" in req],
 			};
 			res.end("fallback");
 		});
 		expect(await (await fetch(`${host.base}/miss`)).text()).toBe("fallback");
-		expect(seen).toEqual({ req: true, res: true, extra: [false, true, false] });
+		expect(seen).toEqual({ req: true, res: true, extra: [false, true, false, false] });
 		await app.close();
 		await host.close();
 	});

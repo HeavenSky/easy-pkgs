@@ -10,7 +10,9 @@
 npm i -D easy-mok
 ```
 
-easy-mok 要求 Node.js 18 或更高版本。它自带 express 5 与 http-proxy-middleware 3，不依赖宿主项目里的版本。类型声明引用的 `@types/express` 作为运行时依赖安装，TypeScript 项目无需另装。
+需要 Node.js 16.x（至少 16.17）或 Node.js 18 及以上版本。宿主可以用 Express 4 或 5。`createMock()` 返回的是 Express 4 应用，随包安装 `@types/express` 和 http-proxy-middleware 3。
+
+如果直接给这个应用添加异步中间件，请用 `next(err)` 传递 Promise 拒绝时的错误，Express 4 不会自动转发。
 
 ## 创建 mock 目录
 

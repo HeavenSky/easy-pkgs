@@ -41,7 +41,7 @@ const jsonSafe = (value: unknown) => {
 };
 
 /**
- * 发送包内固定文件. pnpm 把包装在 node_modules/.pnpm/ 下, express 5 默认 dotfiles: "ignore" 会按整条路径拒绝;
+ * 发送包内固定文件. pnpm 的 node_modules/.pnpm/ 路径含点目录, 不应按隐藏文件拒绝;
  * 出错时自行响应, 不交给错误处理中间件打印堆栈.
  */
 const sendOwnFile = (res: Res, file: string) => {

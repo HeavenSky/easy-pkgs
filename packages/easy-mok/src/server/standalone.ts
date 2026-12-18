@@ -269,7 +269,7 @@ export type CliResult = {
 	options: StartOptions & { builtinFile?: string };
 };
 
-/** 解析命令行参数; 未给出的选项读环境变量, 都没有时留空交给 createMock 的默认值. 手写解析以兼容 Node 18.0(无 util.parseArgs) */
+/** 解析命令行参数; 未给出的选项读环境变量, 都没有时留空交给 createMock 的默认值. 部分支持的 Node 版本没有 util.parseArgs. */
 export const parseCliArgs = (argv: string[], env: NodeJS.ProcessEnv = process.env): CliResult => {
 	const values: Record<string, string | boolean> = {};
 	const takesValue = new Set([

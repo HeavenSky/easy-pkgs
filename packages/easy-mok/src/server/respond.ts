@@ -122,22 +122,18 @@ const bodyErrorOf = (err: any) => {
 };
 
 /** 串行解析, 并行会争抢 req 流; 任一解析器出错即停止并拒绝 */
-const parseBody = (req: Req, res: Res) => {
+const parseBody = async (req: Req, res: Res) => {
 	if (Number(req.headers["content-length"] || 0) > UPLOAD_TOTAL) {
-		return Promise.reject(uploadLimitError());
+		throw uploadLimitError();
 	}
-	return parsers.reduce(
-		(p, h) =>
-			p.then(
-				() =>
-					new Promise<void>((resolve, reject) => {
-						h(req as any, res, (err: any) =>
-							err ? reject(bodyErrorOf(err)) : resolve()
-						);
-					})
-			),
-		Promise.resolve()
-	);
+	const body = req.body;
+	for (const parse of parsers) {
+		await new Promise<void>((resolve, reject) => {
+			parse(req as any, res, (err: any) => (err ? reject(bodyErrorOf(err)) : resolve()));
+		});
+	}
+	// body-parser 1 未匹配也会填入 {}, 不能把空请求误当成提交了 JSON 对象.
+	if (!(req as Req & { _body?: boolean })._body && !req.files) req.body = body;
 };
 
 const sleep = (ms: number, res: Res) =>

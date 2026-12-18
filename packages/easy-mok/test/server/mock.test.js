@@ -27,7 +27,7 @@ module.exports = {
 	"GET /dep/value": dep,
 	"GET /fn/ret": () => ({ ret: true }),
 	"GET /fn/async": async () => [1, 2],
-	"GET /fn/one/:id": req => ({ id: req.params.id }),
+	"GET /fn/one/:id": req => ({ id: req.params.id, body: req.body }),
 	"GET /fn/dflt": (req = {}) => ({ dflt: !req.method }), // 首参带默认值时 length 为 0, 按无参函数调用
 	"GET /fn/later": (req, res) => setTimeout(() => res.json({ later: true }), 10),
 	"OPTIONS /fn/opt": (req, res) => res.status(200).json({ own: true }),
@@ -97,7 +97,7 @@ describe.each(["express4", "express5"])("宿主 %s", hostName => {
 		["同权重先声明者优先, 具体路由不因声明在后而生效", "/api/specific", { generic: true }],
 		["无参函数返回数据即响应体", "/fn/ret", { ret: true }],
 		["无参异步函数返回数据即响应体", "/fn/async", [1, 2]],
-		["带参函数未响应时用返回值", "/fn/one/5", { id: "5" }],
+		["带参函数用返回值, 空请求不补 body", "/fn/one/5", { id: "5" }],
 		["首参带默认值按无参函数调用", "/fn/dflt", { dflt: true }],
 		["带参函数稍后自行响应", "/fn/later", { later: true }],
 	])("%s: GET %s", async (_, url, expected) => {

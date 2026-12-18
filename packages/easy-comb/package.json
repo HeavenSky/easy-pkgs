@@ -34,6 +34,7 @@
 	"files": [
 		"CHANGELOG.md",
 		"bin",
+		"csscomb.d.cts",
 		"dist"
 	],
 	"type": "module",
@@ -41,20 +42,26 @@
 	"types": "./dist/csscomb.d.ts",
 	"exports": {
 		".": {
+			"require": {
+				"types": "./csscomb.d.cts",
+				"default": "./dist/csscomb.cjs"
+			},
 			"types": "./dist/csscomb.d.ts",
 			"default": "./dist/csscomb.js"
 		},
 		"./package.json": "./package.json"
 	},
 	"scripts": {
-		"build": "tsc -p tsconfig.build.json",
+		"build": "tsc -p tsconfig.build.json && esbuild src/csscomb.ts --bundle --platform=node --target=node14.19 --format=cjs --packages=external --define:import.meta.url=__filename --outfile=dist/csscomb.cjs",
 		"typecheck": "tsc -p tsconfig.json",
 		"test": "mocha",
+		"test:compat": "node scripts/compat.mjs",
 		"test:official": "node ../_official_style_suites/comb.mjs",
 		"sort-order": "node scripts/sort-order.ts",
 		"prepack": "npm run build"
 	},
 	"dependencies": {
+		"@pkgjs/parseargs": "^0.11.0",
 		"easy-gonz": "~0.0.2",
 		"mdn-data": "^2.37.2",
 		"tinyglobby": "^0.2.17"
@@ -62,11 +69,13 @@
 	"devDependencies": {
 		"@types/mocha": "^10.0.10",
 		"@types/node": "^26.6.5",
+		"@types/pkgjs__parseargs": "^0.10.3",
+		"esbuild": "^0.28.2",
 		"mocha": "^11.8.0",
 		"stylelint-config-recess-order": "^7.8.0",
 		"typescript": "^7.0.2"
 	},
 	"engines": {
-		"node": "^16.17.0 || >=18.3.0"
+		"node": "^14.19.3 || >=16.0.0"
 	}
 }

@@ -15,7 +15,7 @@ The command, the config file names and the option names stay the same, so most p
 
     `npx csscomb --help` now prints easy-comb's help. For a global install, see [Install globally](install.md#install-globally).
 
-2. If you call CSScomb from code, import it as an ES module and await `getCustomConfig()`, which now returns a promise:
+2. If you call CSScomb from code, update the import and await `getCustomConfig()`, which now returns a promise:
 
     ```js
     import Comb from "easy-comb";
@@ -42,6 +42,6 @@ The full list of changes is in the [CHANGELOG](../CHANGELOG.md).
 | Built-in property order                     | Hand-maintained list                                           | Generated from recess-order and mdn-data                                                       |
 | Built-in configs                            | `csscomb`, `zen`, `yandex`                                     | `csscomb`                                                                                      |
 | Config files                                | `.csscomb.json`                                                | json, js, cjs, mjs, ts, cts, mts, with `defineConfig`                                          |
-| Module format                               | CommonJS                                                       | ESM with TypeScript declarations                                                               |
-| Runtime dependencies                        | gonzales-pe, minimist, minimatch, vow, vow-fs, @babel/polyfill | easy-gonz, tinyglobby                                                                          |
+| Module format                               | CommonJS                                                       | ESM and CommonJS with TypeScript declarations                                                  |
+| Runtime dependencies                        | gonzales-pe, minimist, minimatch, vow, vow-fs, @babel/polyfill | easy-gonz, tinyglobby, mdn-data, @pkgjs/parseargs                                              |
 | Official CSS, SCSS, Less and Sass suites    | Not checked                                                    | All 18,461 valid cases pass ([how to reproduce](contributing.md#run-the-official-test-suites)) |

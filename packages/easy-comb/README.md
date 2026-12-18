@@ -20,7 +20,7 @@ a {
 
 ## Format your first stylesheets
 
-1. Install easy-comb in a project (Node.js `^16.17.0 || >=18.3.0`):
+1. Install easy-comb in a project (Node.js `^14.19.3 || >=16.0.0`):
 
     ```bash
     npm install easy-comb --save-dev

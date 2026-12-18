@@ -3,7 +3,7 @@
 [English](../../docs/node-api.md) · **简体中文**
 
 在自己的脚本里格式化和检查文件与字符串。先在项目中[安装 easy-comb](install.md)。
-包是带 TypeScript 类型声明的 ES 模块，完整签名见 [src/core.ts](../../src/core.ts) 和 [src/csscomb.ts](../../src/csscomb.ts)。
+支持 ESM 和 CommonJS，附带 TypeScript 类型声明。完整签名见 [src/core.ts](../../src/core.ts) 和 [src/csscomb.ts](../../src/csscomb.ts)。
 
 ## 引入包
 
@@ -11,8 +11,7 @@
 import Comb from "easy-comb";
 ```
 
-在 CommonJS 里用 `const { default: Comb } = await import('easy-comb')` 加载。
-Node.js 20.19+ 和 22.12+ 上也可以 `require('easy-comb')`，类在返回值的 `.default` 上。
+在 CommonJS 里用 `const Comb = require("easy-comb").default`，也可以在异步函数中用 `import("easy-comb")` 加载。
 
 ## 格式化文件和字符串
 

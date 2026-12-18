@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs } from "@pkgjs/parseargs";
+import { Aggregate, hasOwn } from "./compat.ts";
 import CSScomb from "./csscomb.ts";
 import { loadConfigFile } from "./config.ts";
 import type { Config } from "./config.ts";
@@ -98,7 +99,7 @@ function getOptions(): CliOptions {
 	});
 	// strict 为 false 时未知选项也落在 values 上(短选项按单个字母); 报错退出, 不处理任何文件
 	for (const name of Object.keys(values)) {
-		if (Object.hasOwn(known, name)) continue;
+		if (hasOwn(known, name)) continue;
 		usageError(`Unknown option '${name.length === 1 ? "-" : "--"}${name}'.`);
 	}
 	// strict 为 false 时缺少取值的 string 选项会被解析成 true, 这里报出可读错误
@@ -217,7 +218,7 @@ function applyTemplate(config: Config, base: string): void {
 	const target = config as Record<string, unknown>;
 	for (const name in templateConfig) {
 		// 配置里显式设置的键(含 false/0/空字符串)不被模板覆盖, 模板只补配置没有的键
-		if (Object.hasOwn(templateConfig, name) && !Object.hasOwn(target, name)) {
+		if (hasOwn(templateConfig, name) && !hasOwn(target, name)) {
 			target[name] = templateConfig[name];
 		}
 	}
@@ -231,7 +232,7 @@ async function processFiles(files: string[]): Promise<void> {
 	});
 	const errors = settled.flatMap(result => {
 		if (result.status === "fulfilled") return [];
-		return result.reason instanceof AggregateError ? result.reason.errors : [result.reason];
+		return result.reason instanceof Aggregate ? result.reason.errors : [result.reason];
 	});
 	for (const error of errors) {
 		const e = error as NodeJS.ErrnoException;

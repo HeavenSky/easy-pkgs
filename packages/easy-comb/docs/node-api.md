@@ -3,7 +3,7 @@
 **English** · [简体中文](../zh/docs/node-api.md)
 
 Format and lint files and strings from your own scripts. First [install easy-comb](install.md) in your project.
-The package is an ES module with TypeScript declarations; the full signatures are in [src/core.ts](../src/core.ts) and [src/csscomb.ts](../src/csscomb.ts).
+The package supports ESM and CommonJS and includes TypeScript declarations. See [src/core.ts](../src/core.ts) and [src/csscomb.ts](../src/csscomb.ts) for the full signatures.
 
 ## Import the package
 
@@ -11,8 +11,7 @@ The package is an ES module with TypeScript declarations; the full signatures ar
 import Comb from "easy-comb";
 ```
 
-From CommonJS, load it with `const { default: Comb } = await import('easy-comb')`.
-On Node.js 20.19+ and 22.12+, `require('easy-comb')` also works; the class is then on `.default`.
+In CommonJS, use `const Comb = require("easy-comb").default`. You can also use `import("easy-comb")` inside an async function.
 
 ## Format files and strings
 

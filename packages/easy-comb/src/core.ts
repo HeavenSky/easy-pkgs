@@ -13,6 +13,7 @@ import type { Config } from "./config.ts";
 import Errors from "./errors.ts";
 import type { LintError, OptionDefinition } from "./option.ts";
 import Plugin from "./plugin.ts";
+import { Aggregate, hasOwn } from "./compat.ts";
 
 const { version } = createRequire(import.meta.url)("../package.json");
 
@@ -22,7 +23,7 @@ export interface StringOptions {
 	syntax?: string;
 }
 
-export class DirectoryProcessError extends AggregateError {
+export class DirectoryProcessError extends Aggregate {
 	readonly completed: number[];
 
 	constructor(errors: unknown[], completed: number[]) {
@@ -85,7 +86,7 @@ export default class Comb {
 		for (let i = 0, l = this.plugins.length; i < l; i++) {
 			let plugin = this.plugins[i];
 			let name = plugin.name;
-			if (!Object.hasOwn(conf, name)) continue;
+			if (!hasOwn(conf, name)) continue;
 
 			try {
 				plugin.value = conf[name];

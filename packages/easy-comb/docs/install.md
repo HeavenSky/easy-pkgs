@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh/docs/install.md)
 
-Install `easy-comb` in a project or globally to use the `csscomb` command. You need npm and Node.js `^16.17.0 || >=18.3.0`.
+Install `easy-comb` in a project or globally to use the `csscomb` command. You need npm and Node.js `^14.19.3 || >=16.0.0`.
 The shortest path is the README's [quick start](../README.md#format-your-first-stylesheets).
 
 ## Install in a project
@@ -28,6 +28,6 @@ The command keeps the name `csscomb`, so it collides with a global install of th
 
 ## Check your Node.js version
 
-- easy-comb runs on Node.js 16.17 or newer; Node.js 18.0 to 18.2 are not supported.
+- The CLI and both module formats support Node.js 14.19.3 or later in the 14.x line, or Node.js 16 and newer.
 - TypeScript config files (`.ts`, `.cts`, `.mts`) need Node.js 22.18 or newer, because they are loaded with Node's built-in type stripping.
-- `require('easy-comb')` from CommonJS needs Node.js 20.19+ or 22.12+; on older versions use `import()`, see [Import the package](node-api.md#import-the-package).
+- For CommonJS and ESM examples, see [Import the package](node-api.md#import-the-package).

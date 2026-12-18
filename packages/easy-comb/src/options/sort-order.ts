@@ -3,6 +3,7 @@ import type { Node } from "easy-gonz";
 import { children, text } from "../node.ts";
 import { defineOption } from "../option.ts";
 import { propertiesConflict } from "../property-effects.ts";
+import { hasOwn } from "../compat.ts";
 
 // 属性在排序表中的位置: 组序号与组内序号.
 interface OrderEntry {
@@ -484,7 +485,7 @@ export default defineOption({
 		}
 
 		let includeMixinName = "$include " + mixinName;
-		return Object.hasOwn(this.value, includeMixinName) ? includeMixinName : "$include";
+		return hasOwn(this.value, includeMixinName) ? includeMixinName : "$include";
 	},
 
 	_getSortableName(node: Node): string | undefined {
@@ -525,8 +526,8 @@ export default defineOption({
 		// 只有 `--` 的空名字自定义属性没有子节点
 		const ident = customProperty.first();
 		let name = "--" + (ident ? ident.content : "");
-		if (Object.hasOwn(this.value, name)) return name;
-		return Object.hasOwn(this.value, "$custom-property") ? "$custom-property" : name;
+		if (hasOwn(this.value, name)) return name;
+		return hasOwn(this.value, "$custom-property") ? "$custom-property" : name;
 	},
 
 	_getSpacesAndCommentsAfterNode(node: Node, i: number): number[] {

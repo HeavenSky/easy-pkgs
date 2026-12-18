@@ -155,16 +155,17 @@ export function explainConfigLoadError(file: string, error: unknown): unknown {
 		!(error instanceof SyntaxError)
 	)
 		return error;
-	return new Error(
+	const explained = new Error(
 		[
 			`Cannot load TypeScript config ${file}: ${error.message}`,
 			`TypeScript config files are loaded with the native type stripping of Node.js 22.18+ ` +
 				`(erasable syntax only; running ${process.version}).`,
 			"In a CommonJS project a .ts file is loaded as CommonJS, so ESM syntax needs .mts. " +
 				"Otherwise use a .mjs or .json config file.",
-		].join("\n"),
-		{ cause: error }
+		].join("\n")
 	);
+	explained.cause = error;
+	return explained;
 }
 
 /**

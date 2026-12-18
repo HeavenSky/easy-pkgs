@@ -15,7 +15,7 @@
 
     此时 `npx csscomb --help` 打印的是 easy-comb 的帮助。全局安装见[全局安装](install.md#全局安装)。
 
-2. 如果在代码里调用 CSScomb，改用 ES 模块方式引入，并 await `getCustomConfig()`，它现在返回 Promise：
+2. 如果在代码里调用 CSScomb，更新引入方式，并用 `await` 等待 `getCustomConfig()` 返回的 Promise：
 
     ```js
     import Comb from "easy-comb";
@@ -42,6 +42,6 @@
 | 内置属性顺序                           | 手工维护的列表                                                 | 由 recess-order 和 mdn-data 生成                                        |
 | 内置配置                               | `csscomb`、`zen`、`yandex`                                     | `csscomb`                                                               |
 | 配置文件                               | `.csscomb.json`                                                | json、js、cjs、mjs、ts、cts、mts，支持 `defineConfig`                   |
-| 模块格式                               | CommonJS                                                       | ESM，带 TypeScript 类型声明                                             |
-| 运行时依赖                             | gonzales-pe、minimist、minimatch、vow、vow-fs、@babel/polyfill | easy-gonz、tinyglobby                                                   |
+| 模块格式                               | CommonJS                                                       | ESM 和 CommonJS，带 TypeScript 类型声明                                 |
+| 运行时依赖                             | gonzales-pe、minimist、minimatch、vow、vow-fs、@babel/polyfill | easy-gonz、tinyglobby、mdn-data、@pkgjs/parseargs                       |
 | CSS、SCSS、Less、Sass 官方测试集       | 未检验                                                         | 18,461 条合法用例全部通过（[复现方法](contributing.md#运行官方测试集)） |

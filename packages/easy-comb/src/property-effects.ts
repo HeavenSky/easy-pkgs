@@ -1,5 +1,6 @@
 // 比较两条声明在层叠中可能覆盖的长写属性.
 import { createRequire } from "node:module";
+import { hasOwn } from "./compat.ts";
 
 const properties: Record<string, { initial?: string | string[] }> = createRequire(import.meta.url)(
 	"mdn-data/css/properties.json"
@@ -105,12 +106,11 @@ function normalize(property: string): string {
 	const name = property.toLowerCase();
 	const unprefixed = name.replace(/^-(?:webkit|moz|ms|o|khtml)-/, "");
 	const key =
-		Object.hasOwn(properties, unprefixed) &&
-		(Object.hasOwn(properties, name) || prefixedAliases.has(name))
+		hasOwn(properties, unprefixed) && (hasOwn(properties, name) || prefixedAliases.has(name))
 			? unprefixed
 			: name;
 	const normalized = aliases.get(key) ?? key;
-	if (Object.hasOwn(properties, key)) normalizedNames.set(property, normalized);
+	if (hasOwn(properties, key)) normalizedNames.set(property, normalized);
 	return normalized;
 }
 
@@ -118,7 +118,7 @@ function longhands(property: string): Set<string> {
 	const name = normalize(property);
 	const previous = effects.get(name);
 	if (previous) return previous;
-	const initial = Object.hasOwn(properties, name) ? properties[name].initial : undefined;
+	const initial = hasOwn(properties, name) ? properties[name].initial : undefined;
 	const members = [
 		...(Array.isArray(initial) ? initial : []),
 		...(extraLonghands.get(name) ?? []),

@@ -22,7 +22,7 @@ a {
 
 ## 跑通第一次格式化
 
-1. 在项目中安装 easy-comb（需要 Node.js `^16.17.0 || >=18.3.0`）：
+1. 在项目中安装 easy-comb（需要 Node.js `^14.19.3 || >=16.0.0`）：
 
     ```bash
     npm install easy-comb --save-dev

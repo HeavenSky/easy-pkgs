@@ -2,7 +2,7 @@
 
 [English](../../docs/install.md) · **简体中文**
 
-在项目中或全局安装 `easy-comb` 后即可使用 `csscomb` 命令。需要 npm 和 Node.js `^16.17.0 || >=18.3.0`。
+在项目中或全局安装 `easy-comb` 后即可使用 `csscomb` 命令。需要 npm 和 Node.js `^14.19.3 || >=16.0.0`。
 最短的上手路径见 README 的[快速开始](../README.md#跑通第一次格式化)。
 
 ## 在项目中安装
@@ -28,6 +28,6 @@ npm install easy-comb -g
 
 ## 检查 Node.js 版本
 
-- easy-comb 需要 Node.js 16.17 及以上；不支持 Node.js 18.0 到 18.2。
+- 命令行和两种模块格式都支持 Node.js 14.x（至少 14.19.3）以及 Node.js 16 和更高版本。
 - TypeScript 配置文件（`.ts`、`.cts`、`.mts`）需要 Node.js 22.18 及以上，因为它们靠 Node 内置的类型剥离加载。
-- 在 CommonJS 里 `require('easy-comb')` 需要 Node.js 20.19+ 或 22.12+；更低的版本用 `import()`，见[引入包](node-api.md#引入包)。
+- CommonJS 和 ESM 的用法见[引入包](node-api.md#引入包)。

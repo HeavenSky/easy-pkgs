@@ -26,6 +26,7 @@ const semver = require("semver");
 const installState = require("./install_state");
 const globalConfig = require("./config");
 const get = require("./get");
+const schedule = require("./_core/registry/schedule");
 
 exports.exists = async filepath => {
 	try {
@@ -432,8 +433,8 @@ exports.runScript = async (pkgDir, script, globalOptions, runInForeground = fals
 		const options = runInForeground
 			? { cwd: pkgDir, env, stdio: "inherit", shell: true }
 			: { cwd: pkgDir, env, stdio: ["ignore", "pipe", "pipe"], all: true, shell: true };
-		return await (timeout
-			? commandWithTimeout(script, options, timeout)
+		return await (timeout || schedule.signal()
+			? commandWithTimeout(script, options, timeout || schedule.LIFECYCLE_TIMEOUT_MS)
 			: runShell(script, options));
 	} catch (err) {
 		if (ignoreError) {
@@ -502,8 +503,10 @@ function runShell(script, options) {
 // 结束整个进程树: 只结束直接子进程时, shell 或脚本再启动的孙进程会残留; POSIX 下要求子进程以 detached 启动成为进程组组长
 // 超时结束整个进程树; 后台执行时收集输出, 调用方把 stderr 末尾几行附在报错里
 async function commandWithTimeout(script, options, timeout) {
+	schedule.check();
 	const child = runShell(script, { ...options, detached: process.platform !== "win32" });
 	const untrack = exports.trackChildProcess(child.pid);
+	const detach = schedule.onAbort(schedule.signal(), () => exports.killProcessTree(child.pid));
 	let timedOut = false;
 	const timer = setTimeout(() => {
 		timedOut = true;
@@ -520,6 +523,7 @@ async function commandWithTimeout(script, options, timeout) {
 		throw err;
 	} finally {
 		clearTimeout(timer);
+		detach();
 		untrack();
 	}
 }
@@ -602,6 +606,7 @@ exports.trackChildProcess = pid => {
 // 超时或本进程退出时结束整个子进程树; 错误带上 stderr 供调用方附在报错末尾; shell 为 true 时 cmd 是完整的命令行
 exports.spawnWithTimeout = (cmd, args, { cwd, env, timeout, name, shell }) => {
 	return new Promise((resolve, reject) => {
+		schedule.check();
 		const child = cp.spawn(cmd, args, {
 			cwd,
 			env,
@@ -611,6 +616,9 @@ exports.spawnWithTimeout = (cmd, args, { cwd, env, timeout, name, shell }) => {
 			detached: process.platform !== "win32",
 		});
 		const untrack = exports.trackChildProcess(child.pid);
+		const detach = schedule.onAbort(schedule.signal(), () =>
+			exports.killProcessTree(child.pid)
+		);
 		let stdout = "";
 		let stderr = "";
 		let timedOut = false;
@@ -625,7 +633,9 @@ exports.spawnWithTimeout = (cmd, args, { cwd, env, timeout, name, shell }) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
+			detach();
 			untrack();
+			if (schedule.signal()?.aborted) err = schedule.cancelled();
 			if (err) {
 				err.stderr = stderr;
 				reject(err);
@@ -1515,6 +1525,8 @@ const OPAQUE_TYPES = [Date, RegExp, Error, Promise, WeakMap, WeakSet, ArrayBuffe
 exports.redact = (value, seen = new WeakMap()) => {
 	if (typeof value === "string") return exports.redactUrl(value);
 	if (!value || typeof value !== "object") return value;
+	if (typeof AbortSignal !== "undefined" && value instanceof AbortSignal)
+		return { aborted: value.aborted };
 	if (seen.has(value)) return seen.get(value);
 	if (value instanceof URL) return exports.redactUrl(value.href);
 	if (value instanceof Map) {

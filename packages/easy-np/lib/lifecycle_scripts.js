@@ -11,7 +11,7 @@ const { BINARY_ATTEMPTS } = require("./get");
 const { useBinarySource } = require("./download/npm");
 const allowScripts = require("./allow_scripts");
 const scriptProgress = require("./script_progress");
-const LIFECYCLE_TIMEOUT_MS = 30 * 60 * 1000;
+const { LIFECYCLE_TIMEOUT_MS } = require("./_core/registry/schedule");
 const AWAITING_APPROVAL = Symbol("awaiting approval");
 
 // scripts that should run in root package and linked package

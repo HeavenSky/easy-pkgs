@@ -485,6 +485,7 @@ async function extractTarball(pkg, options, workDir) {
 				);
 			return stagedDir;
 		} catch (err) {
+			if (err.code === "ABORT_ERR") throw err;
 			lastErr = err;
 			// 离线时缓存缺失不会因重试而改变, 直接失败
 			if (err.code === "EOFFLINE") break;
@@ -711,16 +712,21 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 		await utils.mkdirp(tmpDir);
 		const tmpFile = path.join(tmpDir, `${name}-${pkg.version}-${randomUUID()}.tgz`);
 		if (pkg.dist.runtimeTarball) tarballUrl = await runtimeArchiveUrl(pkg, options);
+		const output = createWriteStream(tmpFile);
 		const result = await get(
 			tarballUrl,
 			{
 				timeout: options.streamingTimeout || options.timeout,
 				followRedirect: true,
 				retry,
-				writeStream: createWriteStream(tmpFile),
+				writeStream: output,
 			},
 			options
-		);
+		).catch(async err => {
+			await closeStream(output);
+			await fs.rm(tmpFile, { force: true }).catch(() => {});
+			throw err;
+		});
 
 		if (result.status !== 200) {
 			throw new Error(

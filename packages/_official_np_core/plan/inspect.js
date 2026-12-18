@@ -35,7 +35,8 @@ function locate(root, parent, name) {
 		if (!fs.existsSync(file)) continue;
 		const real = fs.realpathSync(file);
 		if (!real.startsWith(root + path.sep)) return {};
-		return { dir: path.dirname(real), pkg: read(real) };
+		const placement = dir === parent ? "local" : dir === root ? "root" : "ancestor";
+		return { dir: path.dirname(real), pkg: read(real), placement };
 	}
 	return {};
 }
@@ -46,46 +47,127 @@ function request(name, raw) {
 	return parsed.subSpec || parsed;
 }
 
-exports.inspect = async ({ root, roots, settings, lock, fields, targets, frozen, warnings }) => {
-	const exists = await lock.exists(root);
-	if (frozen && !exists) throw new Error("missing lock");
-	const tree = exists ? await lock.read(root) : {};
+exports.inspect = async ({
+	root,
+	roots,
+	settings,
+	lock,
+	fields,
+	targets,
+	frozen,
+	lockEnabled,
+	members,
+	resolution,
+	selection,
+	flat,
+	ignoreScripts,
+	importFile,
+	importer,
+	warnings,
+}) => {
+	let tree = {};
+	let resolvePath;
+	if (importFile) {
+		const data = read(path.resolve(importFile));
+		if (flat) resolvePath = importer.createResolver(data);
+		else {
+			let conflicts = 0;
+			tree = importer.lockfileConverter(data, {
+				ignoreOptionalDependencies: true,
+				onConflict() {
+					conflicts++;
+				},
+			});
+			if (conflicts)
+				warnings.push(
+					conflicts + " conflicting npm lock entries; the first version is retained."
+				);
+		}
+	} else if (lockEnabled && (await lock.exists(root))) tree = await lock.read(root);
+	else if (frozen) throw new Error("missing lock");
 	const items = [];
 	const queue = [];
 	const visited = new Set();
+	const overrides = project.expand(read(path.join(root, "package.json")), settings, fields);
+	const transitive = ["optionalDependencies", "dependencies", "peerDependencies"].filter(
+		field =>
+			!(field === "optionalDependencies" && selection.omitTreeOptional) &&
+			!(field === "peerDependencies" && selection.omitPeers)
+	);
 	for (const dir of roots) {
 		const real = fs.realpathSync(dir);
 		if (real !== root && !real.startsWith(root + path.sep))
 			throw new Error("Workspace outside project");
-		const pkg = project.expand(read(path.join(real, "package.json")), settings, fields);
-		if (targets.length) project.targets(targets, pkg, fields);
-		queue.push({ pkg, dir, owner: path.relative(root, dir) || ".", direct: true });
-		if (pkg.overrides || pkg.resolutions)
-			warnings.push("Override rules require install-time resolution.");
+		const pkg =
+			real === root
+				? overrides
+				: project.expand(read(path.join(real, "package.json")), settings, fields);
+		if (targets.length) project.targets(targets, pkg, fields, members);
+		const resolve =
+			pkg.resolutions || overrides.overrides
+				? resolution(pkg, { pendingMessages: [] }, overrides)
+				: null;
+		queue.push({
+			pkg,
+			dir,
+			owner: path.relative(root, dir) || ".",
+			direct: true,
+			resolve,
+			ancestors: [],
+		});
 	}
 	for (const node of queue) {
-		const { pkg, dir, owner, direct } = node;
+		const { pkg, dir, owner, direct, resolve, ancestors } = node;
 		const seen = new Set();
-		for (const field of direct
-			? fields
-			: ["optionalDependencies", "dependencies", "peerDependencies"]) {
+		for (const field of direct ? fields : transitive) {
 			const deps = pkg[field] || {};
 			for (const name of Object.keys(deps).sort()) {
 				if (
 					!validName(name) ||
 					seen.has(name) ||
+					(field === "dependencies" &&
+						(direct
+							? flat && selection.omitted?.has("optional")
+							: selection.omitTreeOptional) &&
+						Object.prototype.hasOwnProperty.call(
+							pkg.optionalDependencies || {},
+							name
+						)) ||
 					(direct && targets.length && !targets.includes(name))
 				)
 					continue;
 				seen.add(name);
-				const spec = request(name, deps[name]);
-				const key = spec.registry ? lock.keyOf(name, deps[name]) : null;
-				const locked = key && tree[key];
+				const declared = request(name, deps[name]);
+				const choice =
+					declared.registry && resolve
+						? resolve(
+								{ name: declared.name, version: declared.fetchSpec },
+								ancestors,
+								undefined,
+								false
+							)
+						: {};
+				const spec = choice.overridden ? request(choice.name, choice.version) : declared;
+				const key = spec.registry ? lock.keyOf(spec.name, spec.fetchSpec) : null;
+				const imported =
+					resolvePath && key && field !== "peerDependencies"
+						? resolvePath(node.lockPath || "", name, spec)
+						: null;
+				const locked = imported?.manifest || (key && tree[key]);
 				const actual = locate(root, dir, name);
 				const installed = semver.valid(actual.pkg?.version);
 				const pinned = semver.valid(locked?.version);
 				const selected = direct && targets.includes(name);
 				const peer = field === "peerDependencies";
+				const reason = choice.overridden
+					? "override"
+					: peer
+						? "peer"
+						: selected
+							? "targeted-update"
+							: pinned
+								? "lock"
+								: spec.type;
 				const matches =
 					spec.registry &&
 					actual.pkg?.name === spec.name &&
@@ -103,10 +185,17 @@ exports.inspect = async ({ root, roots, settings, lock, fields, targets, frozen,
 								: matches && installed === pinned
 									? "reuse-candidate"
 									: "reconcile";
-				if (frozen && spec.registry && !pinned && !peer && field !== "optionalDependencies")
+				if (
+					(frozen || importFile) &&
+					spec.registry &&
+					!pinned &&
+					!peer &&
+					field !== "optionalDependencies"
+				)
 					throw new Error("missing lock entry");
+				const replacing = selection && pinned && pinned !== installed;
 				const scripts = actual.pkg?.scripts || {};
-				const id = actual.dir || key;
+				const id = imported?.pkgPath || (replacing ? key : actual.dir || key);
 				items.push({
 					[from]: node.id,
 					[to]: id,
@@ -121,22 +210,38 @@ exports.inspect = async ({ root, roots, settings, lock, fields, targets, frozen,
 							? semver.validRange(spec.fetchSpec)
 							: null,
 					action,
-					hasInstallScript: actual.pkg
-						? ["preinstall", "install", "postinstall"].some(
-								k => typeof scripts[k] === "string"
-							)
-						: null,
+					reason,
+					placement: actual.placement || null,
+					conflict: !!(
+						installed &&
+						spec.registry &&
+						((!matches && spec.type !== "tag") || (pinned && pinned !== installed))
+					),
+					...(ignoreScripts && { scripts: "ignored" }),
+					hasInstallScript:
+						actual.pkg && !replacing
+							? ["preinstall", "install", "postinstall"].some(
+									k => typeof scripts[k] === "string"
+								)
+							: locked?.hasInstallScript
+								? true
+								: null,
 				});
-				const child = actual.pkg || locked;
+				const child = replacing || (importFile && pinned) ? locked : actual.pkg || locked;
 				if (!child || !id || visited.has(id)) continue;
 				visited.add(id);
 				if (visited.size > 20000) throw new Error("graph exceeds limit");
 				queue.push({
 					id,
+					lockPath: imported?.pkgPath,
 					pkg: child,
-					dir: actual.dir,
-					owner: name + "@" + (installed || pinned || "?"),
+					dir: replacing ? undefined : actual.dir,
+					owner: name + "@" + (semver.valid(child.version) || "?"),
 					direct: false,
+					resolve,
+					ancestors: resolve
+						? [...ancestors, { name: spec.name, version: child.version }]
+						: [],
 				});
 			}
 		}
@@ -160,8 +265,63 @@ exports.why = (items, target) => {
 	return [...result];
 };
 
+exports.health = (root, cache, warnings) => {
+	const modules = path.join(root, "node_modules");
+	const queue = [modules];
+	let brokenLinks = 0;
+	let incomplete = 0;
+	let unreadable = 0;
+	const directory = dir => fs.existsSync(dir) && fs.lstatSync(dir).isDirectory();
+	if (directory(modules)) {
+		for (const dir of queue) {
+			for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+				const file = path.join(dir, item.name);
+				if (item.isSymbolicLink() && !fs.existsSync(file)) brokenLinks++;
+				if (
+					dir === modules &&
+					item.isDirectory() &&
+					(item.name.startsWith("@") || item.name === ".bin")
+				)
+					queue.push(file);
+			}
+		}
+		const pending = entry => !!entry && (entry.stage || entry.done === false);
+		const isolated = path.join(modules, ".np");
+		const flat = path.join(modules, ".npd");
+		const states = path.join(flat, ".npd-state");
+		try {
+			if (directory(isolated)) {
+				const data = read(path.join(isolated, ".np-state.json"));
+				incomplete += Object.values(data?.packages || {}).filter(pending).length;
+			}
+			if (directory(flat) && directory(states)) {
+				for (const item of fs.readdirSync(states, { withFileTypes: true })) {
+					if (!item.isDirectory()) continue;
+					if (pending(read(path.join(states, item.name, "state.json")))) incomplete++;
+				}
+			}
+		} catch {
+			unreadable++;
+		}
+	}
+	const crossVolume = fs.existsSync(cache)
+		? fs.statSync(cache).dev !== fs.statSync(directory(modules) ? modules : root).dev
+		: null;
+	const writeGuard = fs.existsSync(path.join(root, ".np-lock-write"));
+	if (crossVolume)
+		warnings.push("Cache and project use different volumes. Copies may replace clones.");
+	if (writeGuard) warnings.push("Check for another installer before inspecting .np-lock-write.");
+	if (brokenLinks || incomplete)
+		warnings.push(
+			"Broken links or unfinished stages found. Retry install after checking the lock and script policy."
+		);
+	if (unreadable) warnings.push("Installation state could not be fully inspected.");
+	return { crossVolume, brokenLinks, incomplete, writeGuard, unreadable };
+};
+
 exports.migration = (root, settings) => {
 	const rows = [];
+	const pkg = read(path.join(root, "package.json"));
 	for (const file of ["npm-shrinkwrap.json", "package-lock.json"]) {
 		const data = read(path.join(root, file));
 		if (!data) continue;
@@ -182,6 +342,30 @@ exports.migration = (root, settings) => {
 				? "explicit only; optional dependencies excluded"
 				: "unsupported",
 		});
+		if (![2, 3].includes(data.lockfileVersion)) continue;
+		const declarations = new Set();
+		for (const field of project.orderedFields(project.fields)) {
+			for (const [name, raw] of Object.entries(pkg[field] || {})) {
+				if (!validName(name) || declarations.has(name)) continue;
+				declarations.add(name);
+				const item = data.packages?.["node_modules/" + name];
+				const version = semver.valid(item?.version);
+				const range = typeof raw === "string" && semver.validRange(raw);
+				const conflict = !!(version && range && !semver.satisfies(version, range));
+				const action = !item
+					? "missing"
+					: item.link
+						? "review-link"
+						: item.optional || field === "optionalDependencies"
+							? "excluded-optional"
+							: conflict
+								? "range-conflict"
+								: !version || !range || !item.integrity
+									? "review"
+									: "candidate";
+				rows.push({ file, name, field, version, conflict, action });
+			}
+		}
 	}
 	const known = [
 		"packages",

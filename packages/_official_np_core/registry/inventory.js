@@ -3,6 +3,72 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
+const raw = require("../store/raw");
+
+// 归档路径只用于匹配, 文件只从通过 scan 的本地目录读取.
+async function compareTree(archive, src, files) {
+	const expected = new Map();
+	let bytes = 0;
+	let invalid = false;
+	await require("tar").list({
+		file: archive,
+		strict: true,
+		onentry(entry) {
+			if (entry.type === "Directory") return;
+			const name = entry.path.split("/").slice(1).join("/");
+			bytes += entry.size;
+			if (
+				entry.type !== "File" ||
+				bytes > files.size ||
+				expected.size >= files.entries.length
+			) {
+				invalid = true;
+				return;
+			}
+			const hash = createHash("sha256");
+			entry.on("data", chunk => hash.update(chunk));
+			entry.on("end", () => expected.set(name, hash.digest("hex")));
+		},
+	});
+	if (invalid || bytes !== files.size) return false;
+	for (const { file, directory } of files.entries) {
+		if (directory) continue;
+		const hash = createHash("sha256");
+		const name = file.split(path.sep).join("/");
+		for await (const chunk of fs.createReadStream(path.join(src, file), {
+			flags: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+		}))
+			hash.update(chunk);
+		if (expected.get(name) !== hash.digest("hex")) return false;
+		expected.delete(name);
+	}
+	return !expected.size;
+}
+
+async function inspectSlot(dir, archives, row) {
+	const id = path.basename(dir);
+	const src = path.join(dir, "tree");
+	const slot = archives.get(id);
+	let reason = "missingArchive";
+	try {
+		const hit =
+			slot &&
+			raw.inspect({ dir, src, id, archive: slot.file }, slot, code => {
+				reason = code;
+			});
+		if (hit) {
+			if (await compareTree(slot.file, src, hit.files)) {
+				row.treesVerified++;
+				return;
+			}
+			reason = "content";
+		}
+	} catch {
+		reason = "unreadable";
+	}
+	row.mismatch++;
+	row.reasons[reason] = (row.reasons[reason] || 0) + 1;
+}
 
 async function verify(file) {
 	const match = /-([0-9a-f]{40}|[0-9a-f]{64})\.tgz$/.exec(file);
@@ -32,17 +98,29 @@ async function verify(file) {
 
 exports.scan = async (root, check) => {
 	const rows = [];
+	const archives = new Map();
 	for (const layer of ["np-manifests", "np-tgz", "np-content", "np-store"]) {
 		const row = {
 			layer,
 			files: 0,
 			bytes: 0,
+			allocatedBytes: 0,
 			verified: 0,
 			mismatch: 0,
 			unchecked: 0,
 			skipped: 0,
 		};
-		const queue = [path.join(root, layer)];
+		const base = path.join(root, layer);
+		const store = layer === "np-store";
+		if (store)
+			Object.assign(row, {
+				treesVerified: 0,
+				reasons: {},
+				quarantinedBytes: 0,
+				stagingBytes: 0,
+				lastUseMs: null,
+			});
+		const queue = [base];
 		for (const dir of queue) {
 			let entries;
 			try {
@@ -58,6 +136,13 @@ exports.scan = async (root, check) => {
 			for (const entry of entries) {
 				const file = path.join(dir, entry.name);
 				if (entry.isDirectory()) {
+					if (
+						check &&
+						store &&
+						dir === path.join(base, "v1") &&
+						/^[a-f0-9]{64}$/.test(entry.name)
+					)
+						await inspectSlot(file, archives, row);
 					queue.push(file);
 					continue;
 				}
@@ -73,7 +158,31 @@ exports.scan = async (root, check) => {
 					}
 					row.files++;
 					row.bytes += stat.size;
+					if (typeof stat.blocks === "number") row.allocatedBytes += stat.blocks * 512;
+					else row.allocatedBytes = null;
+					if (store) {
+						const [version, id, marker] = path.relative(base, file).split(path.sep);
+						if (
+							version === "v1" &&
+							/^[a-f0-9]{64}$/.test(id) &&
+							marker === "complete.json" &&
+							path.dirname(dir) === path.join(base, version)
+						)
+							row.lastUseMs = Math.max(row.lastUseMs || 0, stat.mtimeMs);
+						if (/^[a-f0-9]{64}\.invalid-/.test(id)) row.quarantinedBytes += stat.size;
+						if (/^[a-f0-9]{64}\.tmp-/.test(id)) row.stagingBytes += stat.size;
+					}
 					const state = check && layer === "np-tgz" ? await verify(file) : "unchecked";
+					if (state === "verified") {
+						const match = /^(.+)-([a-f0-9]{64})\.tgz$/.exec(entry.name);
+						const name = path.relative(base, dir).split(path.sep).join("/");
+						if (match)
+							archives.set(raw.slot(name, match[1], match[2]), {
+								name,
+								version: match[1],
+								file,
+							});
+					}
 					row[state]++;
 				} catch {
 					row.skipped++;

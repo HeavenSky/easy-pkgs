@@ -22,7 +22,7 @@ function normalizeWorkspaceProtocol(deps, workspaceNames) {
 }
 
 // 选取根项目要安装的字段时的优先顺序: 同名依赖取先出现的字段, 与 npm 一致 optionalDependencies 覆盖 dependencies
-const FIELD_ORDER = ["optionalDependencies", "dependencies", "peerDependencies"];
+const { orderedFields } = require("./_core/spec/project");
 
 // rootFields: 命令行 --only / --include / --omit 选出的根项目字段, 只对根项目与 workspace 生效; 不传时按 npm 默认
 module.exports = function dependencies(pkg, options, nested, rootFields = null) {
@@ -80,11 +80,7 @@ module.exports = function dependencies(pkg, options, nested, rootFields = null) 
 function select(pkg, nested, rootFields) {
 	const workspaceNames = new Set();
 	const selected = {};
-	const fields = [
-		...FIELD_ORDER.filter(field => rootFields.includes(field)),
-		...rootFields.filter(field => !FIELD_ORDER.includes(field) && field !== "devDependencies"),
-		...(rootFields.includes("devDependencies") ? ["devDependencies"] : []),
-	];
+	const fields = orderedFields(rootFields);
 	for (const field of fields) {
 		const deps = normalizeWorkspaceProtocol(pkg[field] || {}, workspaceNames);
 		for (const name in deps) {

@@ -5,6 +5,7 @@ const schedule = require("./schedule");
 const prefetch = require("./prefetch");
 // 服务端可以返回任意 manifest 字段, 并发状态不可取自 manifest.
 const refreshes = Symbol("refreshes");
+const selections = Symbol("selections");
 
 module.exports = async function selectMetadata(pkg, options, services) {
 	const { getFullPackageMeta, mirrorFor, utils, debug } = services;
@@ -48,6 +49,7 @@ module.exports = async function selectMetadata(pkg, options, services) {
 			const job = load(flags)
 				.then(data => {
 					Object.assign(packageMeta, data, {
+						[selections]: new Map(),
 						[key]: true,
 						allVersions: Object.keys(data.versions),
 					});
@@ -65,12 +67,20 @@ module.exports = async function selectMetadata(pkg, options, services) {
 		spec = "latest";
 	}
 
-	let distTags = packageMeta["dist-tags"];
-	const pickVersion = () =>
-		utils.findMaxSatisfyingVersion(spec, distTags, packageMeta.allVersions, {
-			versions: packageMeta.versions,
-			implicitTag,
-		});
+	const pickVersion = () => {
+		const cache = packageMeta[selections] || (packageMeta[selections] = new Map());
+		const key = JSON.stringify([spec, implicitTag]);
+		if (!cache.has(key)) {
+			const picked = utils.findMaxSatisfyingVersion(
+				spec,
+				packageMeta["dist-tags"],
+				packageMeta.allVersions,
+				{ versions: packageMeta.versions, implicitTag }
+			);
+			cache.set(key, picked);
+		}
+		return cache.get(key);
+	};
 
 	let realPkgVersion = pickVersion();
 	// preferOffline 直接用了缓存的 manifest: 缓存里没有需要的版本时联网重新校验一次
@@ -82,7 +92,6 @@ module.exports = async function selectMetadata(pkg, options, services) {
 	) {
 		try {
 			await refresh("revalidated", { revalidate: true });
-			distTags = packageMeta["dist-tags"];
 			realPkgVersion = pickVersion();
 		} catch (err) {
 			if (err.code === "ABORT_ERR") throw err;
@@ -94,12 +103,11 @@ module.exports = async function selectMetadata(pkg, options, services) {
 	if (missing && !options.offline && mirrorFor(pkg.name, options) && !packageMeta.fromOfficial) {
 		try {
 			await refresh("fromOfficial", { officialOnly: true });
-			distTags = packageMeta["dist-tags"];
 			realPkgVersion = pickVersion();
 		} catch (err) {
 			if (err.code === "ABORT_ERR") throw err;
 			debug("[%s] refetch manifests from official registry error: %s", pkg.name, err.message);
 		}
 	}
-	return { packageMeta, realPkgVersion, distTags };
+	return { packageMeta, realPkgVersion, distTags: packageMeta["dist-tags"] };
 };

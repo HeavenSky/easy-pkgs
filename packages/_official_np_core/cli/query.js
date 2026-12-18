@@ -19,7 +19,7 @@ const usage = {
 	view: "view <name[@range]> [--offline] [--registry=<url>]",
 	ping: "ping [--registry=<url>]",
 	migrate: "migrate --dry-run",
-	install: "install --dry-run",
+	install: "install --dry-run [--only=prod] [--include=<type>] [--omit=<type>]",
 	update: "update --package=<name> --dry-run",
 };
 
@@ -50,6 +50,7 @@ function settings(services, pkg, pnpm, override) {
 	return {
 		registry,
 		cache,
+		lockfile,
 		rows: [
 			{ key: "registry", value: new URL(registry).origin, source },
 			{ key: "lockfile", value: lockfile, source: lockSource },
@@ -117,13 +118,22 @@ async function registryQuery(command, arg, cfg, services, offline) {
 }
 
 async function query(command, args, services, warnings) {
+	const plan = ["install", "update", "deps"].includes(command);
+	const typeArgs = ["only", "include", "omit", "exclude"];
+	if (plan) {
+		args = [...args];
+		for (let i = 0; i < args.length; i++) {
+			if (!typeArgs.some(key => args[i] === "--" + key)) continue;
+			check(args[i + 1] && !args[i + 1].startsWith("-"));
+			args[i] += "=" + args.splice(i + 1, 1)[0];
+		}
+	}
 	const flags = args.filter(arg => arg.startsWith("-"));
 	const positional = args.filter(arg => !arg.startsWith("-"));
 	const [arg, key] = positional;
 	const preview = flags.includes("--dry-run");
 	const offline = flags.includes("--offline");
 	const remote = command === "ping" || command === "view";
-	const plan = ["install", "update", "deps"].includes(command);
 	const read = name =>
 		flags
 			.filter(flag => flag.startsWith("--" + name + "="))
@@ -133,10 +143,26 @@ async function query(command, args, services, warnings) {
 			flag =>
 				flag === "--json" ||
 				((plan || remote) && flag === "--offline") ||
-				(remote && flag.startsWith("--registry=")) ||
+				((remote || plan) && flag.startsWith("--registry=")) ||
+				(command === "install" && flag.startsWith("--from-package-lock=")) ||
 				((plan || command === "cache" || command === "migrate") && flag === "--dry-run") ||
 				(plan &&
-					(flag === "--ignore-scripts" ||
+					([
+						"--ignore-scripts",
+						"--production",
+						"--prod",
+						"--prefer-offline",
+						"--refresh-cache",
+						"--lockfile",
+						"--no-lockfile",
+						"--no-cache",
+						"--detail",
+					].includes(flag) ||
+						typeArgs.some(
+							key => flag.startsWith("--" + key + "=") && flag.split("=")[1]
+						) ||
+						(services.utils.readWorkspaces &&
+							["--ws", "--workspaces"].includes(flag)) ||
 						flag === "--frozen-lockfile" ||
 						flag.startsWith("--workspace="))) ||
 				(command === "update" && flag.startsWith("--package="))
@@ -178,7 +204,7 @@ async function query(command, args, services, warnings) {
 			);
 		if (arg === "verify")
 			warnings.push(
-				"Only archive digest keys are checked; this does not authenticate the source."
+				"Checks archive digest keys and v1 trees against those archives, not source authenticity."
 			);
 		return require("../registry/inventory").scan(cfg.cache, arg === "verify");
 	}
@@ -193,8 +219,16 @@ async function query(command, args, services, warnings) {
 		);
 		if (layouts.length > 1) warnings.push("Mixed layouts. Use a separate clean project copy.");
 		if (locked) await services.lock.read(root);
+		const health = graph.health(root, cfg.cache, warnings);
 		return [
-			{ node: process.version, project: fs.existsSync(pkgFile), locked, foreign, layouts },
+			{
+				node: process.version,
+				project: fs.existsSync(pkgFile),
+				locked,
+				foreign,
+				layouts,
+				...health,
+			},
 		];
 	}
 	check(fs.existsSync(pkgFile), "Run inside a project with package.json.");
@@ -203,35 +237,70 @@ async function query(command, args, services, warnings) {
 		return graph.migration(root, pnpm);
 	}
 	const targets = read("package");
+	if (read("workspace").length)
+		check(
+			services.utils.readWorkspaces,
+			"Use np-x install --workspace=<name> in a clean layout."
+		);
+	if (plan)
+		project.selection(
+			command === "deps" ? "install" : command,
+			args,
+			!!services.utils.readWorkspaces
+		);
 	if (command === "update")
 		check(preview && targets.length, "Preview requires update --package=<name> --dry-run.");
 	const selectors = read("workspace");
+	const allMembers = flags.includes("--ws") || flags.includes("--workspaces");
+	check(!allMembers || !selectors.length);
+	let members;
 	let roots = [root];
-	if (
-		selectors.length ||
-		info.workspaceName ||
-		(services.utils.readWorkspaces && !targets.length)
-	) {
+	if (selectors.length || info.workspaceName || services.utils.readWorkspaces) {
 		check(
 			services.utils.readWorkspaces,
 			"Use np-x install --workspace=<name> in a clean layout."
 		);
 		const { workspacesMap } = await services.utils.readWorkspaces(root);
-		if (selectors.length || info.workspaceName) {
+		members = workspacesMap;
+		if (allMembers) {
+			check(members.size);
+			roots = [...members.values()].map(member => member.root);
+		} else if (selectors.length || info.workspaceName) {
 			const names = project.members(
 				root,
 				workspacesMap,
 				selectors.length ? selectors : [info.workspaceName]
 			);
 			roots = names.map(name => workspacesMap.get(name).root);
-		} else roots.push(...[...workspacesMap.values()].map(info => info.root));
+		} else if (!targets.length)
+			roots.push(...[...workspacesMap.values()].map(info => info.root));
 	}
-	if (plan)
+	const frozen = flags.includes("--frozen-lockfile");
+	check(!(offline && flags.includes("--no-cache")), "--offline requires the disk cache.");
+	const argv = require("minimist")(flags, { string: typeArgs });
+	const selection = project.dependencyPlan(argv, services.types);
+	const fields = plan ? project.orderedFields(selection.rootFields) : project.fields;
+	const lockEnabled =
+		!plan || (argv.lockfile ?? (frozen || (services.defaults.lockfile ?? cfg.lockfile)));
+	const imports = read("from-package-lock");
+	check(
+		!imports.length || (imports.length === 1 && imports[0] && !frozen),
+		"Use one --from-package-lock=<file> without --frozen-lockfile."
+	);
+	if (plan) {
+		check(!frozen || lockEnabled, "--frozen-lockfile requires an enabled lockfile.");
+		const declaring = [pkg, ...Array.from(members?.values() || [], member => member.package)];
+		for (const type of [...selection.only, ...selection.include, ...selection.omit]) {
+			check(
+				services.types.TYPE_FIELDS[type] ||
+					declaring.some(p => p[services.types.fieldOf(type)]),
+				"Unknown dependency type in this project."
+			);
+		}
 		warnings.push(
-			"Local evidence only: downloads, overrides, script approval and final placement require installation."
+			"Local evidence only: downloads, script approval and final placement require installation."
 		);
-	const fields =
-		command === "list" || command === "why" ? project.fields : project.fields.slice(0, 3);
+	}
 	const rows = await graph.inspect({
 		root,
 		roots,
@@ -239,7 +308,15 @@ async function query(command, args, services, warnings) {
 		lock: services.lock,
 		fields,
 		targets,
-		frozen: flags.includes("--frozen-lockfile"),
+		frozen,
+		lockEnabled,
+		importFile: imports[0],
+		importer: services.importer,
+		members,
+		resolution: services.resolution,
+		selection: plan && selection,
+		flat: !services.utils.readWorkspaces,
+		ignoreScripts: flags.includes("--ignore-scripts"),
 		warnings,
 	});
 	if (command !== "why") return rows;
@@ -265,7 +342,10 @@ exports.run = async (command, args, bin, load) => {
 		report.items = await query(command, args, load(), report.warnings);
 		report.summary.count = report.items.length;
 		if (report.items.some(row => row.mismatch))
-			check(false, "Cache digest mismatch. Re-fetch affected packages.");
+			check(
+				false,
+				"Cache digest mismatch. Check the affected layer and re-fetch affected packages."
+			);
 	} catch (err) {
 		report.status = "error";
 		report.errors.push(

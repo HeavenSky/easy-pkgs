@@ -200,6 +200,11 @@ module.exports = (pkg, options, overridesPkg = pkg) => {
 	};
 	const nestedRules = overrideRules.filter(rule => rule.parents.length);
 	resolve.hasNestedOverrides = nestedRules.length > 0;
+	resolve.mayOverride = pkg =>
+		resolutionMap.has(pkg.name) ||
+		overrideRules.some(
+			rule => rule.name === pkg.name && specIntersects(pkg.version, rule.keySpec)
+		);
 	resolve.instanceSuffix = (ancestors, pkg) => {
 		if (!nestedRules.length) return;
 		const chain = pkg ? [...ancestors, pkg] : ancestors;

@@ -131,6 +131,54 @@ test("同会话并发只请求一次, 失败通知全部等待者后可重试, �
 	assert.deepEqual(a.events.eventNames(), []);
 });
 
+test("选版按隐式标签与显式标签隔离, 重复范围只求值一次", async () => {
+	const { default: select } = await import("../packages/_official_np_core/registry/metadata.js");
+	const options = { cache: {}, events: { emit() {} }, offline: true };
+	let calls = 0;
+	const services = {
+		getFullPackageMeta: async () => ({
+			versions: { "1.0.0": {}, "2.0.0": {} },
+			"dist-tags": { latest: "2.0.0" },
+		}),
+		utils: {
+			findMaxSatisfyingVersion(spec, tags, versions, { implicitTag }) {
+				calls++;
+				return implicitTag ? "1.0.0" : tags[spec];
+			},
+		},
+	};
+	for (const fetchSpec of ["*", "latest", "*", "latest"]) {
+		const result = await select({ name: "fixture", fetchSpec }, options, services);
+		assert.equal(result.realPkgVersion, fetchSpec === "*" ? "1.0.0" : "2.0.0");
+	}
+	assert.equal(calls, 2);
+});
+
+test("复制预算按字节排队, 超大任务独占后释放, 饱和的前台队列不接收预取", async () => {
+	const { createQueue, run } = await import("../packages/_official_np_core/registry/schedule.js");
+	const queue = createQueue(4, 4, undefined, 10);
+	const order = [];
+	let finish;
+	const slow = queue(
+		"a",
+		() =>
+			new Promise(resolve => {
+				finish = resolve;
+			}),
+		8
+	);
+	const next = [3, 100, 1].map(bytes => queue("b", () => order.push(bytes), bytes));
+	await Promise.resolve();
+	assert.deepEqual(order, []);
+	finish();
+	await Promise.all([slow, ...next]);
+	assert.deepEqual(order, [3, 100, 1]);
+	const options = { cache: {} };
+	const jobs = Array.from({ length: 10 }, () => run(options, "archive", "x", () => 1));
+	assert.equal(await run(options, "archive", "x", () => assert.fail("预取不应启动"), true), null);
+	await Promise.all(jobs);
+});
+
 test("共用目录不作为包安装, 每个源码模块都进入构建白名单", () => {
 	const dir = path.join(import.meta.dirname, "../packages/_official_np_core");
 	const entries = fs.readdirSync(dir, { recursive: true });

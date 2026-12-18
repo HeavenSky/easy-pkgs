@@ -110,16 +110,36 @@ module.exports = utils => {
 		if (snapshot && previous !== snapshot.text) throw conflict();
 		const stat = previous === null ? null : await fs.lstat(file);
 		if (stat && !stat.isFile()) throw conflict();
-		const stage = await fs.mkdtemp(path.join(root, ".np-lock-"));
-		const next = path.join(stage, LOCKFILE_NAME);
+		const guard = path.join(root, ".np-lock-write");
 		try {
-			await fs.writeFile(next, content, { flag: "wx", mode: stat ? stat.mode : 0o666 });
+			await fs.mkdir(guard, { mode: 0o700 });
+		} catch (err) {
+			if (err.code !== "EEXIST") throw err;
+			throw utils.userError(
+				"np-lock.json is being written. Retry after other installs finish. If interrupted, check .np-lock-write before removing the stale guard."
+			);
+		}
+		const next = path.join(guard, LOCKFILE_NAME);
+		let created = false;
+		try {
+			if ((await read()) !== previous) throw conflict();
+			const handle = await fs.open(next, "wx", stat ? stat.mode : 0o666);
+			created = true;
+			try {
+				await handle.writeFile(content);
+			} finally {
+				await handle.close();
+			}
 			if ((await read()) !== previous) throw conflict();
 			if (previous === null) await fs.link(next, file);
-			else await fs.rename(next, file);
+			else {
+				await fs.rename(next, file);
+				created = false;
+			}
 			return true;
 		} finally {
-			await fs.rm(stage, { recursive: true, force: true });
+			if (created) await fs.unlink(next);
+			await fs.rmdir(guard);
 		}
 	};
 	return lock;

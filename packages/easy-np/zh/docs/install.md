@@ -35,10 +35,10 @@ Fish、PowerShell 和 Elvish 也可以生成脚本。先检查输出，再按需
 
 在项目目录中运行下列命令。查询可以加 `--json`，标准输出只返回一个带 `schemaVersion` 的文档。
 
-1. 用 `np-x list` 对照实际版本与锁定版本，`np-x why lodash` 查看本地能追溯的引入链。用 `np-x deps` 或 `np-x install --dry-run` 查看本地计划，不联网、不装包、不运行脚本。缺少证据时会显示待解析或未求值；这不是最终下载量或脚本审批结果。
+1. 用 `np-x list` 对照实际版本与锁定版本，`np-x why lodash` 查看引入链、版本依据和冲突。用 `np-x install --only=prod --dry-run` 预览生产依赖。预览和安装共用字段筛选、覆盖规则及显式 npm 锁解析器。预览不联网、不装包、不执行脚本；缺少的证据、最终布局和脚本审批仍需安装时确认。
 2. 用 `np-x update --package=lodash --dry-run` 预览，去掉 `--dry-run` 后仅在声明范围内更新这个直接依赖。可重复传 `--package`，仅支持无歧义的 registry 依赖。原有不带 `--package` 的 `update` 仍会清理并重装。
-3. 用 `np-x doctor` 检查锁和布局，`np-x migrate --dry-run` 查看 npm 锁与 pnpm 配置的兼容性线索，不转换或删除文件。用 `np-x config list` 或 `np-x config get registry` 检查非敏感配置。源地址只显示协议、主机和端口。
-4. 用 `np-x cache status` 检查各层文件数和大小，`np-x cache verify` 检查压缩包与摘要键是否一致，不验证来源真实性。`np-x cache clean --dry-run` 只预览，保留全部现有缓存。
+3. 用 `np-x doctor` 检查锁冲突、损坏的链接、未完成的安装和跨卷复制。如果提示 `.np-lock-write`，请先等其他安装结束再重试。只有确认写入已中断且没有安装进程时，才检查并移除残留的写锁目录。用 `np-x migrate --dry-run` 逐项检查 npm 锁中的直接依赖和 pnpm 配置，不转换或删除文件。用 `np-x config list` 或 `np-x config get registry` 查看非敏感配置。源地址只显示协议、主机和端口。
+4. 用 `np-x cache status` 查看各层大小、隔离和暂存文件占用。分配的磁盘块可能共享，不能当作可回收空间。`np-x cache verify` 校验归档摘要并逐文件对比共享原始树，可能耗时较长，不验证来源真实性。`np-x cache clean --dry-run` 只预览，不删除缓存。
 5. 只有显式运行 `np-x ping` 或 `np-x view lodash@^4` 才会查询源。给 `view` 加 `--offline` 只读本地元数据，缺失时会报错。
 
 `pnpm-workspace.yaml` 或根清单的 `pnpm` 字段可定义 `catalog` 和 `catalogs`。例如用 `catalog: { lodash: "^4" }` 定义范围，依赖声明写 `"lodash": "catalog:"`；用 `catalog:stable` 引用 `catalogs.stable`。安装保留原引用，按实际范围查锁，缺少条目或循环引用会报错。

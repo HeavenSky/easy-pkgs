@@ -45,9 +45,60 @@ const manifest = { name: "bench-leaf", version: "1.0.0", bin: { leaf: "index.js"
 const source =
 	'#!/usr/bin/env node\nmodule.exports = "leaf"; if (require.main === module) console.log("leaf");\n';
 const results = [];
+const scriptedRows = [];
 const profiles = [];
 const crossChecks = [];
 const packages = ["easy-np", "easy-npd"];
+
+// 只运行自建项目的根脚本. 在同一成员目录运行新旧版, 避免依赖基线没有的选择器.
+async function scripted(pkg, root, round, workspace) {
+	const project = fs.mkdtempSync(path.join(tmp, "scripted-"));
+	const home = fs.mkdtempSync(path.join(tmp, "home-"));
+	const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, TMPDIR: tmp };
+	const save = (dir, data) => {
+		fs.mkdirSync(dir, { recursive: true });
+		fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(data));
+	};
+	const member = n => path.join(project, "packages", "member-" + n);
+	const cwd = workspace ? member(0) : project;
+	if (workspace) {
+		save(project, { name: "root", private: true, workspaces: ["packages/*"] });
+		for (let i = 1; i < 64; i++)
+			save(member(i), {
+				name: "member-" + i,
+				version: "1.0.0",
+				dependencies: { unselected: "1" },
+			});
+	}
+	save(cwd, {
+		name: "member-0",
+		version: "1.0.0",
+		dependencies: { "bench-leaf": "^1" },
+		scripts: {
+			postinstall: `node -e "require('fs').appendFileSync('done',require('bench-leaf'))"`,
+		},
+	});
+	requests.length = 0;
+	const start = performance.now();
+	await run(
+		process.execPath,
+		[path.join(root, pkg, "bin/x.js"), "install", "--registry=" + registry.prefix],
+		{ cwd, env, timeout: 30000 }
+	);
+	const ms = performance.now() - start;
+	assert.equal(fs.readFileSync(path.join(cwd, "done"), "utf8"), "leaf");
+	assert.ok(!requests.some(url => url.includes("unselected")));
+	const phase = workspace ? "member-of-64" : "root-script";
+	if (round)
+		scriptedRows.push({
+			pkg,
+			variant: roots.indexOf(root),
+			round,
+			phase,
+			ms,
+			requests: [...requests],
+		});
+}
 
 async function sample(pkg, root, round) {
 	const cwd = fs.mkdtempSync(path.join(tmp, "project-"));
@@ -87,13 +138,13 @@ async function sample(pkg, root, round) {
 		const entry = path.join(modules, "bench-leaf/index.js");
 		assert.equal(fs.readFileSync(entry, "utf8"), source);
 		assert.equal(createRequire(path.join(cwd, "app.js"))("bench-leaf"), "leaf");
+		const windows = process.platform === "win32";
 		assert.equal(
-			execFileSync(path.join(modules, ".bin/leaf"), {
-				cwd,
-				env,
-				timeout: 5000,
-				encoding: "utf8",
-			}).trim(),
+			execFileSync(
+				windows ? "cmd.exe" : path.join(modules, ".bin/leaf"),
+				windows ? ["/d", "/c", "node_modules\\.bin\\leaf.cmd"] : [],
+				{ cwd, env, timeout: 5000, encoding: "utf8" }
+			).trim(),
 			"leaf"
 		);
 		const content = fs.readFileSync(lock, "utf8");
@@ -157,8 +208,11 @@ try {
 	registry.prefix = "http://127.0.0.1:" + registry.server.address().port + "/";
 	for (const pkg of packages) {
 		for (let round = 0; round <= 7; round++) {
-			for (const root of round % 2 ? roots : [...roots].reverse())
+			for (const root of round % 2 ? roots : [...roots].reverse()) {
 				await sample(pkg, root, round);
+				await scripted(pkg, root, round, false);
+				if (pkg === "easy-np") await scripted(pkg, root, round, true);
+			}
 		}
 		assert.equal(
 			new Set(results.filter(row => row.pkg === pkg).map(row => row.fingerprint)).size,
@@ -166,7 +220,9 @@ try {
 		);
 	}
 	const summary = Object.entries(
-		Object.groupBy(results, row => [row.pkg, row.variant, row.phase].join("/"))
+		Object.groupBy([...results, ...scriptedRows], row =>
+			[row.pkg, row.variant, row.phase].join("/")
+		)
 	).map(([key, rows]) => {
 		const times = rows.map(row => row.ms).sort((a, b) => a - b);
 		return { key, medianMs: times[3], minMs: times[0], maxMs: times[6] };
@@ -184,6 +240,7 @@ try {
 				crossChecks,
 				profiles,
 				results,
+				scriptedRows,
 			},
 			null,
 			2

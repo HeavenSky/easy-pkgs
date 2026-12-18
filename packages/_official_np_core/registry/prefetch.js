@@ -7,6 +7,7 @@ const { Transform, pipeline } = require("node:stream");
 const { promisify } = require("node:util");
 const raw = require("../store/raw");
 const digest = require("./digest");
+const schedule = require("./schedule");
 const sessionKey = Symbol("prefetch");
 const MAX_TASKS = 2;
 const MAX_ARCHIVE_BYTES = 4 * 1024 * 1024;
@@ -91,7 +92,15 @@ async function prepare(name, request, locked, key, options, services, state) {
 	if (services.get.authenticated(pkg.dist.tarball, options)) return;
 	const id = archiveKey(pkg);
 	if (state.archives.has(id)) return;
-	const job = warmArchive(pkg, options, services).catch(() => {});
+	const job = schedule
+		.run(
+			options,
+			"archive",
+			services.registryFor(name, options),
+			() => warmArchive(pkg, options, services),
+			true
+		)
+		.catch(() => {});
 	state.archives.set(id, job);
 	try {
 		await job;
@@ -165,8 +174,19 @@ exports.children = (parent, options, services) => {
 				continue;
 			state.seen.add(key);
 			if (!locked) {
-				const task = services
-					.getFullPackageMeta(name, { ...options, timeout: TIMEOUT_MS, prefetch: true })
+				const task = schedule
+					.run(
+						options,
+						"metadata",
+						services.identity(name, options),
+						() =>
+							services.getFullPackageMeta(name, {
+								...options,
+								timeout: TIMEOUT_MS,
+								prefetch: true,
+							}),
+						true
+					)
 					.then(meta => (meta?.versions && meta["dist-tags"] ? meta : null))
 					.catch(() => null);
 				state.metadata.set(key, task);

@@ -99,18 +99,32 @@ exports.createCli = ({
 			}
 			return require("./completions").generate(params, bin, list, options);
 		}
+		return dispatch(cmd, params);
+	}
+
+	function dispatch(cmd, params) {
 		const end = params.indexOf("--");
 		const flags = end < 0 ? params : params.slice(0, end);
 		const preview =
 			["install", "update"].includes(cmd.name) &&
 			flags.some(flag => /^--(?:no-)?dry-run(?:=|$)/.test(flag));
 		if (cmd.query || preview) {
-			return require("./query").run(cmd.name, params, bin, services);
+			return require("./query").run(cmd.name, params, profile.bin(), services);
 		}
-		if (
-			["install", "update", "uninstall"].includes(cmd.name) &&
-			flags.some(flag => /^--(?:no-)?(?:workspace|package)(?:=|$)/.test(flag))
-		) {
+		const invalidWorkspace = flags.some(
+			flag =>
+				/^--(?:no-)?(?:workspaces|ws)(?:=|$)/.test(flag) &&
+				(!options.install.alias.ws ||
+					(flag.includes("=") && !/=(?:true|false)$/.test(flag)))
+		);
+		if (invalidWorkspace) {
+			console.error(
+				profile.bin() + ": Use np-x install --workspace=<name> in a clean workspace layout."
+			);
+			process.exitCode = 1;
+			return;
+		}
+		if (flags.some(flag => /^--(?:no-)?(?:workspace|package)(?:=|$)/.test(flag))) {
 			try {
 				const choice = require("../spec/project").selection(
 					cmd.name,
@@ -121,7 +135,7 @@ exports.createCli = ({
 					return handlers.install(choice.rest, choice);
 				}
 			} catch (err) {
-				console.error(bin + ": " + err.message);
+				console.error(profile.bin() + ": " + err.message);
 				process.exitCode = 1;
 				return;
 			}
@@ -130,5 +144,5 @@ exports.createCli = ({
 	}
 
 	// 简写入口必须保留从父脚本继承的 profile.
-	return { main, run: (name, args) => handlers[find(name).name](args) };
+	return { main, run: (name, args) => dispatch(find(name), args) };
 };

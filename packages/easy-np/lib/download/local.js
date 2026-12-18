@@ -53,6 +53,7 @@ async function localFolder(filepath, pkg, options, meta, suffix) {
 			});
 			tarball = await packedTarball(tmpDir);
 		} catch (err) {
+			if (err.code === "ABORT_ERR") throw err;
 			options.console.warn(
 				`[np:download:local] install ${pkg.displayName} from local folder ${filepath} with npm pack failed(${err.message}), use copy${stderrTail(err)}`
 			);

@@ -28,6 +28,7 @@ const installState = require("./install_state");
 const utility = require("utility");
 const config = require("./config");
 const get = require("./get");
+const schedule = require("./_core/registry/schedule");
 
 exports.exists = async filepath => {
 	try {
@@ -460,11 +461,19 @@ exports.runScript = async (pkgDir, script, options) => {
 	}
 	try {
 		// 后台执行时收集输出, 失败时写入日志文件; stdin 保持 ignore, 等待输入的脚本不会挂起
-		return await runscript(script, {
+		const runOptions = {
 			cwd: pkgDir,
 			env,
 			stdio: foreground ? "inherit" : ["ignore", "pipe", "pipe"],
-		});
+		};
+		if (schedule.signal())
+			return await exports.spawnWithTimeout(script, [], {
+				...runOptions,
+				name: "lifecycle",
+				shell: true,
+				timeout: schedule.LIFECYCLE_TIMEOUT_MS,
+			});
+		return await runscript(script, runOptions);
 	} catch (err) {
 		if (ignoreError) {
 			options.console.info("[npd:runScript] ignore runscript error: %s", err);
@@ -616,6 +625,7 @@ exports.spawnWithTimeout = (
 	{ cwd, env, timeout, name, shell, stdio = ["ignore", "pipe", "pipe"] }
 ) => {
 	return new Promise((resolve, reject) => {
+		schedule.check();
 		const child = cp.spawn(cmd, args, {
 			cwd,
 			env,
@@ -626,6 +636,9 @@ exports.spawnWithTimeout = (
 		});
 		const killTree = () => exports.killProcessTree(child.pid);
 		const untrack = exports.trackChildProcess(child.pid);
+		const detach = schedule.onAbort(schedule.signal(), () =>
+			exports.killProcessTree(child.pid)
+		);
 		let stdout = "";
 		let stderr = "";
 		let timedOut = false;
@@ -640,8 +653,11 @@ exports.spawnWithTimeout = (
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
+			detach();
 			untrack();
+			if (schedule.signal()?.aborted) err = schedule.cancelled();
 			if (err) {
+				err.stdio = { stdout, stderr };
 				err.stderr = stderr;
 				reject(err);
 			} else {
@@ -753,6 +769,8 @@ exports.redact = value => redactValue(value, new WeakMap());
 function redactValue(value, seen) {
 	if (typeof value === "string") return exports.redactUrl(value);
 	if (!value || typeof value !== "object") return value;
+	if (typeof AbortSignal !== "undefined" && value instanceof AbortSignal)
+		return { aborted: value.aborted };
 	if (seen.has(value)) return seen.get(value);
 	if (ArrayBuffer.isView(value) || value instanceof Date || value instanceof RegExp) return value;
 	if (Array.isArray(value)) {

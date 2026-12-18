@@ -18,6 +18,36 @@ function write(file, data) {
 }
 
 for (const bin of ["np", "npd"]) {
+	test(bin + " 取消运行中的请求和子进程, 不重试也不干扰并行任务", { timeout: 15000 }, async t => {
+		const { createServer } = await import("node:http");
+		const load = id => createRequire(import.meta.url)("../packages/easy-" + bin + "/lib/" + id);
+		const get = load("get");
+		const utils = load("utils");
+		const schedule = load("_core/registry/schedule");
+		const controller = new AbortController();
+		let count = 0;
+		const server = createServer(() => {
+			count++;
+			controller.abort();
+		});
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		t.after(() => server.close());
+		const url = "http://127.0.0.1:" + server.address().port;
+		const start = Date.now();
+		const work = schedule.withSignal(controller.signal, () =>
+			utils.spawnWithTimeout(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], {
+				timeout: 8000,
+				name: "pending",
+			})
+		);
+		const response = get(url, { timeout: 7000, retry: 2 }, { signal: controller.signal });
+		await Promise.all([work, response].map(job => assert.rejects(job, { code: "ABORT_ERR" })));
+		assert.equal(count, 1);
+		assert.ok(Date.now() - start < 5000);
+		assert.equal(await schedule.withSignal(new AbortController().signal, () => 42), 42);
+	});
+
 	test(bin + " 局部升级只解锁指定包, 查询和预览不安装、不改锁或缓存", async t => {
 		const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-queries-")));
 		t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -86,6 +116,27 @@ for (const bin of ["np", "npd"]) {
 		assert.deepEqual(read(lock), after);
 		const view = await query("view", "alpha@^1");
 		assert.equal(view.items[0].version, "1.1.0");
+		write(manifest, {
+			...app,
+			devDependencies: { tool: "1" },
+			optionalDependencies: { opt: "1" },
+			overrides: { leaf: "^2" },
+		});
+		const filtered = await query("install", "--only=prod", "--dry-run");
+		assert.deepEqual(
+			filtered.items.map(item => item.name),
+			["alpha", "beta", "leaf"]
+		);
+		assert.equal(filtered.items[2].reason, "override");
+		assert.equal(filtered.items[2].conflict, true);
+		assert.deepEqual(
+			(await query("install", "--only", "dev", "--dry-run")).items.map(item => item.name),
+			["tool"]
+		);
+		assert.equal((await query("deps", "--omit=dev,optional")).items.length, 3);
+		assert.equal((await query("deps", "--production", "--include=dev")).items.length, 5);
+		await assert.rejects(query("install", "--only=unknown", "--dry-run"));
+		write(manifest, app);
 		requests.length = 0;
 		const snapshot = () =>
 			fs
@@ -165,11 +216,98 @@ for (const bin of ["np", "npd"]) {
 			/changed during install/
 		);
 		assert.ok(fs.readFileSync(lock, "utf8").endsWith(" "));
+		const guard = path.join(cwd, ".np-lock-write");
+		fs.mkdirSync(guard);
+		assert.equal((await query("doctor")).items[0].writeGuard, true);
+		await assert.rejects(sharedLock.write(cwd, original), /being written/);
+		fs.rmdirSync(guard);
+		const snapshotText = fs.readFileSync(lock, "utf8");
+		const race = ["np", "npd"].map((name, index) =>
+			call(
+				process.execPath,
+				[
+					"-e",
+					`
+				const lock = require(process.argv[1]);
+				lock.write(process.cwd(), JSON.parse(process.argv[3]), {
+					text: process.argv[2],
+				}).catch(err => {
+					if (!/changed during install|being written/.test(err.message)) throw err;
+					console.log("conflict");
+				});
+			`,
+					path.resolve(import.meta.dirname, "../packages/easy-" + name + "/lib/np_lock"),
+					snapshotText,
+					JSON.stringify(index ? {} : original),
+				],
+				{ cwd, env, timeout: 10000 }
+			)
+		);
+		assert.equal(
+			(await Promise.all(race)).filter(r => r.stdout.includes("conflict")).length,
+			1
+		);
+		assert.ok(!fs.existsSync(guard));
+		assert.ok(
+			[0, Object.keys(original).length].includes(Object.keys(read(lock).packages).length)
+		);
+		write(lock, after);
+		write(path.join(cwd, "package-lock.json"), {
+			lockfileVersion: 3,
+			packages: { "node_modules/leaf": { version: "2.0.0" } },
+		});
+		write(manifest, { ...app, dependencies: { leaf: "^1", missing: "*" } });
+		const migration = await query("migrate", "--dry-run");
+		assert.deepEqual(
+			migration.items.filter(row => row.name).map(row => row.action),
+			["range-conflict", "missing"]
+		);
+		write(manifest, { ...app, dependencies: { leaf: "^1" } });
+		const imported = {
+			version: "1.2.0",
+			resolved: "https://example.org/leaf.tgz",
+			integrity: "sha512-test",
+		};
+		write(path.join(cwd, "package-lock.json"), {
+			lockfileVersion: 3,
+			packages: { "": read(manifest), "node_modules/leaf": imported },
+		});
+		const npmPlan = await query(
+			"install",
+			"--dry-run",
+			"--from-package-lock=package-lock.json"
+		);
+		assert.equal(npmPlan.items[0].locked, "1.2.0");
+		await assert.rejects(query("install", "--dry-run", "--from-package-lock=missing.json"));
 		write(manifest, { ...app, dependencies: { alpha: "catalog:missing" } });
 		await assert.rejects(run("install", "--offline"));
 		assert.deepEqual(read(lock), after);
 
 		const ws = path.join(dir, "workspace");
+		const damaged = path.join(dir, "damaged");
+		write(path.join(damaged, "package.json"), { name: "damaged" });
+		write(path.join(damaged, "node_modules/.np/.np-state.json"), {
+			packages: { first: { stage: "postinstall" }, second: { done: true } },
+		});
+		write(path.join(damaged, "node_modules/.npd/.npd-state/_third/state.json"), {
+			done: false,
+		});
+		fs.symlinkSync(
+			path.join(dir, "gone"),
+			path.join(damaged, "node_modules/broken"),
+			"junction"
+		);
+		const health = JSON.parse(
+			(
+				await call(process.execPath, [cli, "doctor", "--json"], {
+					cwd: damaged,
+					env,
+					timeout: 10000,
+				})
+			).stdout
+		).items[0];
+		assert.equal(health.incomplete, 2);
+		assert.equal(health.brokenLinks, 1);
 		write(path.join(ws, "package.json"), { name: "root", workspaces: ["packages/*"] });
 		for (const name of ["web", "backend"]) {
 			write(path.join(ws, "packages", name, "package.json"), {
@@ -197,6 +335,19 @@ for (const bin of ["np", "npd"]) {
 			assert.equal(candidates, "web\n");
 		}
 		await assert.rejects(member("unknown"));
+		const short = (...args) =>
+			call(process.execPath, [path.join(path.dirname(cli), "i.js"), ...args], {
+				cwd: ws,
+				env,
+				timeout: 10000,
+			});
+		await assert.rejects(
+			short("alpha", "--offline", "--workspace=web"),
+			bin === "npd" ? /np-x install/ : /--workspace requires/
+		);
+		await assert.rejects(short("--offline", "--workspace=unknown"));
+		await assert.rejects(short("--offline", "--workspaces=web"), /np-x install/);
+		await short("--dry-run", "--only=prod", "--json");
 		assert.ok(!fs.existsSync(path.join(ws, "node_modules")));
 		if (bin === "np") {
 			await member("we*");
@@ -287,8 +438,36 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 	assert.ok(!("_npRegistry" in read(path.join(store, slot, "tree/package.json"))));
 	for (const bin of ["np", "npd"]) {
 		const cwd = project();
+		const preview = async () => {
+			const { stdout } = await call(
+				process.execPath,
+				[
+					path.resolve(import.meta.dirname, "../packages/easy-" + bin + "/bin/x.js"),
+					"install",
+					"--offline",
+					"--ignore-scripts",
+					"--only=prod",
+					"--frozen-lockfile",
+					"--dry-run",
+					"--json",
+				],
+				{ cwd, env, timeout: 10000 }
+			);
+			return JSON.parse(stdout).items;
+		};
+		const plan = await preview();
+		assert.deepEqual(
+			plan.map(edge => edge.name),
+			["alpha", "leaf"]
+		);
+		assert.ok(plan.every(edge => edge.action === "materialize"));
+		assert.ok(!fs.existsSync(path.join(cwd, "node_modules")));
 		assert.equal((await install(bin, cwd, true)).unpack, undefined);
 		assert.equal(createRequire(path.join(cwd, "app.js"))("alpha"), "alpha");
+		assert.deepEqual(
+			(await preview()).map(edge => [edge.name, edge.installed]),
+			plan.map(edge => [edge.name, edge.locked])
+		);
 		const reports = [
 			"np-lock.json",
 			"node_modules/.package_versions.json",
@@ -305,15 +484,45 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 		});
 		assert.equal((await install(bin, cwd)).registry.count, 1);
 		assert.equal(createRequire(path.join(cwd, "app.js"))("beta"), "beta");
+		const manifest = path.join(cwd, "package.json");
+		write(manifest, { ...read(manifest), overrides: { unrelated: "1" } });
+		assert.equal((await install(bin, cwd)).registry, undefined);
+		write(manifest, { ...read(manifest), overrides: { leaf: "1.0.0" } });
+		assert.ok((await install(bin, cwd)).registry.count >= 1);
+		write(manifest, { ...read(manifest), overrides: undefined });
+		await install(bin, cwd);
+		assert.equal((await install(bin, cwd)).registry, undefined);
 		const link = path.join(cwd, "node_modules/alpha");
 		fs.unlinkSync(link);
 		assert.ok((await install(bin, cwd)).registry.count >= 1);
 		assert.ok(fs.existsSync(link));
 	}
+	const verify = bin =>
+		call(
+			process.execPath,
+			[
+				path.resolve(import.meta.dirname, "../packages/easy-" + bin + "/bin/x.js"),
+				"cache",
+				"verify",
+				"--json",
+			],
+			{ cwd: a, env, timeout: 15000 }
+		);
+	const report = stdout => JSON.parse(stdout).items.find(row => row.layer === "np-store");
+	const good = report((await verify("np")).stdout);
+	assert.equal(good.treesVerified, 3);
+	assert.ok(good.lastUseMs);
 	fs.writeFileSync(file, "bad data");
+	await assert.rejects(verify("npd"), err => report(err.stdout).reasons.tree === 1);
+	const marker = path.join(store, slot, "complete.json");
+	const copy = createRequire(import.meta.url)("../packages/_official_np_core/store/copy");
+	write(marker, { ...read(marker), signature: copy.scan(path.dirname(file)).signature });
+	await assert.rejects(verify("np"), err => report(err.stdout).reasons.content === 1);
+	fs.writeFileSync(file, "bad data again");
 	const c = project();
 	assert.equal((await install("np", c)).unpack.count, 1);
 	assert.equal(createRequire(path.join(c, "app.js"))("alpha"), "alpha");
+	assert.ok(report((await verify("npd")).stdout).quarantinedBytes > 0);
 });
 
 test("预取合并解析与归档, 不碰私有源、可选依赖或审批状态, 摘要失败不发布", async t => {
@@ -379,6 +588,7 @@ test("预取合并解析与归档, 不碰私有源、可选依赖或审批状态
 	}
 	assert.deepEqual(requests, []);
 	prefetch.children(parent, options, services);
+	await Promise.resolve();
 	assert.deepEqual(requests, ["leaf", "broken"]);
 	const { realPkgVersion } = await select({ name: "leaf", fetchSpec: "^1" }, options, services);
 	assert.equal(realPkgVersion, "1.0.0");

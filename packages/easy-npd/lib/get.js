@@ -8,6 +8,7 @@ const CacheableLookup = require("cacheable-lookup");
 const utils = require("./utils");
 const npConfig = require("./np_config");
 const proxy = require("./proxy");
+const schedule = require("./_core/registry/schedule");
 
 module.exports = get;
 // 只暴露是否会携带身份, 不将凭据交给缓存或调度器.
@@ -94,6 +95,7 @@ async function getFromMirrors(options, globalOptions) {
 				globalOptions
 			);
 		} catch (err) {
+			if (err.code === "ABORT_ERR") throw err;
 			lastErr = err;
 			debug(
 				"mirror attempt %s GET %s error: %s",
@@ -176,16 +178,17 @@ async function getAuthenticated(url, options, retry, globalOptions) {
 
 async function _get(url, options, retry, globalOptions) {
 	try {
+		const signal = globalOptions?.signal || schedule.signal();
 		// let mock agent easy for unittest
 		if (process.env.MOCK_AGENT) {
-			return await urllib.request(url, options);
+			return await schedule.request(options, signal, args => urllib.request(url, args));
 		}
 		const dispatcher = proxy.dispatcherFor(url);
-		return await getHttpClient().request(
-			url,
-			dispatcher ? { ...options, dispatcher } : options
+		return await schedule.request(options, signal, args =>
+			getHttpClient().request(url, dispatcher ? { ...args, dispatcher } : args)
 		);
 	} catch (err) {
+		schedule.check(globalOptions?.signal);
 		retry--;
 		if (retry > 0) {
 			const delay = 100 * (MAX_RETRY - retry);

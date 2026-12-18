@@ -1,4 +1,4 @@
-// 用固定提交中 easy-np 自身的生产依赖测量真实项目暖重建, 下载预热不计时.
+// 固定提交的生产依赖: 首次联网下载单列, 不计入离线暖重建中位数.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,10 +14,11 @@ const manifest = JSON.parse(fs.readFileSync(path.join(fixture, "package.json")))
 const sha = data => createHash("sha256").update(data).digest("hex");
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-real-")));
 const rows = [];
+const cold = [];
 const profiles = [];
 fs.writeFileSync(path.join(tmp, ".npmrc"), "fund=false\n");
 
-function fingerprint(cwd) {
+function fingerprint(cwd, locked = true) {
 	const seen = new Set();
 	const edges = [];
 	function visit(dir, pkg) {
@@ -43,7 +44,7 @@ function fingerprint(cwd) {
 	}
 	visit(cwd, manifest);
 	assert.ok(seen.size > 100);
-	assert.deepEqual(fs.readFileSync(path.join(cwd, "package-lock.json")), lock);
+	if (locked) assert.deepEqual(fs.readFileSync(path.join(cwd, "package-lock.json")), lock);
 	return { count: seen.size - 1, digest: sha(JSON.stringify(edges.sort())) };
 }
 
@@ -53,12 +54,14 @@ function measure(installer) {
 		home: fs.mkdtempSync(path.join(tmp, "home-")),
 	}));
 	let expected;
-	for (let round = 0; round <= 8; round++) {
+	for (let round = -1; round <= 8; round++) {
 		for (const variant of round % 2 ? [0, 1] : [1, 0]) {
-			const { cli, home } = cases[variant];
+			const unlocked = round === -1;
+			const { cli } = cases[variant];
+			const home = unlocked ? fs.mkdtempSync(path.join(tmp, "cold-")) : cases[variant].home;
 			const cwd = fs.mkdtempSync(path.join(tmp, "app-"));
 			fs.writeFileSync(path.join(cwd, "package.json"), JSON.stringify(manifest));
-			fs.writeFileSync(path.join(cwd, "package-lock.json"), lock);
+			if (!unlocked) fs.writeFileSync(path.join(cwd, "package-lock.json"), lock);
 			const execute = phase => {
 				const trace = round === 8;
 				const start = performance.now();
@@ -72,9 +75,9 @@ function measure(installer) {
 						"install",
 						"--ignore-scripts",
 						"--only=prod",
-						"--from-package-lock=package-lock.json",
+						...(unlocked ? [] : ["--from-package-lock=package-lock.json"]),
 						"--registry=https://registry.npmjs.org",
-						...(round ? ["--offline"] : []),
+						...(round > 0 ? ["--offline"] : []),
 					],
 					{
 						cwd,
@@ -95,10 +98,26 @@ function measure(installer) {
 					});
 				return elapsed;
 			};
-			const ms = execute("P4");
+			if (unlocked) {
+				const ms = execute("unlocked-online");
+				const identity = fingerprint(cwd, false);
+				const reference = cold.find(row => row.installer === installer && !row.locked);
+				cold.push({
+					installer,
+					variant,
+					locked: false,
+					ms,
+					...identity,
+					sameGraph: reference ? identity.digest === reference.digest : null,
+				});
+				fs.rmSync(cwd, { recursive: true });
+				continue;
+			}
+			const ms = execute(round ? "P4" : "locked-online");
 			const identity = fingerprint(cwd);
 			expected ??= identity;
 			assert.deepEqual(identity, expected, "可达依赖图变化, 这组性能结果无效");
+			if (!round) cold.push({ installer, variant, locked: true, ms, ...identity });
 			if (round) {
 				const rerunMs = execute("P5");
 				assert.deepEqual(fingerprint(cwd), expected, "原地重跑后依赖图发生变化");
@@ -125,7 +144,11 @@ try {
 		};
 	});
 	console.log(
-		JSON.stringify({ node: process.version, lock: sha(lock), summary, profiles, rows }, null, 2)
+		JSON.stringify(
+			{ node: process.version, lock: sha(lock), summary, cold, profiles, rows },
+			null,
+			2
+		)
 	);
 } finally {
 	fs.rmSync(tmp, { recursive: true, force: true });

@@ -6,11 +6,13 @@ const { createHash, randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const digest = require("../registry/digest");
 const tree = require("./copy");
+const schedule = require("../registry/schedule");
 const wait = promisify(setTimeout);
 const stateKey = Symbol("raw store");
 const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 exports.cacheKey = dist => hash(digest(dist));
+exports.slot = (name, version, key) => hash(["public-v1", name, version, key]);
 
 function trusted(dir) {
 	const stat = fs.lstatSync(dir);
@@ -84,20 +86,25 @@ function identity(dir, pkg) {
 	return data.name === pkg.name && data.version === pkg.version;
 }
 
-function hit(entry, pkg) {
+function hit(entry, pkg, miss) {
 	try {
-		if (!trusted(entry.dir)) return;
+		if (!trusted(entry.dir)) return miss("untrusted");
 		const marker = path.join(entry.dir, "complete.json");
 		const stat = fs.lstatSync(marker);
-		if (!stat.isFile() || stat.size > 1024) return;
+		if (!stat.isFile() || stat.size > 1024) return miss("marker");
 		const record = JSON.parse(fs.readFileSync(marker, "utf8"));
-		if (record.id !== entry.id || record.archive !== archiveSignature(entry.archive)) return;
+		if (record.id !== entry.id) return miss("identity");
+		if (record.archive !== archiveSignature(entry.archive)) return miss("archive");
 		const files = tree.scan(entry.src);
-		if (files && files.signature === record.signature && identity(entry.src, pkg)) return files;
-	} catch {
-		// 缺失、损坏、不可读时由原 tgz 校验路径决定是否可以安装.
+		if (!files || files.signature !== record.signature) return miss("tree");
+		if (!identity(entry.src, pkg)) return miss("identity");
+		return { files, marker, lastUse: stat.mtimeMs };
+	} catch (err) {
+		return miss(err.code === "ENOENT" ? "missing" : "unreadable");
 	}
 }
+
+exports.inspect = hit;
 
 async function claim(lock) {
 	const owner = path.join(lock, process.pid + "-" + randomUUID());
@@ -132,7 +139,7 @@ async function claim(lock) {
 	}
 }
 
-async function save(entry, pkg, dir, session) {
+async function save(entry, pkg, dir, options) {
 	const archive = archiveSignature(entry.archive);
 	const files = tree.scan(dir);
 	if (!files || !identity(dir, pkg)) return;
@@ -158,7 +165,9 @@ async function save(entry, pkg, dir, session) {
 	const stage = fs.mkdtempSync(entry.dir + ".tmp-");
 	try {
 		const src = path.join(stage, "tree");
-		await tree.copy(dir, src, files, session);
+		await schedule.materialize(options, files.size, () =>
+			tree.copy(dir, src, files, options.cache)
+		);
 		const saved = tree.scan(src);
 		if (!saved || saved.entries.length !== files.entries.length || !identity(src, pkg)) return;
 		fs.writeFileSync(
@@ -188,7 +197,7 @@ exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
 	const { root, pending } = session[stateKey];
 	if (!root) return extract();
 	const key = exports.cacheKey(pkg.dist);
-	const id = hash(["public-v1", pkg.name, pkg.version, key]);
+	const id = exports.slot(pkg.name, pkg.version, key);
 	const dir = path.join(root, id);
 	const entry = {
 		id,
@@ -196,12 +205,24 @@ exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
 		src: path.join(dir, "tree"),
 		archive: path.join(options.cacheDir, "np-tgz", pkg.name, pkg.version + "-" + key + ".tgz"),
 	};
+	let reported = false;
+	const miss = reason => {
+		if (!reported)
+			options.console?.info?.("[store] miss:%s %s@%s", reason, pkg.name, pkg.version);
+		reported = true;
+	};
 	const restore = async () => {
-		if (options.refreshCache) return false;
-		const files = hit(entry, pkg);
-		if (!files) return false;
+		if (options.refreshCache) return miss("refresh");
+		const found = hit(entry, pkg, miss);
+		if (!found) return false;
 		try {
-			const method = await tree.copy(entry.src, dest, files, session);
+			const method = await schedule.materialize(options, found.files.size, () =>
+				tree.copy(entry.src, dest, found.files, session)
+			);
+			if (Date.now() - found.lastUse > 3600000) {
+				const now = new Date();
+				await fs.promises.lutimes(found.marker, now, now).catch(() => {});
+			}
 			options.console?.info?.("[store] %s %s@%s", method, pkg.name, pkg.version);
 			return true;
 		} catch (err) {
@@ -227,7 +248,7 @@ exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
 			if (await restore()) return;
 			await extract();
 			try {
-				await save(entry, pkg, dest, session);
+				await save(entry, pkg, dest, options);
 			} catch (err) {
 				options.console?.info?.("[store] skipped cache write: %s", err.code);
 			}

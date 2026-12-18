@@ -21,6 +21,10 @@ module.exports = createCli({
 	options: require("./options"),
 	uninstallSummary: "remove packages, their version folders and hoisted links nothing uses",
 	services: () => ({
+		types: require("../dependency_types"),
+		resolution: require("../resolution"),
+		importer: require("../lockfile_resolver"),
+		defaults: require("./profile").defaultArgs(),
 		config: require("../np_config"),
 		foreign: require("../foreign_config"),
 		utils: require("../utils"),

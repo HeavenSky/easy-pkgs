@@ -17,11 +17,14 @@ permissions:
 jobs:
     compare:
         runs-on: ${{ matrix.os }}
-        timeout-minutes: 25
+        timeout-minutes: 45
+        defaults:
+            run:
+                shell: bash
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-latest, macos-latest]
+                os: [ubuntu-latest, macos-latest, windows-latest]
         steps:
             - uses: actions/checkout@v7
               with:
@@ -58,7 +61,7 @@ jobs:
                   command -v mkfs.btrfs || (sudo apt-get update -qq && sudo apt-get install -y btrfs-progs)
                   image=$(mktemp "$RUNNER_TEMP/np-clone.XXXXXXXX")
                   volume=$(mktemp -d "$RUNNER_TEMP/np-volume.XXXXXXXX")
-                  truncate -s 1G "$image"
+                  truncate -s 3G "$image"
                   mkfs.btrfs -q "$image"
                   sudo mount -o loop,nodev,nosuid "$image" "$volume"
                   trap 'sudo umount "$volume"' EXIT
@@ -66,6 +69,8 @@ jobs:
                   TMPDIR="$volume" node --test --test-name-pattern 原始树 scripts/check-np-project.mjs
                   (cd "$volume"; TMPDIR="$volume" node "$GITHUB_WORKSPACE/scripts/bench-np-store.mjs") > results/reflink.json
                   node -e 'const results=require("./results/reflink.json"); for(const size of ["many","large"]) require("assert")(results[size].medianMs.clone > 0)'
+                  TMPDIR="$volume" node scripts/bench-np-project.mjs > results/project-btrfs.json
+                  node -e 'const rows=require("./results/project-btrfs.json").profiles.filter(r=>r.variant===1 && r.phase==="P4"); require("assert")(rows.length===2 && rows.every(r=>r.copies.clone>0))'
             - name: 固定项目生产依赖图, 七对离线暖重建及原地重跑
               run: node scripts/bench-np-project.mjs > results/project.json
             - name: 显示各组中位数、范围和克隆支持情况

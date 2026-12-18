@@ -52,6 +52,10 @@ const Context = require("./context");
  * @param {Object} context - install context
  */
 module.exports = async (options, context = new Context()) => {
+	const schedule = require("./_core/registry/schedule");
+	if (options.signal && schedule.signal() !== options.signal)
+		return schedule.withSignal(options.signal, () => module.exports(options, context));
+	schedule.check(options.signal);
 	options = formatInstallOptions(options);
 	if (options.spinner) options.spinner.start();
 	let traceTimer;
@@ -165,7 +169,7 @@ async function _install(options, context) {
 		);
 		const nodeModulesDir = path.join(options.targetDir, "node_modules");
 		await utils.mkdirp(nodeModulesDir);
-		const graph = await require("./_core/plan/incremental")(pkgs, rootPkg, options, {
+		const graph = await require("./_core/plan/incremental")(pkgs, options, {
 			flat: true,
 			utils,
 			archive: require("./download/npm").archive,
@@ -183,6 +187,7 @@ async function _install(options, context) {
 		try {
 			const planned = await install.plan(pending, options, context, pkgs);
 			await pMap(planned, mapper, { concurrency: 10 });
+			require("./_core/registry/schedule").check(options.signal);
 		} finally {
 			stopProgress();
 		}

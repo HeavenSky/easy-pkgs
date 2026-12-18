@@ -10,7 +10,7 @@ const run = promisify(execFile);
 const unsupported = new Set(["ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EINVAL", "ENOTTY"]);
 const capabilities = Symbol("clone capabilities");
 const nativeQueue = Symbol("native copies");
-const { createQueue } = require("../registry/schedule");
+const schedule = require("../registry/schedule");
 
 function normal(stat) {
 	return stat.isFile() && stat.nlink === 1 && !(stat.mode & 0o7000);
@@ -65,13 +65,22 @@ exports.copy = async (src, dest, tree, session) => {
 		(tree.entries.length >= 32 || tree.size >= 256 * 1024)
 	) {
 		try {
-			const queue = session[nativeQueue] || (session[nativeQueue] = createQueue(4, 4));
-			await queue(from, () =>
-				run("/bin/cp", ["-cR", path.resolve(src), path.resolve(dest)], {
+			const signal = schedule.signal();
+			const queue =
+				session[nativeQueue] || (session[nativeQueue] = schedule.createQueue(4, 4, signal));
+			await queue(from, async () => {
+				const copying = run("/bin/cp", ["-cR", path.resolve(src), path.resolve(dest)], {
 					timeout: 30000,
 					env: { PATH: "/usr/bin:/bin" },
-				})
-			);
+				});
+				const detach = schedule.onAbort(signal, () => copying.child.kill());
+				try {
+					await copying;
+				} finally {
+					detach();
+					schedule.check(signal);
+				}
+			});
 			return "native";
 		} catch (err) {
 			if (err.code !== "ENOENT") throw err;
@@ -108,6 +117,7 @@ exports.copy = async (src, dest, tree, session) => {
 	}
 	// 同批写操作全部结束才允许调用方回收 staging.
 	for (let i = 0; i < files.length; i += 8) {
+		schedule.check();
 		const batch = await Promise.allSettled(files.slice(i, i + 8).map(copyFile));
 		const failed = batch.find(item => item.status === "rejected");
 		if (failed) throw failed.reason;

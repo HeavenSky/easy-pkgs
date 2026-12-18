@@ -14,6 +14,35 @@ function invalid(message) {
 
 exports.fields = ["optionalDependencies", "dependencies", "devDependencies", "peerDependencies"];
 
+exports.dependencyPlan = (argv, { parseDepTypes, fieldOf }) => {
+	const defaults = ["prod", "dev", "optional"];
+	const only = parseDepTypes(argv.only, "--only");
+	if (argv.prod) only.push("prod");
+	const include = parseDepTypes(argv.include, "--include");
+	const omit = parseDepTypes([].concat(argv.omit ?? [], argv.exclude ?? []), "--omit");
+	// 只在没有 --only 时生效: --production 与 NODE_ENV=production 省略 dev, --omit=optional / peer 作用到整棵依赖树
+	if (only.length === 0 && (argv.production || process.env.NODE_ENV === "production"))
+		omit.push("dev");
+	// 同时出现在 --include 与 --omit 中的类型照常安装
+	const omitted = new Set(omit.filter(type => !include.includes(type)));
+	const installTypes = [...new Set([...(only.length ? only : defaults), ...include])].filter(
+		type => !omitted.has(type)
+	);
+	const rootFields = installTypes.map(fieldOf);
+	const omitTreeOptional = only.length === 0 && omitted.has("optional");
+	const omitPeers = only.length === 0 && omitted.has("peer");
+	return { only, include, omit, omitted, installTypes, rootFields, omitTreeOptional, omitPeers };
+};
+
+exports.orderedFields = rootFields => {
+	const priority = ["optionalDependencies", "dependencies", "peerDependencies"];
+	return [
+		...priority.filter(field => rootFields.includes(field)),
+		...rootFields.filter(field => !priority.includes(field) && field !== "devDependencies"),
+		...(rootFields.includes("devDependencies") ? ["devDependencies"] : []),
+	];
+};
+
 exports.expand = (pkg, settings = {}, fields = []) => {
 	// 全局安装把 rootFields 设为 null, 不能套用调用目录的 catalog.
 	if (fields === null) return pkg;
@@ -98,6 +127,10 @@ exports.selection = (command, args, workspaces) => {
 			if (!workspaces)
 				invalid(
 					"Use np-x install --workspace=<name> in a clean workspace layout; npd-x only installs the root"
+				);
+			if (arg === "--workspace")
+				invalid(
+					"Standalone --workspace has been removed; use np-x install --workspace=<name>"
 				);
 			if (command !== "install" || !arg.startsWith("--workspace="))
 				invalid("Use np-x install --workspace=<name>");

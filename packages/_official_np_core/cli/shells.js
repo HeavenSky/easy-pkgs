@@ -16,7 +16,7 @@ module.exports = function render(shell, bin, list, flags, providers, options, sh
 		return { keys: [name, ...aliases], values, mode: providers[name] };
 	});
 	table.push(
-		{ keys: ["short"], values: flags("install", options, true), mode: "install" },
+		{ keys: ["short"], values: flags("install", options), mode: "install" },
 		{ keys: ["root"], values: [...names, "help", "--help", "--version"] },
 		{ keys: ["help"], values: names }
 	);

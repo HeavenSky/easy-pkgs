@@ -10,7 +10,7 @@ const { assertManifest } = require("../lock/lock_url");
 const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const simple = name => /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i.test(name);
 const nonempty = value => value && Object.keys(value).length > 0;
-const complex = pkg =>
+const complex = (pkg, options) =>
 	pkg.hasInstallScript ||
 	pkg.gypfile ||
 	pkg.deprecated ||
@@ -20,8 +20,10 @@ const complex = pkg =>
 	pkg.libc ||
 	nonempty(pkg.bundleDependencies) ||
 	nonempty(pkg.bundledDependencies) ||
-	nonempty(pkg.optionalDependencies) ||
-	nonempty(pkg.peerDependencies) ||
+	(nonempty(pkg.optionalDependencies) && !options.ignoreOptionalDependencies) ||
+	Object.keys(pkg.peerDependencies || {}).some(
+		name => !Object.prototype.hasOwnProperty.call(pkg.dependencies || {}, name)
+	) ||
 	["install", "preinstall", "postinstall"].some(key => pkg.scripts?.[key]);
 
 function read(file) {
@@ -88,7 +90,7 @@ function branch(root, options, adapter, cache, lock) {
 		if (
 			!pkg?.dist?.tarball ||
 			pkg.name !== name ||
-			complex(pkg) ||
+			complex(pkg, options) ||
 			!semver.valid(pkg.version) ||
 			(arg.type !== "tag" && !semver.satisfies(pkg.version, arg.fetchSpec))
 		)
@@ -109,7 +111,11 @@ function branch(root, options, adapter, cache, lock) {
 		let info = cache.get(dir);
 		if (!info) {
 			const installed = read(path.join(dir, "package.json"));
-			if (!installed || complex(installed) || fs.existsSync(path.join(dir, "binding.gyp")))
+			if (
+				!installed ||
+				complex(installed, options) ||
+				fs.existsSync(path.join(dir, "binding.gyp"))
+			)
 				return;
 			assertManifest(installed);
 			const stat = fs.statSync(dir);
@@ -140,6 +146,9 @@ function branch(root, options, adapter, cache, lock) {
 			? path.join(dir, "node_modules")
 			: path.resolve(dir, name.startsWith("@") ? "../.." : "..");
 		for (const [child, range] of Object.entries(installed.dependencies || {})) {
+			if (options.ignoreOptionalDependencies && installed.optionalDependencies?.[child])
+				return;
+			if (options.resolution.mayOverride({ name: child, version: range })) return;
 			edges.push({
 				name: child,
 				spec: range,
@@ -185,7 +194,7 @@ function restore(group, options, flat) {
 	}
 }
 
-module.exports = async function incremental(pkgs, root, options, adapter) {
+module.exports = async function incremental(pkgs, options, adapter) {
 	const skip = new Set();
 	const result = { skip, save: async () => {} };
 	if (
@@ -208,8 +217,7 @@ module.exports = async function incremental(pkgs, root, options, adapter) {
 		options.autoFixVersion ||
 		options.flatten ||
 		options.scriptPolicy?.strict ||
-		root.resolutions ||
-		root.overrides ||
+		options.resolution.hasNestedOverrides ||
 		(!options.lockPackages && !options.packageLock && !options.importedLockfile) ||
 		path.resolve(options.root, "node_modules") !== path.resolve(options.storeDir)
 	)
@@ -226,9 +234,6 @@ module.exports = async function incremental(pkgs, root, options, adapter) {
 		options.rootFields,
 		options.ignoreOptionalDependencies,
 		options.legacyPeerDeps,
-		options.ignoreScripts,
-		options.scriptPolicy?.policy,
-		options.scriptPolicy?.allowAll,
 		options.mirror?.binaryOrder,
 		!!options.packageLock,
 		!!options.importedLockfile,
@@ -253,22 +258,25 @@ module.exports = async function incremental(pkgs, root, options, adapter) {
 		try {
 			if (!physical()) return result;
 			const groups = collect(pkgs, options, adapter, options.dependenciesTree || {});
-			const states = new Map();
+			const consumers = new Map();
+			const invalid = new Set();
 			for (const [pkg, group] of groups) {
 				if (previous.roots[digest(pkg.name)] !== group.hash) continue;
-				for (const { dir } of group.dirs)
-					if (!states.has(dir))
-						states.set(
-							dir,
-							utils.getInstallState(dir).catch(() => null)
-						);
+				for (const { dir } of group.dirs) {
+					if (!consumers.has(dir)) consumers.set(dir, new Set());
+					consumers.get(dir).add(pkg);
+				}
 			}
+			await Promise.all(
+				[...consumers].map(async ([dir, owners]) => {
+					const state = await utils.getInstallState(dir).catch(() => null);
+					if (!state?.done || state.stage || state.scripts === "skipped")
+						for (const pkg of owners) invalid.add(pkg);
+				})
+			);
 			for (const [pkg, group] of groups) {
 				const id = digest(pkg.name);
-				if (previous.roots[id] !== group.hash) continue;
-				const done = await Promise.all(group.dirs.map(item => states.get(item.dir)));
-				if (done.some(state => !state?.done || state.stage || state.scripts === "skipped"))
-					continue;
+				if (previous.roots[id] !== group.hash || invalid.has(pkg)) continue;
 				restore(group, options, flat);
 				records[id] = group.hash;
 				skip.add(pkg);

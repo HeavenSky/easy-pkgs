@@ -17,7 +17,7 @@ const providers = {
 	cache: "cache",
 };
 
-function flags(name, options, short = false) {
+function flags(name, options) {
 	const { install, ignored, negative, tristate, basic, review } = options;
 	const schema =
 		{
@@ -57,7 +57,7 @@ function flags(name, options, short = false) {
 		for (const key of [...negative, ...tristate, "write"]) flags.push("--no-" + key);
 	}
 	if (name === "approve-scripts") flags.push("--no-pin");
-	if (!short && name === "install") {
+	if (name === "install") {
 		flags.push("--dry-run");
 		if (install.alias.ws) flags.push("--workspace=");
 	}
@@ -98,7 +98,7 @@ function render(shell, bin, list, options) {
 			return `        ${names(cmd).join("|")}) opts=(${allowed}); mode=${providers[cmd.name] || "none"} ;;`;
 		})
 		.join("\n");
-	const shortFlags = flags("install", options, true).join(" ");
+	const shortFlags = flags("install", options).join(" ");
 	const start = bash
 		? `    COMPREPLY=()
     local cur="\${COMP_WORDS[COMP_CWORD]}" prev="\${COMP_WORDS[COMP_CWORD-1]}" index=$COMP_CWORD

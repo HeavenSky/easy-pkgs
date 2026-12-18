@@ -76,8 +76,6 @@ const REMOVED_SHORT_FLAGS = {
 	d: "use --detail",
 	c: "public registries and binary mirrors switch automatically by speed",
 };
-// 不传 --only 时安装的类型
-const DEFAULT_TYPES = ["prod", "dev", "optional"];
 // npm 定义的依赖字段, 其余 <type>Dependencies 字段只在 --only / --include 列出时安装
 const STANDARD_DEP_FIELDS = new Set([
 	"dependencies",
@@ -167,8 +165,12 @@ function editDistance(a, b) {
 // mode: install, 或由 npd-x fetch / npd-x rebuild 转入的 fetch, rebuild
 module.exports = async function install(args, { rethrow = false, ...options } = {}) {
 	try {
-		await main(args, options);
+		await require("../_core/registry/schedule").cli(signal =>
+			main(args, { ...options, signal })
+		);
 	} catch (err) {
+		if (err.code === "ABORT_ERR" && process.exitCode)
+			return utils.exitAfterFlush(process.exitCode);
 		if (rethrow) throw err;
 		utils.exitWithError("npd", err);
 	}
@@ -178,6 +180,7 @@ async function main(
 	args,
 	{
 		ignorePkgNames = false,
+		signal,
 		targets = [],
 		ignoreLockfile = false,
 		mode = "install",
@@ -241,21 +244,8 @@ async function main(
 		process.exit(0);
 	}
 
-	const only = parseDepTypes(argv.only, "--only");
-	if (argv.prod) only.push("prod");
-	const include = parseDepTypes(argv.include, "--include");
-	const omit = parseDepTypes([].concat(argv.omit ?? [], argv.exclude ?? []), "--omit");
-	// 只在没有 --only 时生效: --production 与 NODE_ENV=production 省略 dev, --omit=optional / peer 作用到整棵依赖树
-	if (only.length === 0 && (argv.production || process.env.NODE_ENV === "production"))
-		omit.push("dev");
-	// 同时出现在 --include 与 --omit 中的类型照常安装
-	const omitted = new Set(omit.filter(type => !include.includes(type)));
-	const installTypes = [...new Set([...(only.length ? only : DEFAULT_TYPES), ...include])].filter(
-		type => !omitted.has(type)
-	);
-	const rootFields = installTypes.map(fieldOf);
-	const omitTreeOptional = only.length === 0 && omitted.has("optional");
-	const omitPeers = only.length === 0 && omitted.has("peer");
+	const { only, include, omit, omitted, installTypes, rootFields, omitTreeOptional, omitPeers } =
+		project.dependencyPlan(argv, { parseDepTypes, fieldOf });
 	// minimist 把 --no-write 解析为 write: false, 它只表示不保存
 	const write =
 		argv.write === undefined || argv.write === false
@@ -457,6 +447,7 @@ async function main(
 	}
 
 	const config = {
+		signal,
 		root,
 		catalogSettings: pnpmSettings,
 		registry,

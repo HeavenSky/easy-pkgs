@@ -59,14 +59,7 @@ module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 			const { p } = request;
 			const requestKey = JSON.stringify([p.type, p.raw, p.fetchSpec, p.scriptsOwner]);
 			if (!downloads.has(requestKey)) {
-				downloads.set(
-					requestKey,
-					download(p, installContext.contentOptions(options, p)).then(async result => {
-						if (result.dir && (!result.exists || result.stage))
-							await utils.setInstallStage(result.dir);
-						return result;
-					})
-				);
+				downloads.set(requestKey, download(p, installContext.contentOptions(options, p)));
 			}
 			const {
 				package: packageInfo,

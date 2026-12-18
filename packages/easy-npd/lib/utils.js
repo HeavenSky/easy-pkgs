@@ -804,6 +804,10 @@ exports.copyInstall = async (src, options, source, metadata) => {
 	}
 	const pending = (async () => {
 		const result = { dir: targetdir, package: realPkg, exists: true, source: metadata };
+		if (options.pristineContent) {
+			await fse.copy(src, targetdir);
+			return { ...result, exists: false };
+		}
 		const current = await exports.readInstalled(targetdir);
 		if (
 			!(await exports.isInstallDone(targetdir)) ||
@@ -839,6 +843,7 @@ exports.getLockedInstall = async (locked, options, source) => {
 		!locked.name ||
 		!locked.version ||
 		!source ||
+		(options.pristineContent && !options.lockedStoreDir) ||
 		options.rebuild
 	)
 		return null;

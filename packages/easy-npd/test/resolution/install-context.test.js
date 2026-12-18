@@ -224,6 +224,12 @@ describe("依赖安装实例", () => {
 		const cache = path.toNamespacedPath(cacheDir);
 		const store = path.toNamespacedPath(path.join(root, "node_modules", ".npd"));
 		const staging = [];
+		const sqlite = require("../../lib/_core/store/sqlite");
+		const open = sqlite.open;
+		mm(sqlite, "open", (dir, name, ...args) => {
+			if (name === "state.db") assert(!dir.split(path.sep).includes("np-content"));
+			return open(dir, name, ...args);
+		});
 		const mkdtemp = fs.mkdtemp;
 		mm(fs, "mkdtemp", async prefix => {
 			staging.push(prefix);

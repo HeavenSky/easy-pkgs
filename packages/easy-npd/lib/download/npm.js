@@ -119,13 +119,8 @@ async function download(pkg, options) {
 }
 
 async function downloadToStore(pkg, options, ungzipDir, registry, identity) {
-	const installed = await utils.readJSON(path.join(ungzipDir, "package.json"));
 	const record = origin.record(pkg, registry, identity);
-	if (
-		(await matchesArchive(ungzipDir, installed, identity)) &&
-		(await utils.isInstallDone(ungzipDir)) &&
-		(!options.pristineContent || (!options.offline && !options.refreshCache))
-	) {
+	if (!options.pristineContent && (await matchesArchive(ungzipDir, identity))) {
 		// 上次中断留下的阶段由第一个调用方推进, 复用时仍从磁盘读取脚本与依赖。
 		const stage = await utils.getResumeStage(ungzipDir, options);
 		await mergePackageMeta(pkg, ungzipDir, options);
@@ -140,16 +135,15 @@ async function downloadToStore(pkg, options, ungzipDir, registry, identity) {
 		const stagedDir = await extractTarball(pkg, options, workDir);
 		await mergePackageMeta(pkg, stagedDir, options);
 		await binary.prepare(pkg, stagedDir, options);
-		const published = await publishTarball(
-			stagedDir,
-			ungzipDir,
-			path.join(workDir, "previous"),
-			identity
-		);
-		if (published || !(await utils.isInstallDone(ungzipDir))) {
+		// 构图暂存目录只在本次会话中使用. 脚本阶段随最终实例一起登记.
+		if (options.pristineContent) {
+			await fs.rename(stagedDir, ungzipDir);
+		} else if (
+			await publishTarball(stagedDir, ungzipDir, path.join(workDir, "previous"), identity)
+		) {
 			await utils.setInstallDone(ungzipDir, utils.FIRST_INSTALL_STAGE, {
 				archive: identity,
-				origin: options.pristineContent ? undefined : record,
+				origin: record,
 			});
 		}
 		options.registryPackages++;
@@ -232,8 +226,13 @@ async function extractTarball(pkg, options, workDir) {
 	throw lastErr;
 }
 
-async function matchesArchive(dir, installed, identity) {
-	return installed.name && (await installState.get(dir))?.archive === identity;
+async function matchesArchive(dir, identity) {
+	const state = await installState.get(dir);
+	return (
+		state?.done &&
+		state.archive === identity &&
+		!!(await utils.readJSON(path.join(dir, "package.json"))).name
+	);
 }
 
 async function publishTarball(stagedDir, target, backup, identity) {
@@ -243,8 +242,7 @@ async function publishTarball(stagedDir, target, backup, identity) {
 	} catch (err) {
 		if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(err.code)) throw err;
 	}
-	const installed = await utils.readJSON(path.join(target, "package.json"));
-	if (await matchesArchive(target, installed, identity)) return false;
+	if (await matchesArchive(target, identity)) return false;
 	await fs.rename(target, backup);
 	try {
 		await fs.rename(stagedDir, target);

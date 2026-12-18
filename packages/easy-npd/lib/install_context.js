@@ -3,7 +3,7 @@
 const path = require("path");
 const fs = require("fs/promises");
 const { rmSync } = require("fs");
-const { createHash } = require("crypto");
+const { createHash, randomUUID } = require("crypto");
 const fse = require("fs-extra");
 const utils = require("./utils");
 const installState = require("./install_state");
@@ -11,6 +11,7 @@ const tree = require("./_core/store/copy");
 const { REGISTRY_TYPES, ALIAS_TYPES } = require("./npa_types");
 
 const hash = input => createHash("sha256").update(JSON.stringify(input)).digest("hex");
+const stagingKey = Symbol("installation staging");
 
 exports.acquire = async options => {
 	if (options.packageLock || options.ungzipDir) return async () => {};
@@ -43,8 +44,15 @@ exports.acquire = async options => {
 		return async () => {
 			if (released) return;
 			try {
-				if (!options.cacheDir)
-					await fs.rm(path.join(store, ".content"), { recursive: true, force: true });
+				const staging = options.cache[stagingKey];
+				if (staging) {
+					await fs.rm(staging.dir, { recursive: true, force: true, maxRetries: 3 });
+					if (staging.createdRoot)
+						await fs.rmdir(staging.root).catch(error => {
+							if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code))
+								throw error;
+						});
+				}
 			} finally {
 				await fs.rm(file, { force: true });
 				released = true;
@@ -89,21 +97,36 @@ function ownerIsAlive(pid) {
 	}
 }
 
-exports.contentOptions = (options, request) => {
-	const registry = REGISTRY_TYPES.includes(request.type) || request.type === ALIAS_TYPES;
-	const name = request.subSpec?.name || request.name;
-	const binary = options.binaryMirrors[name];
-	const project = path.resolve(options.storeDir);
-	const provenance = registry
-		? ["registry", binary, binary && options.mirror?.binaryOrder[0]]
-		: ["project", project];
-	const contentRoot = options.cacheDir
+// 只借用原有的短路径暂存, 不读取旧槽位, 也不清理其他进程或旧版本的文件.
+exports.createStaging = async options => {
+	const root = options.cacheDir
 		? path.join(options.cacheDir, "np-content")
 		: path.join(utils.getPackagesDir(options.storeDir), ".content");
-	const storeDir = path.join(contentRoot, hash(provenance));
+	const dir = path.join(root, hash(randomUUID()));
+	for (let attempt = 0; ; attempt++) {
+		const createdRoot = await fs.mkdir(root, { recursive: true, mode: 0o700 });
+		try {
+			if (!(await fs.lstat(root)).isDirectory())
+				throw utils.userError("Invalid npd staging directory");
+			await fs.mkdir(dir, { mode: 0o700 });
+			options.cache[stagingKey] = { root, dir, createdRoot };
+			return;
+		} catch (err) {
+			// 另一项目恰好回收了它创建的空父目录.
+			if (err.code !== "ENOENT" || attempt >= 2) throw err;
+		}
+	}
+};
+
+exports.contentOptions = (options, request, reuse = true) => {
+	const registry = REGISTRY_TYPES.includes(request.type) || request.type === ALIAS_TYPES;
+	const contentRoot = options.cache[stagingKey].dir;
+	const storeDir = registry ? contentRoot : path.join(contentRoot, "local");
 	return new Proxy(options, {
 		get(target, name) {
 			if (name === "storeDir") return storeDir;
+			if (name === "lockedStoreDir")
+				return reuse && !target.rebuild ? target.storeDir : undefined;
 			if (name === "sourceWorkRoot") return contentRoot;
 			if (name === "pristineContent") return true;
 			if (name === "ungzipDir" || name === "rebuild") return undefined;
@@ -185,6 +208,8 @@ exports.contentKey = (packageInfo, dir, owner) => {
 // 分组比较内容及已解析的边。节点合并后沿有序边遍历，独立于并发发现顺序，包括成环的图。
 exports.assignInstances = async (nodes, storeDir) => {
 	const ordered = [...nodes];
+	const uses = new Map();
+	for (const node of ordered) uses.set(node.sourceDir, (uses.get(node.sourceDir) || 0) + 1);
 	const states = new Map(ordered.map(node => [node, node.identity]));
 	for (;;) {
 		const groups = new Map();
@@ -234,8 +259,9 @@ exports.assignInstances = async (nodes, storeDir) => {
 	const paths = new Map();
 	for (const node of ordered) {
 		const group = states.get(node);
+		const original = utils.parsePackageStorePath(node.sourceDir);
+		node.canMove = uses.get(node.sourceDir) === 1 && original?.source?.startsWith("registry.");
 		if (!paths.has(group)) {
-			const original = utils.parsePackageStorePath(node.sourceDir);
 			let source = original?.source;
 			const bare = utils.getPackageStorePath(storeDir, node.package, source);
 			const originalEntry = storeEntry(bare, node.package.name);
@@ -314,6 +340,8 @@ exports.materialize = async (node, options) => {
 		return { exists: true, stage: await utils.getResumeStage(node.dir, options) };
 	}
 
+	// 旧项目实例只供核对同一安装, 不能把其中的脚本产物复制给新实例.
+	if (node.freshSource) node.sourceDir = (await node.freshSource()).dir;
 	const parent = path.dirname(node.dir);
 	await fs.mkdir(parent, { recursive: true });
 	const staging = await utils.makeWorkDir(utils.getPackagesDir(options.storeDir), ".i-");
@@ -321,9 +349,21 @@ exports.materialize = async (node, options) => {
 	const backup = path.join(staging, "previous");
 	let keepBackup = false;
 	try {
-		const files = node.package._npdRegistryIdentity && tree.scan(node.sourceDir);
-		if (files) await tree.copy(node.sourceDir, candidate, files, options.cache);
-		else await fse.copy(node.sourceDir, candidate);
+		// 同一份包若用于多个 peer 实例, 不能在第一个实例安装时移走源目录.
+		let moved = false;
+		if (node.canMove) {
+			try {
+				await fs.rename(node.sourceDir, candidate);
+				moved = true;
+			} catch (error) {
+				if (error.code !== "EXDEV") throw error;
+			}
+		}
+		if (!moved) {
+			const files = node.package._npdRegistryIdentity && tree.scan(node.sourceDir);
+			if (files) await tree.copy(node.sourceDir, candidate, files, options.cache);
+			else await fse.copy(node.sourceDir, candidate);
+		}
 		const marker = {
 			done: true,
 			stage: utils.FIRST_INSTALL_STAGE,

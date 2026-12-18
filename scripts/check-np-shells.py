@@ -75,6 +75,8 @@ def check(shell, cwd, port):
                 ("-x completions ba\t", "completions bash"),
                 ("-x add --write=de\t", "add --write=dev"),
                 ("-x install --omit=dev,op\t", "install --omit=dev,optional"),
+                ("-x install --cache-mode=ar\t", "install --cache-mode=archive"),
+                (" --cache-mode=ex\t", "--cache-mode=expanded"),
                 ("-x rm @org/\t", "rm @org/pkg"),
                 ("-x rebuild ins\t", "rebuild insect"),
                 ("-x approve ins\t", "approve insect"),
@@ -142,6 +144,10 @@ def check_extra(shell, cwd, port):
                 script += f"contains -- '{word}' (complete -C '{line}'); or exit 1\n"
             else:
                 script += f"if ((TabExpansion2 '{line}' {len(line)}).CompletionMatches.ListItemText -notcontains '{word}') {{ throw 'Failed: {line}' }}\n"
+        if shell == "powershell":
+            script += "$OutputEncoding = [Text.Encoding]::Unicode\n"
+            script += "if ((TabExpansion2 'np ins' 6).CompletionMatches.ListItemText -notcontains 'insect') { throw 'Failed: np ins (UTF-16)' }\n"
+            script += "if ($OutputEncoding.CodePage -ne 1200) { throw 'OutputEncoding changed' }\n"
         file = cwd / ("check.fish" if shell == "fish" else "check.ps1")
         file.write_text(script)
         cmd = ["fish", str(file)] if shell == "fish" else ["pwsh","-NoProfile","-NonInteractive","-File",str(file)]

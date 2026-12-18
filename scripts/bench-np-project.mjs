@@ -49,15 +49,16 @@ function fingerprint(cwd, locked = true) {
 }
 
 function measure(installer) {
-	const cases = [baseline, root].map(dir => ({
+	const cases = [baseline, root, root].map((dir, variant) => ({
 		cli: path.join(dir, "packages", installer, "bin/x.js"),
+		mode: ["baseline", "expanded", "archive"][variant],
 		home: fs.mkdtempSync(path.join(tmp, "home-")),
 	}));
 	let expected;
 	for (let round = -1; round <= 8; round++) {
-		for (const variant of round % 2 ? [0, 1] : [1, 0]) {
+		for (const variant of round % 2 ? [0, 1, 2] : [2, 1, 0]) {
 			const unlocked = round === -1;
-			const { cli } = cases[variant];
+			const { cli, mode } = cases[variant];
 			const home = unlocked ? fs.mkdtempSync(path.join(tmp, "cold-")) : cases[variant].home;
 			const cwd = fs.mkdtempSync(path.join(tmp, "app-"));
 			fs.writeFileSync(path.join(cwd, "package.json"), JSON.stringify(manifest));
@@ -73,6 +74,7 @@ function measure(installer) {
 							: []),
 						cli,
 						"install",
+						...(mode === "expanded" ? ["--cache-mode=expanded"] : []),
 						"--ignore-scripts",
 						"--only=prod",
 						...(unlocked ? [] : ["--from-package-lock=package-lock.json"]),
@@ -89,10 +91,15 @@ function measure(installer) {
 				);
 				const elapsed = performance.now() - start;
 				assert.equal(child.status, 0, child.error?.message || child.stderr.slice(-1200));
+				if (mode === "archive")
+					assert.ok(!fs.existsSync(path.join(home, ".np_tarball", "np-store")));
+				if (mode !== "baseline")
+					assert.ok(!fs.existsSync(path.join(home, ".np_tarball", "np-content")));
 				if (trace)
 					profiles.push({
 						installer,
 						variant,
+						mode,
 						phase,
 						...JSON.parse(child.stderr.match(/^NP_BENCH (.+)$/m)[1]),
 					});
@@ -105,6 +112,7 @@ function measure(installer) {
 				cold.push({
 					installer,
 					variant,
+					mode,
 					locked: false,
 					ms,
 					...identity,
@@ -117,11 +125,12 @@ function measure(installer) {
 			const identity = fingerprint(cwd);
 			expected ??= identity;
 			assert.deepEqual(identity, expected, "可达依赖图变化, 这组性能结果无效");
-			if (!round) cold.push({ installer, variant, locked: true, ms, ...identity });
+			if (!round) cold.push({ installer, variant, mode, locked: true, ms, ...identity });
 			if (round) {
 				const rerunMs = execute("P5");
 				assert.deepEqual(fingerprint(cwd), expected, "原地重跑后依赖图发生变化");
-				if (round <= 7) rows.push({ installer, variant, round, ms, rerunMs, ...identity });
+				if (round <= 7)
+					rows.push({ installer, variant, mode, round, ms, rerunMs, ...identity });
 			}
 			fs.rmSync(cwd, { recursive: true });
 		}
@@ -136,6 +145,7 @@ try {
 		const times = values.map(row => row.ms).sort((a, b) => a - b);
 		return {
 			key,
+			mode: values[0].mode,
 			count: values[0].count,
 			medianMs: times[3],
 			rerunMedianMs: values.map(row => row.rerunMs).sort((a, b) => a - b)[3],

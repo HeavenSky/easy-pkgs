@@ -332,6 +332,7 @@ async function main(args, mode, targets, selectors, signal) {
 		if (conflict) throw utils.userError(`--frozen-lockfile cannot be used with ${conflict[1]}`);
 	}
 
+	const cacheMode = require("./options").cacheMode(argv["cache-mode"], npConfig).value;
 	const { only, include, omit, omitted, installTypes, rootFields, omitTreeOptional, omitPeers } =
 		project.dependencyPlan(argv, { parseDepTypes, fieldOf });
 	// minimist 把 --no-write 解析为 write: false, 它只表示不保存
@@ -554,6 +555,7 @@ async function main(args, mode, targets, selectors, signal) {
 
 	const config = {
 		signal,
+		cacheMode,
 		root,
 		catalogSettings: pnpmSettings,
 		registry,

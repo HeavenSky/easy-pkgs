@@ -185,7 +185,8 @@ async function save(entry, pkg, dir, options) {
 }
 
 exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
-	if (!exports.eligible(pkg, options, registry, sources)) return extract();
+	if (options.cacheMode !== "expanded" || !exports.eligible(pkg, options, registry, sources))
+		return extract();
 	const session = options.cache;
 	if (!session[stateKey]) {
 		let root;

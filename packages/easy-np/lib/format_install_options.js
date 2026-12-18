@@ -9,6 +9,7 @@ const ora = require("ora");
 const utils = require("./utils");
 
 module.exports = function formatInstallOptions(options) {
+	options.cacheMode = require("./_core/cli/options").cacheMode(options.cacheMode).value;
 	options.trace = !!options.trace;
 	if (options.trace) {
 		// make sure detail enable when trace enable

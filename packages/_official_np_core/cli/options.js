@@ -6,6 +6,22 @@ const multi = ["allow-scripts", "only", "include", "omit", "exclude"];
 const negative = ["cache", "save"];
 const basic = { boolean: ["version", "help"], alias: { v: "version", h: "help" } };
 const globalAlias = { ...basic.alias, g: "global" };
+const cacheModes = ["archive", "expanded"];
+
+function cacheMode(value, config) {
+	const [source, mode] = [
+		["command", value],
+		["np_cache_mode", config && process.env.np_cache_mode],
+		[".nprc", config?.get("cache-mode")],
+		["default", "archive"],
+	].find(([, candidate]) => candidate !== undefined);
+	if (!cacheModes.includes(mode))
+		throw Object.assign(new Error("Use --cache-mode=archive or --cache-mode=expanded."), {
+			userError: true,
+			safe: true,
+		});
+	return { key: "cache-mode", value: mode, source };
+}
 
 module.exports = ({ workspaces }) => {
 	// 维持旧的声明顺序, 距离相同的拼写提示按首次命中决定.
@@ -27,6 +43,7 @@ module.exports = ({ workspaces }) => {
 			"write",
 			"from-package-lock",
 			"probe-cache",
+			"cache-mode",
 			...(workspaces ? ["public-hoist-pattern"] : []),
 		],
 		boolean: [
@@ -66,9 +83,11 @@ module.exports = ({ workspaces }) => {
 		default: { pin: true },
 		alias: globalAlias,
 	};
-	const update = { ...basic, boolean: [...basic.boolean, "clean-only"] };
+	const update = { ...basic, string: ["cache-mode"], boolean: [...basic.boolean, "clean-only"] };
 	const link = { ...basic, string: ["prefix"] };
 	return {
+		cacheMode,
+		cacheModes,
 		install,
 		uninstall,
 		prune,
@@ -82,3 +101,5 @@ module.exports = ({ workspaces }) => {
 		tristate,
 	};
 };
+
+module.exports.cacheMode = cacheMode;

@@ -23,6 +23,7 @@ module.exports = install;
 module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 	// npm 锁已为每条声明提供独立的安装路径。
 	if (options.packageLock || options.ungzipDir || pkgs.length === 0) return pkgs;
+	await installContext.createStaging(options);
 	const declaredRoots = options.installRoot
 		? declared
 		: options.production
@@ -67,7 +68,11 @@ module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 					})
 				);
 			}
-			const { package: packageInfo, dir: sourceDir } = await downloads.get(requestKey);
+			const {
+				package: packageInfo,
+				dir: sourceDir,
+				fromProject,
+			} = await downloads.get(requestKey);
 			const identity = installContext.contentKey(packageInfo, sourceDir, p.scriptsOwner);
 			const resolutionKey = options.resolution.contextKey(ancestors);
 			if (!contextNames.has(identity)) {
@@ -88,6 +93,9 @@ module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 			let node = occurrences.get(key);
 			if (!node) {
 				node = { identity, package: packageInfo, sourceDir, edges: [] };
+				if (fromProject)
+					node.freshSource = () =>
+						download(p, installContext.contentOptions(options, p, false));
 				occurrences.set(key, node);
 				jobs.push(
 					expand(node, request, ancestors).catch(error => {

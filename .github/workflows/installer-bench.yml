@@ -70,8 +70,8 @@ jobs:
                   (cd "$volume"; TMPDIR="$volume" node "$GITHUB_WORKSPACE/scripts/bench-np-store.mjs") > results/reflink.json
                   node -e 'const results=require("./results/reflink.json"); for(const size of ["many","large"]) require("assert")(results[size].medianMs.clone > 0)'
                   TMPDIR="$volume" node scripts/bench-np-project.mjs > results/project-btrfs.json
-                  node -e 'const rows=require("./results/project-btrfs.json").profiles.filter(r=>r.variant===1 && r.phase==="P4"); require("assert")(rows.length===2 && rows.every(r=>r.copies.clone>0))'
-            - name: 固定项目生产依赖图, 七对离线暖重建及原地重跑
+                  node -e 'const rows=require("./results/project-btrfs.json").profiles.filter(r=>r.mode==="expanded" && r.phase==="P4"); require("assert")(rows.length===2 && rows.every(r=>r.copies.clone>0))'
+            - name: 固定项目生产依赖图, 七轮对比基线、共享解压树与默认压缩包模式
               run: node scripts/bench-np-project.mjs > results/project.json
             - name: 显示各组中位数、范围和克隆支持情况
               run: |

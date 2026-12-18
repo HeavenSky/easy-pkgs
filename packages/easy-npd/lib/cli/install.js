@@ -244,6 +244,7 @@ async function main(
 		process.exit(0);
 	}
 
+	const cacheMode = require("./options").cacheMode(argv["cache-mode"], npConfig).value;
 	const { only, include, omit, omitted, installTypes, rootFields, omitTreeOptional, omitPeers } =
 		project.dependencyPlan(argv, { parseDepTypes, fieldOf });
 	// minimist 把 --no-write 解析为 write: false, 它只表示不保存
@@ -448,6 +449,7 @@ async function main(
 
 	const config = {
 		signal,
+		cacheMode,
 		root,
 		catalogSettings: pnpmSettings,
 		registry,

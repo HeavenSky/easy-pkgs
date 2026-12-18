@@ -8,13 +8,14 @@ const semver = require("semver");
 const npa = require("../spec/npa");
 const project = require("../spec/project");
 const graph = require("../plan/inspect");
+const { cacheMode } = require("./options");
 
 const usage = {
 	list: "list",
 	why: "why <package>",
 	deps: "deps",
 	doctor: "doctor",
-	config: "config list | config get <registry|lockfile|cache>",
+	config: "config list | config get <registry|lockfile|cache|cache-mode>",
 	cache: "cache status | cache verify | cache clean --dry-run",
 	view: "view <name[@range]> [--offline] [--registry=<url>]",
 	ping: "ping [--registry=<url>]",
@@ -123,7 +124,8 @@ async function query(command, args, services, warnings) {
 	if (plan) {
 		args = [...args];
 		for (let i = 0; i < args.length; i++) {
-			if (!typeArgs.some(key => args[i] === "--" + key)) continue;
+			if (args[i] !== "--cache-mode" && !typeArgs.some(key => args[i] === "--" + key))
+				continue;
 			check(args[i + 1] && !args[i + 1].startsWith("-"));
 			args[i] += "=" + args.splice(i + 1, 1)[0];
 		}
@@ -143,6 +145,7 @@ async function query(command, args, services, warnings) {
 			flag =>
 				flag === "--json" ||
 				((plan || remote) && flag === "--offline") ||
+				(plan && flag.startsWith("--cache-mode=")) ||
 				((remote || plan) && flag.startsWith("--registry=")) ||
 				(command === "install" && flag.startsWith("--from-package-lock=")) ||
 				((plan || command === "cache" || command === "migrate") && flag === "--dry-run") ||
@@ -168,6 +171,7 @@ async function query(command, args, services, warnings) {
 				(command === "update" && flag.startsWith("--package="))
 		)
 	);
+	if (plan) cacheMode(read("cache-mode").pop(), services.config);
 	const info =
 		services.utils.resolveProjectRoot && !remote && command !== "cache"
 			? await services.utils.resolveProjectRoot()
@@ -184,11 +188,13 @@ async function query(command, args, services, warnings) {
 		return registryQuery(command, arg, cfg, services, offline);
 	}
 	if (command === "config") {
+		if (arg === "list" || key === "cache-mode")
+			cfg.rows.push(cacheMode(undefined, services.config));
 		if (arg === "list" && positional.length === 1) return cfg.rows;
 		const item = cfg.rows.find(row => row.key === key);
 		check(
 			arg === "get" && positional.length === 2 && item,
-			"Only registry, cache and lockfile are available."
+			"Only registry, cache, cache-mode and lockfile are available."
 		);
 		return [item];
 	}

@@ -74,6 +74,7 @@ function flags(name, options) {
 			"prefer-offline",
 			"refresh-cache",
 			"no-cache",
+			"cache-mode",
 			"help",
 			"version",
 		]);
@@ -217,6 +218,7 @@ ${cases}
                 fi
                 candidates=(prod dev optional peer)
                 mode=enum ;;
+            --cache-mode) candidates=(${options.cacheModes.join(" ")}); mode=enum ;;
             --prefix) mode=directory ;;
             --workspace) mode=workspace ;;
             --package) mode=uninstall ;;
@@ -231,7 +233,7 @@ ${cases}
     elif [[ "$mode" == cache ]]; then
         candidates=(status verify clean)
     elif [[ "$mode" == config ]]; then
-        if [[ "$prev" == get ]]; then candidates=(registry cache lockfile)
+        if [[ "$prev" == get ]]; then candidates=(registry cache cache-mode lockfile)
         else candidates=(list get); fi
     fi
     case "$mode" in

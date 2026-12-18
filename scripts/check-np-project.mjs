@@ -84,6 +84,17 @@ for (const bin of ["np", "npd"]) {
 			dependencies: { alpha: "catalog:", beta: "catalog:stable" },
 		};
 		write(manifest, app);
+		assert.deepEqual((await query("config", "get", "cache-mode")).items[0], {
+			key: "cache-mode",
+			value: "archive",
+			source: "default",
+		});
+		await assert.rejects(run("install", "--cache-mode=unknown"), /--cache-mode=archive/);
+		await assert.rejects(
+			run("install", "--dry-run", "--cache-mode=unknown"),
+			/--cache-mode=archive/
+		);
+		assert.ok(!fs.existsSync(path.join(cwd, "node_modules")));
 		fs.writeFileSync(
 			path.join(cwd, "pnpm-workspace.yaml"),
 			"catalog:\n  alpha: ^1\ncatalogs:\n  stable:\n    beta: ^1\n"
@@ -389,20 +400,30 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 		fs.writeFileSync(path.join(folder, "1.0.0-" + raw.cacheKey(dist) + ".tgz"), tar.content);
 	}
 	const env = { HOME: home, USERPROFILE: home, TMPDIR: tmp, PATH: process.env.PATH };
-	const install = async (bin, cwd, expectHit = false) => {
-		const cli = path.resolve(import.meta.dirname, "../packages/easy-" + bin + "/bin/x.js");
+	const install = async (
+		bin,
+		cwd,
+		expectHit = false,
+		{ flags = ["--cache-mode=expanded"], short, mode } = {}
+	) => {
+		const cli = path.resolve(
+			import.meta.dirname,
+			"../packages/easy-" + bin + "/bin",
+			short ? "i.js" : "x.js"
+		);
 		const { stderr } = await call(
 			process.execPath,
 			[
 				"--require",
 				path.join(import.meta.dirname, "bench-np-stages.cjs"),
 				cli,
-				"install",
+				...(short ? [] : ["install"]),
+				...flags,
 				"--offline",
 				"--frozen-lockfile",
 				"--ignore-scripts",
 			],
-			{ cwd, env, timeout: 20000 }
+			{ cwd, env: { ...env, np_cache_mode: mode }, timeout: 20000 }
 		);
 		const profile = JSON.parse(stderr.match(/^NP_BENCH (.+)$/m)[1]);
 		if (expectHit && fs.statfsSync(tmp).type === 0x9123683e) {
@@ -420,6 +441,21 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 		write(path.join(cwd, "np-lock.json"), { lockfileVersion: 1, packages: tree });
 		return cwd;
 	}
+	for (const bin of ["np", "npd"]) {
+		const archive = await install(bin, project(), false, { flags: [] });
+		assert.equal(archive.unpack.count, 2);
+		assert.ok(!fs.existsSync(store));
+		assert.ok(!fs.existsSync(path.join(cache, "np-content")));
+	}
+	const legacy = path.join(cache, "np-content", "keep");
+	write(legacy, { existing: true });
+	const missing = project();
+	write(path.join(missing, "np-lock.json"), { lockfileVersion: 1, packages: {} });
+	await assert.rejects(
+		install("npd", missing, false, { flags: [] }),
+		/not locked|np-lock\.json|frozen-lockfile/i
+	);
+	assert.deepEqual(fs.readdirSync(path.join(cache, "np-content")), ["keep"]);
 	const a = project(),
 		b = project();
 	const first = await Promise.all([install("np", a), install("npd", b)]);
@@ -432,6 +468,25 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 	assert.equal(createRequire(path.join(b, "app.js"))("alpha"), "alpha");
 	const slots = fs.readdirSync(store);
 	assert.equal(slots.length, 2);
+	const rc = path.join(home, ".nprc");
+	fs.writeFileSync(rc, "cache-mode=expanded\n");
+	for (const bin of ["np", "npd"]) {
+		const fromFile = await install(bin, project(), true, { flags: [], short: true });
+		assert.equal(fromFile.unpack, undefined);
+		const fromEnv = await install(bin, project(), false, { flags: [], mode: "archive" });
+		assert.equal(fromEnv.unpack.count, 2);
+		const explicit = await install(bin, project(), false, {
+			flags: ["--cache-mode=archive"],
+			mode: "expanded",
+			short: true,
+		});
+		assert.equal(explicit.unpack.count, 2);
+		const fromArg = await install(bin, project(), true, { short: true, mode: "archive" });
+		assert.equal(fromArg.unpack, undefined);
+	}
+	fs.unlinkSync(rc);
+	assert.deepEqual(fs.readdirSync(path.join(cache, "np-content")), ["keep"]);
+	assert.deepEqual(read(legacy), { existing: true });
 	const slot = slots.find(id => read(path.join(store, id, "tree/package.json")).name === "alpha");
 	const file = path.join(store, slot, "tree/index.js");
 	assert.notEqual(fs.statSync(file).ino, fs.statSync(source).ino);
@@ -513,6 +568,11 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 	assert.equal(good.treesVerified, 3);
 	assert.ok(good.lastUseMs);
 	fs.writeFileSync(file, "bad data");
+	for (const bin of ["np", "npd"]) {
+		const fallback = await install(bin, project(), false, { flags: [] });
+		assert.equal(fallback.unpack.count, 2);
+		assert.equal(fs.readFileSync(file, "utf8"), "bad data");
+	}
 	await assert.rejects(verify("npd"), err => report(err.stdout).reasons.tree === 1);
 	const marker = path.join(store, slot, "complete.json");
 	const copy = createRequire(import.meta.url)("../packages/_official_np_core/store/copy");

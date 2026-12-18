@@ -475,6 +475,13 @@ exports.runScript = async (pkgDir, script, options) => {
 			});
 		return await runscript(script, runOptions);
 	} catch (err) {
+		// 保持 runscript 的错误契约, 不把超时或取消误报为脚本退出.
+		if (typeof err.exitCode === "number") {
+			const shell = process.platform === "win32" ? "cmd /d /s /c" : "sh -c";
+			err.name = "RunScriptError";
+			err.exitcode = err.exitCode;
+			err.message = `Run "${shell} ${exports.redactUrl(script)}" error, exit code ${err.exitCode}`;
+		}
 		if (ignoreError) {
 			options.console.info("[npd:runScript] ignore runscript error: %s", err);
 		} else {
@@ -1078,12 +1085,14 @@ exports.getLockedInstall = async (locked, options, source) => {
 		options.rebuild
 	)
 		return null;
-	const dir = options.ungzipDir || exports.getPackageStorePath(options.storeDir, locked, source);
+	const dir =
+		options.ungzipDir ||
+		exports.getPackageStorePath(options.lockedStoreDir || options.storeDir, locked, source);
 	if (!(await exports.isInstallDone(dir)) || (await installState.get(dir))?.stage) return null;
 	const pkg = await exports.readPackageJSON(dir);
 	// 同版本号的包可能来自另一个 commit 或 url; 锁文件里的地址去掉了凭据
 	if (exports.stripUrlAuth(pkg._resolved) !== exports.stripUrlAuth(locked._resolved)) return null;
-	return { dir, package: pkg, exists: true };
+	return { dir, package: pkg, exists: true, fromProject: !!options.lockedStoreDir };
 };
 
 exports.getPkgFromPaths = async (name, paths) => {

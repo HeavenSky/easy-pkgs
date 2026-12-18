@@ -42,13 +42,17 @@ Without a private registry, easy-np chooses among five public registries: npm (`
 
 ## Reuse extracted files
 
-Both installers share original files for eligible public registry packages in `np-store/v1` under the cache directory by default. This requires a strong integrity digest, a known source and a tree that can be copied safely. The extra layer takes disk space and **keeps the original `.tgz` files**. Use a cache directory that only you control. Never restore it from an untrusted shared volume.
+Both installers default to `archive`: they cache metadata and tarballs and extract from `.tgz` when needed, without reading or writing persistent extracted trees. Switching modes does not remove old caches or change installed files. easy-npd stages package contents while planning dependencies and cleans up its own staging directory on completion or installation errors.
+
+Run `np-x install --cache-mode=expanded` to cache extracted files, or set `cache-mode=expanded` in `~/.nprc`. The command line overrides `np_cache_mode`, which overrides `~/.nprc`. Use `np-x config get cache-mode` to check the setting and `--cache-mode=archive` to switch back for one run. `--no-cache` overrides both modes and cannot be combined with `--offline`.
+
+In `expanded` mode both installers share original files in `np-store/v1` under the cache directory. Only public registry archives with a strong integrity digest, a known source and a tree that can be copied safely qualify. The extra layer takes disk space and **keeps the original `.tgz` files**. Use a cache directory that only you control. Never restore it from an untrusted shared volume.
 
 - New projects use copy-on-write when available and independent copies otherwise, never hard links to cached files. Edits, binary mirror patches and install scripts cannot change the shared tree. Script approval and build results stay local to each project.
 - Private registries, authenticated archives, signed URLs, weak digests, Git and local paths bypass this layer. Missing archives and invalid cache records follow the existing integrity and offline rules.
 - The installer can prefetch metadata and archives for required dependencies from public registries. Prefetch never installs packages, runs scripts or decides the final version. `--offline` disables prefetch. The new layer never bypasses an existing `--refresh-cache` request. `--no-cache` disables this layer, prefetch and the incremental index.
 
-Run `np-x install --detail` to inspect reuse. `[store]` marks a tree hit: `clone` means the filesystem confirmed a clone, `native` means the system copy tool may have fallen back, and `copy` means a regular copy. `[graph]` marks branches skipped after checking the lock, source, installation state and links. Branches requiring scripts, peer resolution or additional validation still use the normal installer. Do not commit the derived `.np-graph-v1.json` in `node_modules`.
+Run `np-x install --cache-mode=expanded --detail` to inspect reuse. `[store] miss` indicates a miss. A hit shows the copy method: `clone` means the filesystem confirmed a clone, `native` means the system copy tool may have fallen back, and `copy` means a regular copy. `[graph]` marks branches skipped after checking the lock, source, installation state and links. Branches requiring scripts, peer resolution or additional validation still use the normal installer. Do not commit the derived `.np-graph-v1.json` in `node_modules`.
 
 ## Where the cache lives
 

@@ -144,7 +144,7 @@ exports.selection = (command, args, workspaces) => {
 		targets.length &&
 		rest.some(
 			arg =>
-				!/^--(?:registry=[^\s]+|offline|prefer-offline|refresh-cache|ignore-scripts|detail|dry-run|json)$/.test(
+				!/^--(?:registry=[^\s]+|cache-mode=[^\s]+|offline|prefer-offline|refresh-cache|ignore-scripts|detail|dry-run|json)$/.test(
 					arg
 				)
 		)

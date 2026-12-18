@@ -12,7 +12,8 @@ module.exports = function render(shell, bin, list, flags, providers, options, sh
 		const values = flags(name, options);
 		if (name === "completions") values.push(...shells);
 		if (name === "cache") values.push("status", "verify", "clean");
-		if (name === "config") values.push("list", "get", "registry", "cache", "lockfile");
+		if (name === "config")
+			values.push("list", "get", "registry", "cache", "cache-mode", "lockfile");
 		return { keys: [name, ...aliases], values, mode: providers[name] };
 	});
 	table.push(
@@ -23,6 +24,8 @@ module.exports = function render(shell, bin, list, flags, providers, options, sh
 	for (const row of table) {
 		if (!["install", "uninstall", "rebuild", "review"].includes(row.mode)) row.mode = "";
 		for (const flag of row.values.slice()) {
+			if (flag === "--cache-mode=")
+				for (const mode of options.cacheModes) row.values.push(flag + mode);
 			if (/^--(write|only|omit|include|exclude)=$/.test(flag)) {
 				for (const type of ["prod", "dev", "optional", "peer"])
 					row.values.push(flag + type);
@@ -88,7 +91,33 @@ ${cases}
     $prev = if ($wordToComplete) { $words[-2] } else { $words[-1] }
     if ($mode -and $wordToComplete -cmatch '^(?!-)[a-zA-Z0-9@._+/-]*$' -and $prev -notmatch '^(-r|--(https-proxy|proxy|registry|cafile|prefix|noproxy))$') {
         $end = [char]0
-        $values += @(("1" + $end + $mode + $end + $wordToComplete + $end) | & ${bin} --_complete 2>$null)
+        $request = "1" + $end + $mode + $end + $wordToComplete + $end
+        $OutputEncoding = [Text.UTF8Encoding]::new($false)
+        if ($env:OS -eq 'Windows_NT') {
+            $values += @($request | & ${bin} --_complete 2>$null)
+        } elseif ($PWD.Provider.Name -eq 'FileSystem') {
+            $start = [Diagnostics.ProcessStartInfo]::new('${bin}', '--_complete')
+            $start.UseShellExecute = $false
+            $start.WorkingDirectory = $PWD.ProviderPath
+            $start.RedirectStandardInput = $true
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $child = $null
+            try {
+                $child = [Diagnostics.Process]::Start($start)
+                $bytes = $OutputEncoding.GetBytes($request)
+                $child.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+                $child.StandardInput.Close()
+                $out = $child.StandardOutput.ReadToEndAsync()
+                $null = $child.StandardError.ReadToEndAsync()
+                if (!$child.WaitForExit(1500)) { $child.Kill(); return }
+                if ($child.ExitCode -eq 0 -and $out.Wait(200)) { $values += $out.Result.Split([char]10) }
+            } catch {
+                return
+            } finally {
+                if ($child) { $child.Dispose() }
+            }
+        }
     }
     foreach ($v in $values) {
         if ($v -cmatch '^[a-zA-Z0-9@._+/=-]+$' -and $v.StartsWith($wordToComplete, [StringComparison]::Ordinal)) {

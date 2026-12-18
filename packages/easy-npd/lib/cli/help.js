@@ -100,6 +100,7 @@ Cache:
   --offline: only use the disk cache and never request the network; git and remote url packages are not supported
   --prefer-offline: use cached manifests without revalidating them, only request the network for packages not in the cache
   --refresh-cache: ignore cached manifests and tarballs, download again and overwrite the cache
+  --cache-mode=<archive|expanded>: keep archives only (default) or also share extracted files
   --no-cache: don't use the disk cache
   The disk cache is ~/.np_tarball, shared with easy-np; env np_cache or npm_config_cache changes it
 
@@ -181,7 +182,7 @@ git packages are not supported, fetching them runs their prepare script.
 Options:
 
   -r, --registry, --proxy, --https-proxy, --noproxy, --cafile, --no-strict-ssl: same as npd-x install
-  --offline, --prefer-offline, --refresh-cache, --no-cache: same as npd-x install
+  --offline, --prefer-offline, --refresh-cache, --cache-mode, --no-cache: same as npd-x install
   -v, --version: show version
   -h, --help: show help
 `;

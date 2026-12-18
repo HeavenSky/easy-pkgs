@@ -1,4 +1,4 @@
-// 在独立副本中按发布顺序打包, 离线安装并核对两个安装器的核心清单和实际入口.
+// 按发布顺序打包并预热独立 npm 缓存, 再离线验证两个安装器的核心清单和实际入口.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,7 +18,15 @@ function run(cwd, bin, args, env = process.env) {
 	return execFileSync(bin, args, { cwd, env, encoding: "utf8", timeout: 60000 });
 }
 
-const install = ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"];
+const install = [
+	"install",
+	"--offline",
+	"--ignore-scripts",
+	"--no-audit",
+	"--no-fund",
+	"--cache",
+	path.join(tmp, "npm-cache"),
+];
 
 function checkPackage(name) {
 	const source = path.join(root, name);
@@ -45,6 +53,10 @@ function checkPackage(name) {
 	const project = fs.mkdtempSync(path.join(tmp, "installed-"));
 	fs.writeFileSync(path.join(project, "package.json"), '{"name":"local","private":true}');
 	const archive = path.join(stage, packed.filename);
+	// npm ci 按锁文件拉取 tgz, 不一定留有 npm install 解析依赖范围需要的元数据.
+	const warm = fs.mkdtempSync(path.join(tmp, "warm-"));
+	fs.copyFileSync(path.join(project, "package.json"), path.join(warm, "package.json"));
+	run(warm, "npm", [...install.filter(arg => arg !== "--offline"), archive]);
 	run(project, "npm", [...install, archive]);
 	const dir = path.join(project, "node_modules", name);
 	const hash = createHash("sha256");

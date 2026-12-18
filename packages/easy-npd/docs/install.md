@@ -27,6 +27,22 @@ Use `npd-x` to enable Tab completion for both `npd` and `npd-x` in Bash 3.2 or Z
 
 Reload the script after upgrading. To disable completion, run `complete -r npd npd-x` in Bash or `compdef -d npd npd-x` in Zsh. Remove any startup line you added yourself.
 
+Generate a script for Fish, PowerShell or Elvish if you use one of those shells. Review it before loading it. In Fish, run `npd-x completions fish | source`. In PowerShell, save it with `npd-x completions powershell | Set-Content -Encoding utf8 ./npd-completion.ps1`, inspect it, then run `. ./npd-completion.ps1`. For Elvish, add the output of `npd-x completions elvish` to your interactive `rc.elv`. Installation never enables these scripts automatically.
+
+## Inspect a project before changing it
+
+Run the following commands in your project. Add `--json` to a query for one document on stdout with a `schemaVersion`.
+
+1. Compare installed and locked versions with `npd-x list`. Trace local dependency chains with `npd-x why lodash`. Use `npd-x deps` or `npd-x install --dry-run` for a local plan without network access, installation or scripts. Missing evidence is marked as unresolved or not evaluated. This is not a final download count or script approval decision.
+2. Preview `npd-x update --package=lodash --dry-run`, then omit `--dry-run` to update that direct dependency within its declared range. Repeat `--package` for multiple unambiguous registry dependencies. Without `--package`, `update` still removes and reinstalls dependencies.
+3. Inspect locks and layouts with `npd-x doctor`. Review npm lock and pnpm configuration compatibility with `npd-x migrate --dry-run`; no files are converted or deleted. Use `npd-x config list` or `npd-x config get registry` for non-sensitive settings. Registry output shows only the scheme, host and port.
+4. Use `npd-x cache status` for file counts and sizes by layer. `npd-x cache verify` checks archives against their digest keys, not source authenticity. `npd-x cache clean --dry-run` only previews cleanup and retains all existing caches.
+5. Only explicit `npd-x ping` and `npd-x view lodash@^4` queries contact a registry. Pass `--offline` to `view` to use local metadata only and fail on a miss.
+
+Define `catalog` or `catalogs` in `pnpm-workspace.yaml` or the root manifest’s `pnpm` field. For example, set `catalog: { lodash: "^4" }` and declare `"lodash": "catalog:"`. Use `catalog:stable` for `catalogs.stable`. Installation preserves the reference, looks up the effective range in the lock and rejects missing or recursive entries.
+
+`npd-x` only handles the root project. For a single member, run `np-x install --workspace=web` in a clean copy.
+
 ## Choose npd or npd-x install
 
 **`npd` is `npd-x install` with `--no-lockfile --dangerously-allow-all-scripts` added**; everything else, including reading `.npmrc` and pnpm settings, is the same.

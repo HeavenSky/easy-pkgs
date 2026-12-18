@@ -8,16 +8,22 @@ const { builtinModules } = require("node:module");
 
 const files = [
 	"cli/commands.js",
+	"cli/shells.js",
 	"cli/options.js",
+	"cli/query.js",
+	"plan/inspect.js",
+	"registry/inventory.js",
 	"cli/candidates.js",
 	"cli/completions.js",
 	"spec/npa.js",
 	"spec/alias.js",
+	"spec/project.js",
 	"lock/lock_url.js",
 	"lock/np_lock.js",
 	"registry/identity.js",
 	"registry/digest.js",
 	"registry/metadata.js",
+	"registry/schedule.js",
 ];
 const targets = ["easy-np", "easy-npd"];
 const marker = "np-core-files.json";

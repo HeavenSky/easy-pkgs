@@ -119,7 +119,11 @@ module.exports = async (options, context = new Context()) => {
 
 async function _install(options, context) {
 	const rootPkgFile = path.join(options.root, "package.json");
-	const rootPkg = await utils.readJSON(rootPkgFile);
+	const rootPkg = require("./_core/spec/project").expand(
+		await utils.readJSON(rootPkgFile),
+		options.catalogSettings,
+		options.rootFields
+	);
 	const displayName = `${rootPkg.name}@${rootPkg.version}`;
 	let pkgs = options.pkgs;
 	const rootPkgDependencies = dependencies(rootPkg, options, context.nested, options.rootFields);

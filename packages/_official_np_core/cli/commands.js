@@ -40,11 +40,31 @@ function commands(uninstallSummary) {
 			aliases: [],
 			summary: "remove unreferenced package versions or prune to selected dependency fields",
 		},
-		{ name: "completions", aliases: [], summary: "print a Bash or Zsh completion script" },
+		{ name: "completions", aliases: [], summary: "print shell completion scripts" },
+		...Object.entries({
+			list: "compare declared, installed and locked dependencies",
+			why: "show dependency chains leading to a package",
+			deps: "inspect the local dependency plan",
+			doctor: "inspect project layout and lock conflicts",
+			config: "show non-sensitive settings and their sources",
+			cache: "report cache use, verify archives or preview cleanup",
+			migrate: "preview npm and pnpm compatibility without writing files",
+			view: "query a package version in the selected registry",
+			ping: "check the selected registry",
+		}).map(([name, summary]) => ({ name, aliases: [], summary, query: true })),
 	];
 }
 
-exports.createCli = ({ bin, version, profile, help, options, handlers, uninstallSummary }) => {
+exports.createCli = ({
+	bin,
+	version,
+	profile,
+	help,
+	options,
+	handlers,
+	services,
+	uninstallSummary,
+}) => {
 	const list = commands(uninstallSummary);
 	const find = name => list.find(cmd => cmd.name === name || cmd.aliases.includes(name));
 
@@ -78,6 +98,33 @@ exports.createCli = ({ bin, version, profile, help, options, handlers, uninstall
 				return;
 			}
 			return require("./completions").generate(params, bin, list, options);
+		}
+		const end = params.indexOf("--");
+		const flags = end < 0 ? params : params.slice(0, end);
+		const preview =
+			["install", "update"].includes(cmd.name) &&
+			flags.some(flag => /^--(?:no-)?dry-run(?:=|$)/.test(flag));
+		if (cmd.query || preview) {
+			return require("./query").run(cmd.name, params, bin, services);
+		}
+		if (
+			["install", "update", "uninstall"].includes(cmd.name) &&
+			flags.some(flag => /^--(?:no-)?(?:workspace|package)(?:=|$)/.test(flag))
+		) {
+			try {
+				const choice = require("../spec/project").selection(
+					cmd.name,
+					params,
+					!!options.install.alias.ws
+				);
+				if (choice.targets.length || choice.selectors.length) {
+					return handlers.install(choice.rest, choice);
+				}
+			} catch (err) {
+				console.error(bin + ": " + err.message);
+				process.exitCode = 1;
+				return;
+			}
 		}
 		return handlers[cmd.name](params);
 	}

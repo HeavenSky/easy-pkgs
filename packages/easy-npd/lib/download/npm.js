@@ -22,6 +22,7 @@ const utils = require("../utils");
 const lockUrl = require("../lock_url");
 const getExpectedDigest = require("../_core/registry/digest");
 const selectMetadata = require("../_core/registry/metadata");
+const schedule = require("../_core/registry/schedule");
 const config = require("../np_config");
 const foreignConfig = require("../foreign_config");
 
@@ -67,6 +68,7 @@ async function resolve(pkg, options) {
 	} = await selectMetadata(pkg, options, {
 		getFullPackageMeta,
 		mirrorFor: _getMirror,
+		identity: registryOrigin,
 		utils,
 		debug,
 	});
@@ -386,7 +388,9 @@ async function download(pkg, options) {
 		if (options.pristineContent) await mergePackageMeta(pkg, ungzipDir, options);
 		return { exists: true, dir: ungzipDir };
 	}
-	const pending = downloadToStore(pkg, options, ungzipDir, registry, identity);
+	const pending = schedule.run(options, "archive", registry, () =>
+		downloadToStore(pkg, options, ungzipDir, registry, identity)
+	);
 	options.cache[key] = pending;
 	try {
 		return await pending;

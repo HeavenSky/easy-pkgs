@@ -29,6 +29,22 @@ Use `np-x` to enable Tab completion for both `np` and `np-x` in Bash 3.2 or Zsh 
 
 Reload the script after upgrading. To disable completion, run `complete -r np np-x` in Bash or `compdef -d np np-x` in Zsh. Remove any startup line you added yourself.
 
+Generate a script for Fish, PowerShell or Elvish if you use one of those shells. Review it before loading it. In Fish, run `np-x completions fish | source`. In PowerShell, save it with `np-x completions powershell | Set-Content -Encoding utf8 ./np-completion.ps1`, inspect it, then run `. ./np-completion.ps1`. For Elvish, add the output of `np-x completions elvish` to your interactive `rc.elv`. Installation never enables these scripts automatically.
+
+## Inspect a project before changing it
+
+Run the following commands in your project. Add `--json` to a query for one document on stdout with a `schemaVersion`.
+
+1. Compare installed and locked versions with `np-x list`. Trace local dependency chains with `np-x why lodash`. Use `np-x deps` or `np-x install --dry-run` for a local plan without network access, installation or scripts. Missing evidence is marked as unresolved or not evaluated. This is not a final download count or script approval decision.
+2. Preview `np-x update --package=lodash --dry-run`, then omit `--dry-run` to update that direct dependency within its declared range. Repeat `--package` for multiple unambiguous registry dependencies. Without `--package`, `update` still removes and reinstalls dependencies.
+3. Inspect locks and layouts with `np-x doctor`. Review npm lock and pnpm configuration compatibility with `np-x migrate --dry-run`; no files are converted or deleted. Use `np-x config list` or `np-x config get registry` for non-sensitive settings. Registry output shows only the scheme, host and port.
+4. Use `np-x cache status` for file counts and sizes by layer. `np-x cache verify` checks archives against their digest keys, not source authenticity. `np-x cache clean --dry-run` only previews cleanup and retains all existing caches.
+5. Only explicit `np-x ping` and `np-x view lodash@^4` queries contact a registry. Pass `--offline` to `view` to use local metadata only and fail on a miss.
+
+Define `catalog` or `catalogs` in `pnpm-workspace.yaml` or the root manifest’s `pnpm` field. For example, set `catalog: { lodash: "^4" }` and declare `"lodash": "catalog:"`. Use `catalog:stable` for `catalogs.stable`. Installation preserves the reference, looks up the effective range in the lock and rejects missing or recursive entries.
+
+Use `np-x install --workspace=web` to install one member. Repeat the selector or use `np-x install '--workspace=packages/*'`. A missing match fails instead of installing the root. `--ws` still selects all members.
+
 ## Choose np or np-x install
 
 `np` is `np-x install` plus `--no-lockfile --dangerously-allow-all-scripts`; everything else behaves the same.

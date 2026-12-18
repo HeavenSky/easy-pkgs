@@ -1,0 +1,131 @@
+// Fish、PowerShell 和 Elvish 只渲染相同的命令描述. 动态查询与 Bash/Zsh 共用候选协议.
+"use strict";
+
+const quote = value => "'" + value + "'";
+const join = values => values.map(quote).join(" ");
+
+module.exports = function render(shell, bin, list, flags, providers, options, shells) {
+	const short = bin.slice(0, -2);
+	const fn = "_easy_" + short;
+	const names = list.flatMap(cmd => [cmd.name, ...cmd.aliases]);
+	const table = list.map(({ name, aliases }) => {
+		const values = flags(name, options);
+		if (name === "completions") values.push(...shells);
+		if (name === "cache") values.push("status", "verify", "clean");
+		if (name === "config") values.push("list", "get", "registry", "cache", "lockfile");
+		return { keys: [name, ...aliases], values, mode: providers[name] };
+	});
+	table.push(
+		{ keys: ["short"], values: flags("install", options, true), mode: "install" },
+		{ keys: ["root"], values: [...names, "help", "--help", "--version"] },
+		{ keys: ["help"], values: names }
+	);
+	for (const row of table) {
+		if (!["install", "uninstall", "rebuild", "review"].includes(row.mode)) row.mode = "";
+		for (const flag of row.values.slice()) {
+			if (/^--(write|only|omit|include|exclude)=$/.test(flag)) {
+				for (const type of ["prod", "dev", "optional", "peer"])
+					row.values.push(flag + type);
+			}
+		}
+	}
+
+	if (shell === "fish") {
+		const cases = table
+			.map(
+				({ keys, values, mode }) =>
+					`        case ${join(keys)}
+            printf '%s\\n' ${join(values)}
+            set mode '${mode}'`
+			)
+			.join("\n");
+		return `function ${fn}
+    set -l words (commandline -opc)
+    set -l cur (commandline -ct)
+    contains -- -- $words; and return
+    set -l cmd short
+    if test "$words[1]" = "${bin}"
+        set cmd root
+        if test (count $words) -ge 2
+            set cmd $words[2]
+        end
+    end
+    set -l mode ''
+    switch "$cmd"
+${cases}
+    end
+    if test -n "$mode"; and string match -qr '^[a-zA-Z0-9@._+/-]*$' -- "$cur"; and not string match -q -- '-*' "$cur"
+        string match -qr '^(-r|--(https-proxy|proxy|registry|cafile|prefix|noproxy))$' -- "$words[-1]"; and return
+        printf '%s\\0' 1 "$mode" "$cur" | command ${bin} --_complete 2>/dev/null
+    end
+end
+complete -c ${short} -f -a '(${fn})'
+complete -c ${bin} -f -a '(${fn})'
+`;
+	}
+
+	if (shell === "powershell") {
+		const cases = table
+			.map(
+				({ keys, values, mode }) =>
+					`        { $_ -in @(${keys.map(quote).join(",")}) } { $values = @(${values.map(quote).join(",")}); $mode = '${mode}'; break }`
+			)
+			.join("\n");
+		return `Register-ArgumentCompleter -Native -CommandName ${short},${bin} -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $words = @($commandAst.CommandElements | Where-Object { $_.Extent.StartOffset -lt $cursorPosition } | ForEach-Object { $_.Extent.Text })
+    if ($words -contains '--') { return }
+    $cmd = 'short'
+    if ($words[0] -eq '${bin}') {
+        $cmd = 'root'
+        if ($words.Count -gt 2 -or ($words.Count -eq 2 -and !$wordToComplete)) { $cmd = $words[1] }
+    }
+    $mode = ''
+    $values = @()
+    switch ($cmd) {
+${cases}
+    }
+    $prev = if ($wordToComplete) { $words[-2] } else { $words[-1] }
+    if ($mode -and $wordToComplete -cmatch '^(?!-)[a-zA-Z0-9@._+/-]*$' -and $prev -notmatch '^(-r|--(https-proxy|proxy|registry|cafile|prefix|noproxy))$') {
+        $end = [char]0
+        $values += @(("1" + $end + $mode + $end + $wordToComplete + $end) | & ${bin} --_complete 2>$null)
+    }
+    foreach ($v in $values) {
+        if ($v -cmatch '^[a-zA-Z0-9@._+/=-]+$' -and $v.StartsWith($wordToComplete, [StringComparison]::Ordinal)) {
+            $text = if ($v.StartsWith('@')) { "'" + $v + "'" } else { $v }
+            [System.Management.Automation.CompletionResult]::new($text,$v,'ParameterValue',$v)
+        }
+    }
+}
+`;
+	}
+
+	const cases = table
+		.map(
+			({ keys, values, mode }) =>
+				`    if (has-value [${join(keys)}] $cmd) {
+        put ${join(values)}
+        set mode = '${mode}'
+    }`
+		)
+		.join("\n");
+	return `use re
+fn ${fn} {|@words|
+    if (has-value $words '--') { return }
+    var cmd = short
+    if (eq $words[0] '${bin}') {
+        if (== (count $words) 2) { set cmd = root } else { set cmd = $words[1] }
+    }
+    var mode = ''
+${cases}
+    var cur = $words[-1]
+    if (and (not-eq $mode '') (re:match '^[a-zA-Z0-9@._+/-]*$' $cur) (not (re:match '^(-|--(https-proxy|proxy|registry|cafile|prefix|noproxy))' $words[-2]))) {
+        if (has-external '${bin}') {
+            e:printf '%s\\0' 1 $mode $cur | e:${bin} --_complete 2>/dev/null
+        }
+    }
+}
+set edit:completion:arg-completer[${short}] = $${fn}~
+set edit:completion:arg-completer[${bin}] = $${fn}~
+`;
+};

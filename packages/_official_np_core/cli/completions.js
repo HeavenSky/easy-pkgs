@@ -1,7 +1,7 @@
 // 静态命令、选项和枚举编译进脚本. 只有包名位置才启动隐藏查询.
 "use strict";
 
-const shells = ["bash", "zsh"];
+const shells = ["bash", "zsh", "fish", "powershell", "elvish"];
 const providers = {
 	install: "install",
 	fetch: "install",
@@ -11,9 +11,13 @@ const providers = {
 	"deny-scripts": "review",
 	link: "directory",
 	completions: "shell",
+	why: "install",
+	view: "install",
+	config: "config",
+	cache: "cache",
 };
 
-function flags(name, options) {
+function flags(name, options, short = false) {
 	const { install, ignored, negative, tristate, basic, review } = options;
 	const schema =
 		{
@@ -28,6 +32,16 @@ function flags(name, options) {
 			"deny-scripts": review,
 			completions: basic,
 		}[name] || basic;
+	if (
+		!options[name] &&
+		!["fetch", "rebuild", "approve-scripts", "deny-scripts", "completions"].includes(name)
+	) {
+		const hints = ["-h", "--help", "--json"];
+		if (["cache", "migrate"].includes(name)) hints.push("--dry-run");
+		if (["view", "ping"].includes(name)) hints.push("--registry=");
+		if (["view", "deps"].includes(name)) hints.push("--offline");
+		return hints;
+	}
 	const omit = new Set([...ignored, "dangerously-allow-all-scripts", "pin", "loglevel"]);
 	if (schema === review || name === "prune") omit.add("global");
 	if (name === "approve-scripts") omit.add("all");
@@ -43,6 +57,11 @@ function flags(name, options) {
 		for (const key of [...negative, ...tristate, "write"]) flags.push("--no-" + key);
 	}
 	if (name === "approve-scripts") flags.push("--no-pin");
+	if (!short && name === "install") {
+		flags.push("--dry-run");
+		if (install.alias.ws) flags.push("--workspace=");
+	}
+	if (name === "update") flags.push("--package=", "--dry-run");
 	if (name === "fetch") {
 		const allowed = new Set([
 			"registry",
@@ -66,6 +85,8 @@ function flags(name, options) {
 }
 
 function render(shell, bin, list, options) {
+	if (shell !== "bash" && shell !== "zsh")
+		return require("./shells")(shell, bin, list, flags, providers, options, shells);
 	const bash = shell === "bash";
 	const short = bin.slice(0, -2);
 	const fn = "_easy_" + short;
@@ -77,6 +98,7 @@ function render(shell, bin, list, options) {
 			return `        ${names(cmd).join("|")}) opts=(${allowed}); mode=${providers[cmd.name] || "none"} ;;`;
 		})
 		.join("\n");
+	const shortFlags = flags("install", options, true).join(" ");
 	const start = bash
 		? `    COMPREPLY=()
     local cur="\${COMP_WORDS[COMP_CWORD]}" prev="\${COMP_WORDS[COMP_CWORD-1]}" index=$COMP_CWORD
@@ -159,12 +181,13 @@ ${start}
             --*) used="$used\${item%%=*} " ;;
         esac
     done
-    if [[ "$entry" == ${short} ]]; then cmd=install
+    if [[ "$entry" == ${short} ]]; then cmd=short
     elif [[ "$index" == 1 ]]; then cmd=root
     elif [[ "$cmd" == help && "$index" == 2 ]]; then cmd=help
     elif [[ "$cmd" == help ]]; then return 0
     fi
     case "$cmd" in
+        short) opts=(${shortFlags}); mode=install ;;
         root) candidates=(${commands} help); opts=(-h --help -v --version) ;;
         help) candidates=(${commands}) ;;
 ${cases}
@@ -177,6 +200,7 @@ ${cases}
         joined=1
     else
         case "$prev" in
+            --workspace|--package) [[ "$joined" == 1 ]] || return 0; key="$prev" ;;
             -r|${options.install.string.map(name => "--" + name).join("|")}) key="$prev" ;;
         esac
     fi
@@ -194,6 +218,8 @@ ${cases}
                 candidates=(prod dev optional peer)
                 mode=enum ;;
             --prefix) mode=directory ;;
+            --workspace) mode=workspace ;;
+            --package) mode=uninstall ;;
             --from-package-lock|--cafile) mode=file ;;
             *) return 0 ;;
         esac
@@ -202,12 +228,17 @@ ${cases}
         candidates=("\${opts[@]}")
     elif [[ "$mode" == shell ]]; then
         candidates=(${shells.join(" ")})
+    elif [[ "$mode" == cache ]]; then
+        candidates=(status verify clean)
+    elif [[ "$mode" == config ]]; then
+        if [[ "$prev" == get ]]; then candidates=(registry cache lockfile)
+        else candidates=(list get); fi
     fi
     case "$mode" in
       directory|file)
 ${file}
         ;;
-      install|uninstall|review|rebuild)
+      install|uninstall|review|rebuild|workspace)
         [[ "$used" == *" --global "* || "$cur" == *[!a-zA-Z0-9@._+/-]* ]] && return 0
         while IFS= read -r item; do
             [[ "$item" == *[!a-zA-Z0-9@._+/-]* ]] || candidates+=("$item")
@@ -216,10 +247,11 @@ ${file}
     esac
     for item in "\${candidates[@]}"; do
         [[ "$item" == "$cur"* ]] || continue
+        [[ "$item" == --workspace= && "$cur" == --w* && "$cur" != --workspace ]] && continue
         [[ ",$values" == *",$item,"* ]] && continue
         if [[ "$mode" == flags ]]; then
             case "$item" in
-                ${options.multi.map(name => "--" + name + "=").join("|")}) ;;
+                --workspace=|--package=|${options.multi.map(name => "--" + name + "=").join("|")}) ;;
                 *) [[ "$used" == *" \${item%=} "* ]] && continue ;;
             esac
             case "$item" in

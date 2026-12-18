@@ -28,6 +28,8 @@ exports.install = () => `
 Usage:
 
   npd [<pkg> ...] [options]
+  npd-x install [--dry-run] [--json]
+  --dry-run: inspect local evidence without installing, running scripts or contacting a registry
 
   <pkg>: <name>[@<tag|version|range>], <alias>@npm:<name>, <folder>, <tarball file>, <tarball url>, <git url>, <user>/<repo>
   Without <pkg>, installs dependencies from ./package.json; with <pkg>, only the given packages are installed and saved,
@@ -135,6 +137,10 @@ exports.update = () => `
 Usage:
 
   npd-x update
+  npd-x update --package=<name> [--dry-run] [--json]
+
+With --package, only update a declared registry dependency within its range, without clearing node_modules.
+Without --package:
 
 Remove node_modules, then reinstall, ignoring the versions locked in np-lock.json.
 Options of npd-x install, e.g. --registry, are passed to the reinstall.

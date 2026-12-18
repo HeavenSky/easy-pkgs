@@ -19,6 +19,7 @@ const Context = require("../context");
 const mirror = require("../mirror");
 const { createResolver: createPackageLockResolver } = require("../lockfile_resolver");
 const npLock = require("../np_lock");
+const project = require("../_core/spec/project");
 const lockUrl = require("../lock_url");
 const proxy = require("../proxy");
 const runtime = require("../runtime");
@@ -177,6 +178,7 @@ async function main(
 	args,
 	{
 		ignorePkgNames = false,
+		targets = [],
 		ignoreLockfile = false,
 		mode = "install",
 		beforeInstall,
@@ -323,6 +325,14 @@ async function main(
 	}
 	// pnpm-workspace.yaml 与 package.json 的 pnpm 字段; 全局安装没有项目配置
 	const pnpmSettings = !argv.global ? foreignConfig.pnpm(root) : {};
+	if (targets.length || pnpmSettings.catalog || pnpmSettings.catalogs) {
+		const manifest = project.expand(
+			await utils.readJSON(path.join(root, "package.json")),
+			pnpmSettings,
+			rootFields
+		);
+		if (targets.length) pkgs.push(...project.targets(targets, manifest, rootFields));
+	}
 	const production = !installTypes.includes("dev");
 	let cacheDir = argv.cache === false ? "" : null;
 	// support npm_config_cache to change default cache dir
@@ -448,6 +458,7 @@ async function main(
 
 	const config = {
 		root,
+		catalogSettings: pnpmSettings,
 		registry,
 		pkgs,
 		production,
@@ -538,12 +549,15 @@ async function main(
 			);
 		}
 		if (lockExists || foreign.length === 0) {
-			const previous = lockExists ? await npLock.read(root) : {};
+			const snapshot = { text: null };
+			const previous = lockExists ? await npLock.read(root, snapshot) : {};
 			// npd-x update 要升级到范围内的最新版本, 不复用已锁定的版本
 			config.dependenciesTree =
 				ignoreLockfile && !argv["frozen-lockfile"] ? {} : { ...previous };
 			for (const pkg of pkgs) {
-				if (pkg.floating && pkg.lockKey) delete config.dependenciesTree[pkg.lockKey];
+				if (targets.length)
+					delete config.dependenciesTree[npLock.keyOf(pkg.name, pkg.version)];
+				else if (pkg.floating && pkg.lockKey) delete config.dependenciesTree[pkg.lockKey];
 			}
 			config.lockPackages = {};
 			config.frozenLockfile = !!argv["frozen-lockfile"];
@@ -552,6 +566,7 @@ async function main(
 			const pnpmPackages = foreignConfig.pnpm(root).packages;
 			lockState = {
 				previous,
+				snapshot,
 				workspaces:
 					!!rootPkg.workspaces ||
 					(Array.isArray(pnpmPackages) && pnpmPackages.length > 0),
@@ -669,7 +684,7 @@ async function main(
 		await installLocal(config, context);
 		const saved = [];
 		// 默认保存到 dependencies, --write=<type> 保存到对应字段, --no-save 不修改 package.json
-		if (pkgs.length > 0 && !argv["no-save"]) {
+		if (pkgs.length > 0 && !targets.length && !argv["no-save"]) {
 			const field = write ? fieldOf(write[0]) : "dependencies";
 			saved.push(
 				...(await updateDependencies(
@@ -752,7 +767,7 @@ async function writeLockfile(root, lockState, config, { full }) {
 		full && !lockState.workspaces
 			? config.lockPackages
 			: { ...lockState.previous, ...config.lockPackages };
-	if (await npLock.write(root, packages)) {
+	if (await npLock.write(root, packages, lockState.snapshot)) {
 		console.info(chalk.gray("npd %s updated"), npLock.LOCKFILE_NAME);
 	}
 }

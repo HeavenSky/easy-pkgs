@@ -1,0 +1,135 @@
+// 根与成员共享的声明转换和局部选择. 从不修改磁盘上的声明.
+"use strict";
+
+const path = require("node:path");
+const fs = require("node:fs");
+const npa = require("./npa");
+const { assertDeclaration } = require("../lock/lock_url");
+
+const owns = (obj, key) => obj && Object.prototype.hasOwnProperty.call(obj, key);
+
+function invalid(message) {
+	throw Object.assign(new Error(message), { userError: true });
+}
+
+exports.fields = ["optionalDependencies", "dependencies", "devDependencies", "peerDependencies"];
+
+exports.expand = (pkg, settings = {}, fields = []) => {
+	let result = pkg;
+	for (const field of new Set([...exports.fields, ...fields])) {
+		const deps = pkg[field];
+		for (const name of Object.keys(deps || {})) {
+			const raw = deps[name];
+			if (typeof raw !== "string" || !raw.startsWith("catalog:")) continue;
+			const label = raw.slice(8);
+			const catalog = label
+				? owns(settings.catalogs, label) && settings.catalogs[label]
+				: settings.catalog;
+			const spec = owns(catalog, name) && catalog[name];
+			if (typeof spec !== "string" || !spec.trim() || spec.startsWith("catalog:")) {
+				invalid(`Missing or recursive catalog entry for ${field}.${name} (${raw})`);
+			}
+			assertDeclaration(spec);
+			if (!npa(name + "@" + spec).registry)
+				invalid(`Expected a registry range or tag for ${field}.${name} in catalog`);
+			if (result === pkg) result = { ...pkg };
+			if (result[field] === deps) result[field] = { ...deps };
+			result[field][name] = spec;
+		}
+	}
+	return result;
+};
+
+exports.members = (root, map, selectors) => {
+	const matched = new Set();
+	for (const selector of selectors) {
+		if (!/^(?:@?[\w.*-]+\/)*[\w.*-]+$/.test(selector) || selector.split("/").includes("..")) {
+			invalid("Use --workspace=<name or simple * pattern>");
+		}
+		const pattern = new RegExp(
+			"^" + selector.replace(/\./g, "\\.").replace(/\*/g, "[^/]*") + "$"
+		);
+		let found = false;
+		for (const [name, info] of map) {
+			const relative = path.relative(root, info.root).split(path.sep).join("/");
+			if (!pattern.test(name) && !pattern.test(relative)) continue;
+			if (!fs.realpathSync(info.root).startsWith(fs.realpathSync(root) + path.sep)) {
+				invalid("Workspace must be inside the project");
+			}
+			matched.add(name);
+			found = true;
+		}
+		if (!found) invalid(`No workspaces found: --workspace=${selector}`);
+	}
+	return [...map.keys()].filter(name => matched.has(name));
+};
+
+// 先从声明中取出真实范围, 再交给原有的局部安装路径, 不调用全量 update 的清理逻辑.
+exports.targets = (names, pkg, fields, workspaceMap) => {
+	const result = [];
+	for (const name of new Set(names)) {
+		if (!/^(?:@[\w.-]+\/)?[a-z0-9][a-z0-9._-]*$/i.test(name))
+			invalid("Use --package=<dependency name>");
+		const specs = new Set(
+			fields.filter(field => owns(pkg[field], name)).map(field => pkg[field][name])
+		);
+		if (specs.size !== 1) invalid(`Expected one direct dependency declaration for ${name}`);
+		const [version] = specs;
+		const arg = npa(name + "@" + version);
+		if (!arg.registry || arg.type === "alias" || workspaceMap?.has(name)) {
+			invalid(`--package requires a direct registry dependency: ${name}`);
+		}
+		result.push({ name, version, type: arg.type, arg });
+	}
+	return result;
+};
+
+// 在 update 可能移走 node_modules 之前识别新选项, 不截获 -- 后的字面包名.
+exports.selection = (command, args, workspaces) => {
+	const targets = [];
+	const selectors = [];
+	const rest = [];
+	let parsing = true;
+	for (const arg of args) {
+		if (arg === "--") parsing = false;
+		if (parsing && /^--(?:no-)?workspace(?:=|$)/.test(arg)) {
+			if (!workspaces)
+				invalid(
+					"Use np-x install --workspace=<name> in a clean workspace layout; npd-x only installs the root"
+				);
+			if (command !== "install" || !arg.startsWith("--workspace="))
+				invalid("Use np-x install --workspace=<name>");
+			selectors.push(arg.slice(12));
+		} else if (parsing && command === "update" && /^--(?:no-)?package(?:=|$)/.test(arg)) {
+			if (!arg.startsWith("--package=")) invalid("Use update --package=<dependency name>");
+			targets.push(arg.slice(10));
+		} else rest.push(arg);
+	}
+	if (
+		targets.length &&
+		rest.some(
+			arg =>
+				!/^--(?:registry=[^\s]+|offline|prefer-offline|refresh-cache|ignore-scripts|detail|dry-run|json)$/.test(
+					arg
+				)
+		)
+	) {
+		invalid(
+			"Do not combine --package with package arguments, clean-only or full-install options"
+		);
+	}
+	return { targets, selectors, rest };
+};
+
+exports.workspaceLinks = (selected, map) => {
+	const names = new Set(selected);
+	for (const name of names) {
+		const pkg = map.get(name).package;
+		for (const field of exports.fields) {
+			for (const dep of Object.keys(pkg[field] || {})) {
+				if (map.has(dep)) names.add(dep);
+			}
+		}
+	}
+	return names;
+};

@@ -27,6 +27,22 @@
 
 升级后重新加载脚本。要停用补全，Bash 用 `complete -r npd npd-x`，Zsh 用 `compdef -d npd npd-x`。如果手动添加过启动命令，也要移除那一行。
 
+Fish、PowerShell 和 Elvish 也可以生成脚本。先检查输出，再按需加载：Fish 用 `npd-x completions fish | source`；PowerShell 用 `npd-x completions powershell | Set-Content -Encoding utf8 ./npd-completion.ps1` 保存，检查后执行 `. ./npd-completion.ps1`；Elvish 把 `npd-x completions elvish` 的输出加入交互式 `rc.elv`。这些脚本不会随安装自动启用。
+
+## 先检查，再改动项目
+
+在项目目录中运行下列命令。查询可以加 `--json`，标准输出只返回一个带 `schemaVersion` 的文档。
+
+1. 用 `npd-x list` 对照实际版本与锁定版本，`npd-x why lodash` 查看本地能追溯的引入链。用 `npd-x deps` 或 `npd-x install --dry-run` 查看本地计划，不联网、不装包、不运行脚本。缺少证据时会显示待解析或未求值；这不是最终下载量或脚本审批结果。
+2. 用 `npd-x update --package=lodash --dry-run` 预览，去掉 `--dry-run` 后仅在声明范围内更新这个直接依赖。可重复传 `--package`，仅支持无歧义的 registry 依赖。原有不带 `--package` 的 `update` 仍会清理并重装。
+3. 用 `npd-x doctor` 检查锁和布局，`npd-x migrate --dry-run` 查看 npm 锁与 pnpm 配置的兼容性线索，不转换或删除文件。用 `npd-x config list` 或 `npd-x config get registry` 检查非敏感配置。源地址只显示协议、主机和端口。
+4. 用 `npd-x cache status` 检查各层文件数和大小，`npd-x cache verify` 检查压缩包与摘要键是否一致，不验证来源真实性。`npd-x cache clean --dry-run` 只预览，保留全部现有缓存。
+5. 只有显式运行 `npd-x ping` 或 `npd-x view lodash@^4` 才会查询源。给 `view` 加 `--offline` 只读本地元数据，缺失时会报错。
+
+`pnpm-workspace.yaml` 或根清单的 `pnpm` 字段可定义 `catalog` 和 `catalogs`。例如用 `catalog: { lodash: "^4" }` 定义范围，依赖声明写 `"lodash": "catalog:"`；用 `catalog:stable` 引用 `catalogs.stable`。安装保留原引用，按实际范围查锁，缺少条目或循环引用会报错。
+
+`npd-x` 只处理根项目。要安装单个成员，请在干净副本中使用 `np-x install --workspace=web`。
+
 ## 选择 npd 还是 npd-x install
 
 **`npd` 就是 `npd-x install` 加上 `--no-lockfile --dangerously-allow-all-scripts`**，其余行为完全相同，同样读取 `.npmrc` 与 pnpm 设置。

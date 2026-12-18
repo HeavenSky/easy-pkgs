@@ -140,3 +140,69 @@ test("共用目录不作为包安装, 每个源码模块都进入构建白名单
 		.map(file => file.split(path.sep).join("/"));
 	assert.deepEqual(sources.sort(), [...coreBuild.files].sort());
 });
+
+test("跨源队列不被单一慢源占满, 取消只丢弃排队项, 失败释放许可", async () => {
+	const { createQueue } = await import("../packages/_official_np_core/registry/schedule.js");
+	const controller = new AbortController();
+	const schedule = createQueue(2, 1, controller.signal);
+	const calls = [];
+	let done;
+	const slow = schedule(
+		"a",
+		() =>
+			new Promise(resolve => {
+				done = resolve;
+				calls.push("a");
+			})
+	);
+	const blocked = schedule("a", () => calls.push("blocked"));
+	await assert.rejects(
+		schedule("b", () => {
+			calls.push("b");
+			throw new Error("断流");
+		}),
+		/断流/
+	);
+	await schedule("b", () => calls.push("retry"));
+	controller.abort();
+	await assert.rejects(blocked, { code: "ABORT_ERR" });
+	await assert.rejects(
+		schedule("b", () => calls.push("late")),
+		{ code: "ABORT_ERR" }
+	);
+	done();
+	await slow;
+	assert.deepEqual(calls, ["a", "b", "retry"]);
+});
+
+test("多个范围同时缺版本只重验一次, 不能跨来源合并", async () => {
+	const { default: select } = await import("../packages/_official_np_core/registry/metadata.js");
+	const { EventEmitter, once } = await import("node:events");
+	const events = new EventEmitter();
+	events.await = async key => (await once(events, key))[0];
+	const options = { cache: {}, events, preferOffline: true };
+	const calls = [];
+	const run = (origin, spec) =>
+		select({ name: "demo", fetchSpec: spec }, options, {
+			identity: () => origin,
+			debug() {},
+			mirrorFor: () => null,
+			utils: { findMaxSatisfyingVersion: (spec, tags) => tags[spec] },
+			async getFullPackageMeta(name, opts, flags) {
+				calls.push([origin, !!flags?.revalidate]);
+				await new Promise(resolve => setImmediate(resolve));
+				return flags?.revalidate
+					? {
+							"dist-tags": { next: "2.0.0", latest: "1.0.0" },
+							versions: { "1.0.0": {}, "2.0.0": {} },
+						}
+					: { "dist-tags": {}, versions: {} };
+			},
+		});
+	const rows = await Promise.all([run("a", "latest"), run("a", "next"), run("b", "next")]);
+	assert.deepEqual(
+		rows.map(row => row.realPkgVersion),
+		["1.0.0", "2.0.0", "2.0.0"]
+	);
+	assert.equal(calls.length, 4);
+});

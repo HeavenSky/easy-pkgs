@@ -42,21 +42,25 @@ module.exports = utils => {
 	};
 
 	// 返回 { 'name@spec': manifest }; 文件损坏或版本不支持时报错, 不静默回退为联网解析
-	lock.read = async root => {
+	lock.read = async (root, snapshot) => {
 		const file = path.join(root, LOCKFILE_NAME);
 		let data;
 		try {
-			data = JSON.parse(await fs.readFile(file, "utf8"));
+			const text = await fs.readFile(file, "utf8");
+			data = JSON.parse(text);
+			if (snapshot) snapshot.text = text;
 		} catch (err) {
 			throw utils.userError(`Cannot read valid JSON from ${file}`, { cause: err });
 		}
 		if (
+			!data ||
 			data.lockfileVersion !== LOCKFILE_VERSION ||
+			Array.isArray(data.packages) ||
 			!data.packages ||
 			typeof data.packages !== "object"
 		) {
 			throw utils.userError(
-				`${file} lockfileVersion ${data.lockfileVersion} is not supported, expected ${LOCKFILE_VERSION}`
+				`${file} lockfileVersion ${data?.lockfileVersion} is not supported, expected ${LOCKFILE_VERSION}`
 			);
 		}
 		for (const [key, entry] of Object.entries(data.packages)) {
@@ -75,7 +79,7 @@ module.exports = utils => {
 	};
 
 	// 内容不变时不写盘; 返回是否写入
-	lock.write = async (root, packages) => {
+	lock.write = async (root, packages, snapshot) => {
 		const sorted = Object.create(null);
 		for (const key of Object.keys(packages).sort()) {
 			lockUrl.assertDeclaration(key);
@@ -94,10 +98,29 @@ module.exports = utils => {
 		}
 		const content = `${JSON.stringify({ lockfileVersion: LOCKFILE_VERSION, packages: sorted }, null, 2)}\n`;
 		const file = path.join(root, LOCKFILE_NAME);
-		const previous = await fs.readFile(file, "utf8").catch(() => null);
+		const read = () =>
+			fs.readFile(file, "utf8").catch(err => {
+				if (err.code !== "ENOENT") throw err;
+				return null;
+			});
+		const previous = await read();
 		if (previous === content) return false;
-		await fs.writeFile(file, content);
-		return true;
+		const conflict = () =>
+			utils.userError("np-lock.json changed during install; check the file and retry.");
+		if (snapshot && previous !== snapshot.text) throw conflict();
+		const stat = previous === null ? null : await fs.lstat(file);
+		if (stat && !stat.isFile()) throw conflict();
+		const stage = await fs.mkdtemp(path.join(root, ".np-lock-"));
+		const next = path.join(stage, LOCKFILE_NAME);
+		try {
+			await fs.writeFile(next, content, { flag: "wx", mode: stat ? stat.mode : 0o666 });
+			if ((await read()) !== previous) throw conflict();
+			if (previous === null) await fs.link(next, file);
+			else await fs.rename(next, file);
+			return true;
+		} finally {
+			await fs.rm(stage, { recursive: true, force: true });
+		}
 	};
 	return lock;
 };

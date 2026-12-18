@@ -123,7 +123,11 @@ module.exports = async (options, context = new Context()) => {
 
 async function _install(options, context) {
 	const rootPkgFile = path.join(options.root, "package.json");
-	const rootPkg = await utils.readJSON(rootPkgFile);
+	const rootPkg = require("./_core/spec/project").expand(
+		await utils.readJSON(rootPkgFile),
+		options.catalogSettings,
+		options.rootFields
+	);
 	require("./lock_url").assertManifest(rootPkg, true);
 	const displayName = `${rootPkg.name}@${rootPkg.version}`;
 	let pkgs = options.pkgs;
@@ -132,7 +136,11 @@ async function _install(options, context) {
 	// 与 npm 一致, workspace 只认 workspace 根 package.json 的 overrides
 	const overridesPkg =
 		options.enableWorkspace && options.isWorkspacePackage
-			? await utils.readJSON(path.join(options.workspaceRoot, "package.json"))
+			? require("./_core/spec/project").expand(
+					await utils.readJSON(path.join(options.workspaceRoot, "package.json")),
+					options.catalogSettings,
+					options.rootFields
+				)
 			: rootPkg;
 	options.resolution = createResolution(rootPkg, options, overridesPkg);
 	// peer 自动安装要知道 workspace 根已声明哪些依赖, 在安装子依赖之前加载

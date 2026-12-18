@@ -37,6 +37,44 @@ function candidates(mode, prefix) {
 	const pkg = json("package.json", null, 128 * 1024);
 	if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return [];
 	const names = new Set();
+	if (mode === "workspace") {
+		const patterns = Array.isArray(pkg.workspaces) ? pkg.workspaces : [];
+		let budget = 64;
+		for (const pattern of patterns) {
+			if (
+				typeof pattern !== "string" ||
+				!/^(?:[a-zA-Z0-9_-]+\/)*(?:[a-zA-Z0-9_-]+|\*)$/.test(pattern)
+			)
+				continue;
+			const dirs = [];
+			if (pattern.endsWith("*")) {
+				const parent = path.resolve(pattern.slice(0, -1));
+				if (fs.realpathSync(parent) !== parent) continue;
+				const stream = fs.opendirSync(parent);
+				try {
+					while (budget > 0 && Date.now() < deadline) {
+						const entry = stream.readSync();
+						if (!entry) break;
+						budget--;
+						if (entry.isDirectory() && entry.name !== "node_modules")
+							dirs.push(path.join(parent, entry.name));
+					}
+				} finally {
+					stream.closeSync();
+				}
+			} else {
+				budget--;
+				dirs.push(pattern);
+			}
+			for (const dir of dirs) {
+				const name = json(path.join(dir, "package.json"), null, 65536)?.name;
+				if (typeof name === "string" && NAME.test(name) && name.startsWith(prefix))
+					names.add(name);
+			}
+			if (budget <= 0 || Date.now() >= deadline) break;
+		}
+		return [...names].sort();
+	}
 	for (const [key, value] of Object.entries(pkg)) {
 		if (!/^(dependencies|[a-z][a-zA-Z0-9]*Dependencies)$/.test(key)) continue;
 		if (!value || typeof value !== "object" || Array.isArray(value)) continue;
@@ -124,9 +162,10 @@ exports.query = async () => {
 			if (chunk.length + input.length > 320) return;
 			input += chunk.toString("utf8");
 		}
-		const [version, mode, prefix, end, extra] = input.split("\0");
+		// PowerShell 通过 native 管道发送时会保留末尾的系统换行.
+		const [version, mode, prefix, end, extra] = input.replace(/\0\r?\n$/, "\0").split("\0");
 		if (version !== "1" || end !== "" || extra !== undefined) return;
-		if (!["install", "uninstall", "rebuild", "review"].includes(mode)) return;
+		if (!["install", "uninstall", "rebuild", "review", "workspace"].includes(mode)) return;
 		if (!/^[a-zA-Z0-9@._+/-]{0,256}$/.test(prefix)) return;
 		const items = candidates(mode, prefix);
 		if (items.length) process.stdout.write(items.join("\n") + "\n");

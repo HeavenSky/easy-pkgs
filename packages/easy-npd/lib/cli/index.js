@@ -20,8 +20,15 @@ module.exports = createCli({
 	help: require("./help"),
 	options: require("./options"),
 	uninstallSummary: "remove packages, their version folders and hoisted links nothing uses",
+	services: () => ({
+		config: require("../np_config"),
+		foreign: require("../foreign_config"),
+		utils: require("../utils"),
+		lock: require("../np_lock"),
+		get: require("../get"),
+	}),
 	handlers: {
-		install: args => require("./install")(args),
+		install: (args, selection) => require("./install")(args, selection),
 		uninstall: args => require("./uninstall")(args),
 		update: args => require("./update")(args),
 		link: args => require("./link")(args),

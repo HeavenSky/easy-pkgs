@@ -24,6 +24,7 @@ const Context = require("../context");
 const mirror = require("../mirror");
 const { lockfileConverter } = require("../lockfile_resolver");
 const npLock = require("../np_lock");
+const project = require("../_core/spec/project");
 const lockUrl = require("../lock_url");
 const proxy = require("../proxy");
 const runtime = require("../runtime");
@@ -228,15 +229,18 @@ const lstatIfPresent = file =>
 		if (err.code !== "ENOENT") throw err;
 	});
 
-module.exports = async function install(args, { mode = "install" } = {}) {
+module.exports = async function install(
+	args,
+	{ mode = "install", targets = [], selectors = [] } = {}
+) {
 	try {
-		await main(args, mode);
+		await main(args, mode, targets, selectors);
 	} catch (err) {
 		utils.exitWithError(mode === "update" ? "np-x update" : "np", err);
 	}
 };
 
-async function main(args, mode) {
+async function main(args, mode, targets, selectors) {
 	const update = mode === "update";
 	if (update) mode = "install";
 	const originalArgv = args;
@@ -477,6 +481,26 @@ async function main(args, mode) {
 	debug("argv: %j, env: %j", utils.redact(argv), utils.redact(env));
 
 	const { workspaceRoots, workspacesMap } = await utils.readWorkspaces(root);
+	if (selectors.length) {
+		if (argv.global || installOnAllWorkspaces || pkgs.length)
+			throw utils.userError("--workspace requires a local install without packages or --ws");
+		installWorkspaceNames = project.members(root, workspacesMap, selectors);
+	}
+	if (targets.length || selectors.length || pnpmSettings.catalog || pnpmSettings.catalogs) {
+		const manifest = project.expand(
+			await utils.readJSON(path.join(root, "package.json")),
+			pnpmSettings,
+			rootFields
+		);
+		for (const [name, info] of workspacesMap) {
+			if (installWorkspaceNames.length && !installWorkspaceNames.includes(name)) continue;
+			info.package = project.expand(info.package, pnpmSettings, rootFields);
+		}
+		if (targets.length) {
+			const selected = cwdWorkspace ? workspacesMap.get(cwdWorkspace).package : manifest;
+			pkgs.push(...project.targets(targets, selected, rootFields, workspacesMap));
+		}
+	}
 	// don't enable workspace on global install
 	const enableWorkspace = !argv.global && workspacesMap.size > 0;
 	if (!enableWorkspace) {
@@ -541,6 +565,7 @@ async function main(args, mode) {
 
 	const config = {
 		root,
+		catalogSettings: pnpmSettings,
 		registry,
 		pkgs,
 		production,
@@ -650,16 +675,17 @@ async function main(args, mode) {
 			);
 		}
 		if (lockExists || foreign.length === 0) {
-			const previous = lockExists ? await npLock.read(root) : {};
+			const snapshot = { text: null };
+			const previous = lockExists ? await npLock.read(root, snapshot) : {};
 			// np-x update 要升级到范围内的最新版本, 不复用已锁定的版本
 			config.dependenciesTree = update ? {} : { ...previous };
 			for (const pkg of pkgs) {
-				if (isFloating(pkg))
+				if (targets.length || isFloating(pkg))
 					delete config.dependenciesTree[npLock.keyOf(pkg.name, pkg.version)];
 			}
 			config.lockPackages = {};
 			config.frozenLockfile = !!argv["frozen-lockfile"];
-			lockState = { previous };
+			lockState = { previous, snapshot };
 		}
 	}
 	// 没读 np-lock.json(不存在, 或锁文件关闭, 包括 np 默认带的 --no-lockfile)时, npm 的锁文件同样没被使用
@@ -864,7 +890,11 @@ async function main(args, mode) {
 		console.log("[np-x update] reinstall on %s", root);
 	}
 	if (enableWorkspace) {
+		const linked = selectors.length
+			? project.workspaceLinks(installWorkspaceNames, workspacesMap)
+			: null;
 		for (const info of workspacesMap.values()) {
+			if (linked && !linked.has(info.package.name)) continue;
 			const linkDir = path.join(root, "node_modules", info.package.name);
 			await utils.forceSymlink(info.root, linkDir);
 			debug("add workspace %s on %s", info.package.name, info.root);
@@ -905,7 +935,7 @@ async function main(args, mode) {
 		}
 		console.log("");
 
-		if (pkgs.length > 0) {
+		if (pkgs.length > 0 && !targets.length) {
 			// 默认保存到 dependencies, --write=<type> 保存到对应字段, --no-save 不修改 package.json
 			const field = write ? fieldOf(write[0]) : "dependencies";
 			const saved = argv["no-save"]
@@ -975,7 +1005,7 @@ function relockRequested(lockState, lockPackages, pkgs, saved) {
 async function writeLockfile(root, lockState, config, { full }) {
 	if (!lockState || config.frozenLockfile) return;
 	const packages = full ? config.lockPackages : { ...lockState.previous, ...config.lockPackages };
-	if (await npLock.write(root, packages)) {
+	if (await npLock.write(root, packages, lockState.snapshot)) {
 		console.info(chalk.gray("np %s updated"), npLock.LOCKFILE_NAME);
 	}
 }

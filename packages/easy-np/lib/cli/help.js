@@ -28,6 +28,9 @@ exports.install = () => `
 Usage:
 
   np [<pkg> ...] [options]
+  np-x install [--dry-run] [--json] [--workspace=<name or pattern>]
+  --dry-run: inspect local evidence without installing, running scripts or contacting a registry
+  --workspace=<name or pattern>: select matching workspace members, repeatable
 
   <pkg>: <name>[@<tag|version|range>], <alias>@npm:<name>, <folder>, <tarball file>, <tarball url>, <git url>, <user>/<repo>
   Without <pkg>, installs dependencies from ./package.json; with <pkg>, only the given packages are installed and saved,
@@ -148,6 +151,10 @@ exports.update = () => `
 Usage:
 
   np-x update
+  np-x update --package=<name> [--dry-run] [--json]
+
+With --package, only update a declared registry dependency within its range, without clearing node_modules.
+Without --package:
 
 Remove node_modules of root and workspaces, then reinstall, ignoring the versions locked in np-lock.json.
 Options of np-x install, e.g. --registry, are passed to the reinstall.

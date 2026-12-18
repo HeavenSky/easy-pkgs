@@ -62,9 +62,10 @@ jobs:
               with:
                   python-version: "3.11"
             - if: runner.os == 'Linux'
-              run: command -v zsh || (sudo apt-get update && sudo apt-get install -y zsh)
+              run: sudo apt-get update && sudo apt-get install -y zsh fish elvish
             - run: npm run install:all -- easy-np easy-npd
             - run: npm run build -- easy-np easy-npd
+            - run: node --test scripts/check-np-project.mjs
             - run: python3 scripts/check-np-shells.py
             - run: node scripts/check-np-pack.mjs
 

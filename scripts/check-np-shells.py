@@ -5,6 +5,7 @@ import pathlib
 import pty
 import select
 import signal
+import sys
 import socket
 import subprocess
 import tempfile
@@ -69,6 +70,8 @@ def check(shell, cwd, port):
             for args, value in [
                 ("-x ins\t", "install"),
                 ("-x help reb\t", "help rebuild"),
+                ("-x cache ver\t", "cache verify"),
+                ("-x update --package=ins\t", "update --package=insect"),
                 ("-x completions ba\t", "completions bash"),
                 ("-x add --write=de\t", "add --write=dev"),
                 ("-x install --omit=dev,op\t", "install --omit=dev,optional"),
@@ -97,11 +100,61 @@ def check(shell, cwd, port):
         os.waitpid(pid, 0)
 
 
+def check_extra(shell, cwd, port):
+    env = {
+        "HOME": str(cwd), "PATH": str(cwd / "bin") + os.pathsep + os.environ["PATH"],
+        "TMPDIR": str(cwd), "TERM": "xterm", "npm_registry": f"http://127.0.0.1:{port}",
+    }
+    scripts = []
+    cases = []
+    for short in ENTRIES:
+        scripts.append(subprocess.check_output(
+            [short + "-x", "completions", shell], cwd=cwd, env=env, text=True, timeout=5
+        ))
+        cases.extend([(short + "-x ins", "install"), (short + " ins", "insect"),
+                      (short + "-x rm @org/", "@org/pkg"), (short + " --write=de", "--write=dev")])
+    script = "\n".join(scripts)
+    if shell == "elvish":
+        for i, (line, word) in enumerate(cases):
+            cmd, *args = line.split()
+            quoted = " ".join("'" + token + "'" for token in args)
+            script += f"$edit:completion:arg-completer[{cmd}] {cmd} {quoted} | each {{|x| if (eq $x '{word}') {{ echo OK{i} }} }}\n"
+        file = cwd / "check.elv"
+        file.write_text(script + "echo END\nexit\n")
+        pid, fd = pty.fork()
+        if not pid:
+            os.chdir(cwd)
+            os.execvpe("elvish", ["elvish", "-rc", str(file)], env)
+        try:
+            buf = b""
+            deadline = time.monotonic() + 12
+            while b"END" not in buf and time.monotonic() < deadline:
+                if not select.select([fd], [], [], 2)[0]:
+                    break
+                buf += os.read(fd, 4096)
+            assert all(f"OK{i}".encode() in buf for i in range(len(cases))), buf[-600:]
+        finally:
+            os.close(fd)
+            os.waitpid(pid, 0)
+    else:
+        for line, word in cases:
+            if shell == "fish":
+                script += f"contains -- '{word}' (complete -C '{line}'); or exit 1\n"
+            else:
+                script += f"if ((TabExpansion2 '{line}' {len(line)}).CompletionMatches.ListItemText -notcontains '{word}') {{ throw 'Failed: {line}' }}\n"
+        file = cwd / ("check.fish" if shell == "fish" else "check.ps1")
+        file.write_text(script)
+        cmd = ["fish", str(file)] if shell == "fish" else ["pwsh","-NoProfile","-NonInteractive","-File",str(file)]
+        subprocess.run(cmd, timeout=20, cwd=cwd, env=env, check=True)
+    print(shell, "四个入口原生补全通过")
+
+
 with tempfile.TemporaryDirectory(prefix="shells-") as tmp:
     cwd = pathlib.Path(tmp)
     (cwd / "bin").mkdir()
     (cwd / "folder space").mkdir()
     for short in ENTRIES:
+        (cwd / "bin" / short).symlink_to(ROOT / "packages" / ("easy-" + short) / "bin/i.js")
         (cwd / "bin" / (short + "-x")).symlink_to(ROOT / "packages" / ("easy-" + short) / "bin/x.js")
     (cwd / "package.json").write_text(json.dumps({
         "dependencies": {"@org/pkg": "^1", "insect": "*", "in$(touch bad)": "*"},
@@ -121,5 +174,8 @@ with tempfile.TemporaryDirectory(prefix="shells-") as tmp:
         registry.listen()
         for shell in ("bash", "zsh"):
             check(shell, cwd, registry.getsockname()[1])
+        if sys.platform == "linux":
+            for shell in ("fish", "powershell", "elvish"):
+                check_extra(shell, cwd, registry.getsockname()[1])
         assert not select.select([registry], [], [], 0)[0]
     assert not (cwd / "bad").exists()

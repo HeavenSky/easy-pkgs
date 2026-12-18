@@ -5,6 +5,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const semver = require("semver");
 const project = require("../spec/project");
+// 物理路径和锁键仅供图遍历, 不能出现在 JSON 或终端报告里.
+const from = Symbol("from");
+const to = Symbol("to");
 const npa = require("../spec/npa");
 
 const validName = name =>
@@ -51,7 +54,10 @@ exports.inspect = async ({ root, roots, settings, lock, fields, targets, frozen,
 	const queue = [];
 	const visited = new Set();
 	for (const dir of roots) {
-		const pkg = project.expand(read(path.join(dir, "package.json")), settings, fields);
+		const real = fs.realpathSync(dir);
+		if (real !== root && !real.startsWith(root + path.sep))
+			throw new Error("Workspace outside project");
+		const pkg = project.expand(read(path.join(real, "package.json")), settings, fields);
 		if (targets.length) project.targets(targets, pkg, fields);
 		queue.push({ pkg, dir, owner: path.relative(root, dir) || ".", direct: true });
 		if (pkg.overrides || pkg.resolutions)
@@ -100,7 +106,10 @@ exports.inspect = async ({ root, roots, settings, lock, fields, targets, frozen,
 				if (frozen && spec.registry && !pinned && !peer && field !== "optionalDependencies")
 					throw new Error("missing lock entry");
 				const scripts = actual.pkg?.scripts || {};
+				const id = actual.dir || key;
 				items.push({
+					[from]: node.id,
+					[to]: id,
 					parent: owner,
 					name,
 					field,
@@ -119,11 +128,11 @@ exports.inspect = async ({ root, roots, settings, lock, fields, targets, frozen,
 						: null,
 				});
 				const child = actual.pkg || locked;
-				const id = actual.dir || key;
 				if (!child || !id || visited.has(id)) continue;
 				visited.add(id);
 				if (visited.size > 20000) throw new Error("graph exceeds limit");
 				queue.push({
+					id,
 					pkg: child,
 					dir: actual.dir,
 					owner: name + "@" + (installed || pinned || "?"),
@@ -136,17 +145,17 @@ exports.inspect = async ({ root, roots, settings, lock, fields, targets, frozen,
 };
 
 exports.why = (items, target) => {
-	const parents = new Set([target]);
+	const incoming = new Map();
 	const result = new Set();
-	for (let changed = true; changed;) {
-		changed = false;
-		for (const item of items) {
-			if (!parents.has(item.name) || result.has(item)) continue;
-			result.add(item);
-			const split = item.parent.lastIndexOf("@");
-			if (split > 0) parents.add(item.parent.slice(0, split));
-			changed = true;
-		}
+	for (const item of items) {
+		if (item.name === target) result.add(item);
+		if (!item[to]) continue;
+		if (!incoming.has(item[to])) incoming.set(item[to], []);
+		incoming.get(item[to]).push(item);
+	}
+	// 同名甚至同版本的实例也可能处在不同的 peer/override 环境.
+	for (const edge of result) {
+		for (const parent of incoming.get(edge[from]) || []) result.add(parent);
 	}
 	return [...result];
 };

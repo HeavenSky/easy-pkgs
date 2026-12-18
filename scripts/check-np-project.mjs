@@ -124,6 +124,35 @@ for (const bin of ["np", "npd"]) {
 		await assert.rejects(run("ping", "--offline", "--json"));
 		assert.deepEqual(requests, []);
 		assert.deepEqual(snapshot(), files);
+		const nested = path.join(dir, "nested");
+		write(path.join(nested, "package.json"), { dependencies: { p: "1", q: "1" } });
+		for (const [name, version] of [
+			["p", "1.0.0"],
+			["q", "2.0.0"],
+		]) {
+			const parent = path.join(nested, "node_modules", name);
+			write(path.join(parent, "package.json"), {
+				name,
+				version,
+				dependencies: { a: version },
+			});
+			write(path.join(parent, "node_modules/a/package.json"), {
+				name: "a",
+				version,
+				dependencies: name === "p" ? { leaf: "1" } : {},
+			});
+		}
+		const why = await call(process.execPath, [cli, "why", "leaf", "--json"], {
+			cwd: nested,
+			env,
+			timeout: 5000,
+		});
+		assert.deepEqual(
+			JSON.parse(why.stdout).items.map(item => item.name),
+			["leaf", "a", "p"]
+		);
+		assert.ok(!why.stdout.includes(nested));
+
 		const sharedLock = createRequire(import.meta.url)(
 			"../packages/easy-" + bin + "/lib/np_lock"
 		);

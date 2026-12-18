@@ -46,6 +46,12 @@ jobs:
               run: node scripts/bench-installers.mjs .bench-base . > results/paired.json
             - name: 解压、普通复制和强制克隆对照
               run: node scripts/bench-np-store.mjs > results/store.json
+            - name: Linux 跨卷复制验证
+              if: runner.os == 'Linux'
+              working-directory: /dev/shm
+              run: |
+                  node "$GITHUB_WORKSPACE/scripts/bench-np-store.mjs" > "$GITHUB_WORKSPACE/results/cross.json"
+                  node -e 'require("assert")(require(process.env.GITHUB_WORKSPACE+"/results/cross.json").crossVolume)'
             - name: 固定项目生产依赖图, 七对离线暖重建
               run: node scripts/bench-np-project.mjs > results/project.json
             - name: 显示各组中位数、范围和克隆支持情况

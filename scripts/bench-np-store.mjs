@@ -16,6 +16,9 @@ const unpackers = {
 };
 const pkg = { name: "sample", version: "1.0.0" };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "np-store-"));
+// Linux CI 可将工作目录设在另一块临时卷上; 只使用本次创建的子目录.
+const crossVolume = fs.statSync(tmp).dev !== fs.statSync(process.cwd()).dev;
+const projects = crossVolume ? fs.mkdtempSync(path.join(process.cwd(), "np-copy-")) : tmp;
 const sha256 = data => createHash("sha256").update(data).digest("hex");
 
 function key(origin, tar) {
@@ -56,7 +59,7 @@ async function experiment(shape, files) {
 	for (let round = 0; round <= 7; round++) {
 		for (const method of round % 2 ? methods : [...methods].reverse()) {
 			if (method === "clone" && cloneError) continue;
-			const dest = fs.mkdtempSync(path.join(tmp, "project-"));
+			const dest = fs.mkdtempSync(path.join(projects, "project-"));
 			const start = performance.now();
 			try {
 				if (unpackers[method]) {
@@ -103,8 +106,13 @@ try {
 	const large = await experiment("4MiB", { "payload.bin": Buffer.alloc(4 * 1024 * 1024, 65) });
 	assert.notEqual(many.id, large.id);
 	console.log(
-		JSON.stringify({ node: process.version, platform: os.platform(), many, large }, null, 2)
+		JSON.stringify(
+			{ node: process.version, platform: os.platform(), crossVolume, many, large },
+			null,
+			2
+		)
 	);
 } finally {
 	fs.rmSync(tmp, { recursive: true, force: true });
+	if (crossVolume) fs.rmSync(projects, { recursive: true, force: true });
 }

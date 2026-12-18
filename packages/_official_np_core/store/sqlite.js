@@ -6,15 +6,39 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 
-function connect(file, readOnly) {
-	const driver = process.getBuiltinModule?.("node:sqlite");
-	const Native = driver?.Database || driver?.DatabaseSync;
-	if (Native) return new Native(file, { readOnly });
-	// libsql 不读取 readOnly 选项, 必须通过 file: URI 的 mode 禁止意外写入.
+// libsql 的预编译语句可能在 close() 后继续持有文件, Windows 无法立即替换或删除.
+// 将本地文件挂接到空连接, 用 DETACH 明确释放句柄, 不需要等待垃圾回收.
+function portable(file, readOnly, init = false) {
 	const Database = require("libsql");
 	const url = pathToFileURL(file);
 	url.searchParams.set("mode", readOnly ? "ro" : "rw");
-	return new Database(url.href, { timeout: 3000 });
+	if (init) return new Database(url.href);
+	const db = new Database(":memory:", { timeout: 3000 });
+	try {
+		db.prepare("ATTACH DATABASE ? AS disk").run(url.href);
+	} catch (err) {
+		db.close();
+		throw err;
+	}
+	return {
+		schema: "disk",
+		exec: sql => db.exec(sql),
+		prepare: sql => db.prepare(sql),
+		close() {
+			try {
+				if (db.inTransaction) db.exec("ROLLBACK");
+				db.exec("DETACH DATABASE disk");
+			} finally {
+				db.close();
+			}
+		},
+	};
+}
+
+function connect(file, readOnly, init) {
+	const driver = process.getBuiltinModule?.("node:sqlite");
+	const Native = driver?.Database || driver?.DatabaseSync;
+	return Native ? new Native(file, { readOnly }) : portable(file, readOnly, init);
 }
 
 function own(file, directory) {
@@ -62,7 +86,7 @@ function create(file, appId, schema, wal) {
 	const temp = file + "." + randomUUID() + ".tmp";
 	fs.closeSync(fs.openSync(temp, "wx", 0o600));
 	try {
-		const db = connect(temp, false);
+		const db = connect(temp, false, true);
 		try {
 			db.exec(`PRAGMA application_id=${appId}; PRAGMA user_version=1;
 				BEGIN IMMEDIATE; ${schema}; COMMIT`);
@@ -100,8 +124,9 @@ function open(root, name, appId, schema, writable, wal = false) {
 	try {
 		db.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=3000");
 		if (
-			db.prepare("PRAGMA application_id").get().application_id !== appId ||
-			db.prepare("PRAGMA user_version").get().user_version !== 1
+			db.prepare(`PRAGMA ${db.schema || "main"}.application_id`).get().application_id !==
+				appId ||
+			db.prepare(`PRAGMA ${db.schema || "main"}.user_version`).get().user_version !== 1
 		) {
 			db.close();
 			return;
@@ -116,3 +141,4 @@ function open(root, name, appId, schema, writable, wal = false) {
 exports.own = own;
 exports.local = local;
 exports.open = open;
+exports.portable = portable;

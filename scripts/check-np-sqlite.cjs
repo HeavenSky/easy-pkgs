@@ -11,7 +11,7 @@ const { createRequire } = require("module");
 const load = createRequire(path.resolve("package.json"));
 const install = load("./lib/install_state");
 const index = load("./lib/_core/registry/manifest_index");
-const Driver = load("libsql");
+const { portable } = load("./lib/_core/store/sqlite");
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-sql-")));
 
 async function check() {
@@ -37,15 +37,23 @@ async function check() {
 	assert.match(child.stdout, /pending/);
 	assert.equal((await install.get(dir)).stage, "install");
 	await install.update(dir, { stage: "postinstall" });
-	const db = new Driver(file);
+	const db = portable(file, false);
 	try {
 		assert.equal(db.prepare("SELECT stage FROM instances").get().stage, "postinstall");
-		assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+		assert.equal(db.prepare("PRAGMA disk.integrity_check").get().integrity_check, "ok");
 		db.exec("UPDATE instances SET stage=NULL");
 	} finally {
 		db.close();
 	}
 	assert.equal((await install.get(dir)).stage, undefined);
+	const reader = portable(file, true);
+	try {
+		assert.throws(() => reader.exec("DELETE FROM instances"), /readonly/i);
+	} finally {
+		reader.close();
+	}
+	fs.renameSync(file, file + ".closed");
+	fs.unlinkSync(file + ".closed");
 
 	const folder = path.join(tmp, "np-manifests", "sample");
 	fs.mkdirSync(folder, { recursive: true });

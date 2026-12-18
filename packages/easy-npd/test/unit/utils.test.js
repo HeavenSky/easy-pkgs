@@ -453,17 +453,20 @@ describe("test/unit/utils.test.js", () => {
 		it("事务写入被拒绝时保留原阶段, 解除故障后能继续", async () => {
 			const dir = await createPackage("_a@1.0.0@a");
 			const before = await installState.get(dir);
-			const db = new (require("libsql"))(path.join(store, "state.db"));
+			const db = require("../../lib/_core/store/sqlite").portable(
+				path.join(store, "state.db"),
+				false
+			);
 			try {
 				db.exec(
-					"CREATE TRIGGER deny BEFORE INSERT ON instances BEGIN SELECT RAISE(ABORT, 'blocked'); END"
+					"CREATE TRIGGER disk.deny BEFORE INSERT ON instances BEGIN SELECT RAISE(ABORT, 'blocked'); END"
 				);
 				await assert.rejects(installState.reset(dir), { code: "NP_STATE" });
 				assert.deepEqual(await installState.get(dir), before);
 				db.exec("DROP TRIGGER deny");
 				await installState.reset(dir);
 				assert.deepEqual(await installState.get(dir), { done: false });
-				assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+				assert.equal(db.prepare("PRAGMA disk.integrity_check").get().integrity_check, "ok");
 			} finally {
 				db.close();
 			}

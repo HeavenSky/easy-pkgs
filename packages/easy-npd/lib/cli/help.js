@@ -1,21 +1,8 @@
-// npd 与 npd-x 全部命令的帮助文本; 子命令名与别名由 index.js 的命令表传入
+// 子命令和别名按共用命令表的顺序展示.
 "use strict";
 
-const SUMMARIES = {
-	install: "install dependencies with npm / pnpm style defaults",
-	uninstall: "remove packages, their version folders and hoisted links nothing uses",
-	update: "remove node_modules then reinstall",
-	link: "link local folders or global packages",
-	fetch: "only download and extract packages, no dependencies or scripts",
-	rebuild: "rerun lifecycle scripts of installed dependencies",
-	"approve-scripts": "allow install scripts of dependencies in package.json allowScripts",
-	"deny-scripts": "deny install scripts of dependencies in package.json allowScripts",
-	prune: "remove unreferenced package versions or prune to selected dependency fields",
-};
-
-// commands: [{ name, aliases }], 顺序即展示顺序
 exports.commands = commands => {
-	const rows = commands.map(cmd => [[cmd.name, ...cmd.aliases].join(", "), SUMMARIES[cmd.name]]);
+	const rows = commands.map(cmd => [[cmd.name, ...cmd.aliases].join(", "), cmd.summary]);
 	rows.push(["help <command>", "show help of a command"]);
 	const width = Math.max(...rows.map(row => row[0].length)) + 2;
 	return `

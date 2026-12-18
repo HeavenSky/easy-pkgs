@@ -26,11 +26,7 @@ async function runCommand(command, args) {
 async function main(command, args) {
 	const deny = command === "deny-scripts";
 	utils.rejectRemovedArgs(args, { root: `run npd-x ${command} in that folder instead` });
-	const argv = parseArgs(args, {
-		boolean: ["help", "version", "all", "pending", "pin", "global"],
-		default: { pin: true },
-		alias: { h: "help", v: "version", g: "global" },
-	});
+	const argv = parseArgs(args, require("./options").review);
 	if (argv.version) {
 		console.log(`npd-x v${require("../../package.json").version}`);
 		return;

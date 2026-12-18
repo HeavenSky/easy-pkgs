@@ -14,8 +14,18 @@
 
 ### 安装未发布的代码
 
-1. 在本仓库的 `packages/easy-npd` 下运行 `npm pack`。预期：生成 `easy-npd-<version>.tgz`。
+1. 在本仓库的 `packages/easy-npd` 下运行 `npm run build && npm pack --ignore-scripts`。预期：生成 `easy-npd-<version>.tgz`。
 2. 在同一目录用 POSIX shell 全局安装刚生成的包：`npm i -g "./easy-npd-$(node -p "require('./package.json').version").tgz"`。用 `npd-x -v` 核对版本号。
+
+## 开启 Bash 或 Zsh 补全
+
+在 Bash 3.2 或 Zsh 5.x 中，用 `npd-x` 为 `npd` 和 `npd-x` 同时开启 Tab 补全。安装包不会改动 Shell 启动文件。
+
+1. 先运行 `npd-x completions bash` 查看脚本。用 Zsh 时把 `bash` 换成 `zsh`。
+2. 在当前 Shell 加载脚本。Bash 用 `source <(npd-x completions bash)`。Zsh 先运行 `autoload -Uz compinit && compinit`（已初始化则跳过），再运行 `source <(npd-x completions zsh)`。
+3. 输入 `npd-x ins` 后按 Tab，应补成 `install`。简写入口的 `npd ins` 只补包名。命令和选项直接在 Shell 中补全，包名和版本只查当前目录的清单、锁和已安装依赖，不联网，不运行项目脚本。文件过大或缺少可靠数据时可能没有候选。
+
+升级后重新加载脚本。要停用补全，Bash 用 `complete -r npd npd-x`，Zsh 用 `compdef -d npd npd-x`。如果手动添加过启动命令，也要移除那一行。
 
 ## 选择 npd 还是 npd-x install
 
@@ -43,6 +53,7 @@
 | `npd-x approve-scripts` | `approve`       | 把依赖写进 `package.json` 的 `allowScripts`，放行其安装脚本  |
 | `npd-x deny-scripts`    | `deny`          | 在 `allowScripts` 中写入拒绝条目，并删除同一包已有的放行条目 |
 | `npd-x prune`           | 无              | 回收无人引用的版本，也可按所选依赖字段清理                   |
+| `npd-x completions`     | 无              | 为 Bash 或 Zsh 生成补全脚本                                  |
 | `npd-x help <command>`  | 无              | 显示子命令的帮助，同 `npd-x <command> -h`                    |
 
 - 全部命令都支持 `-v, --version` 与 `-h, --help`；`npd-x -h` 列出全部子命令。

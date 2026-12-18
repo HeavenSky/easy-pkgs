@@ -18,9 +18,7 @@ module.exports = async function pruneCommand(args) {
 async function main(args) {
 	utils.rejectRemovedArgs(args, { root: "run np-x prune in that folder instead" });
 	const argv = parseArgs(args, {
-		boolean: ["help", "version", "dry-run", "global", "prod"],
-		string: ["only"],
-		alias: { h: "help", v: "version", g: "global" },
+		...require("./options").prune,
 		unknown: arg => {
 			if (arg.startsWith("-")) throw utils.userError(`Unknown option: ${arg}`);
 			return true;

@@ -41,7 +41,7 @@
     npm run build -- easy-ie8
     ```
 
-省略 `-- easy-ie8` 时，[批量脚本](./scripts/each.mjs)会遍历所有包。每个发布包都要提供 `test`，按需提供 `typecheck` 和 `build`。内部工具放在 `packages/_<名称>/`，声明 `"private": true`；通用 CI 跳过这些目录，发布流程拒绝 private 包。
+省略 `-- easy-ie8` 时，[批量脚本](./scripts/each.mjs)会遍历所有包。每个发布包都要提供 `test`，按需提供 `typecheck` 和 `build`。有独立依赖的内部工具放在 `packages/_<名称>/`，声明 `"private": true`；通用 CI 跳过这些目录，发布流程拒绝 private 包。
 
 ### 更新依赖
 
@@ -117,7 +117,7 @@ git push origin "easy-ie8@$version"
 
 ## 分支
 
-`main` 上每个提交对应一项完整工作，发布标签只打在 `main` 上。跨包修复分别提交，不抽取跨包运行时代码。
+`main` 上每个提交对应一项完整工作，发布标签只打在 `main` 上。跨包修复分别提交。只有两个安装器共用构建期源码，发布物不得在运行时引用兄弟目录或依赖根目录的 `node_modules`。
 
 `dev` 只用于本地开发，不推送。整理好后切到 `main`，执行 `git merge --squash dev`，核对结果并提交。确认 `dev` 的改动都已合入，再用 `git branch -f dev main` 对齐本地分支。
 
@@ -134,5 +134,7 @@ git push origin "easy-ie8@$version"
 - 两个包的生命周期脚本都要等依赖树链接完成，再按子依赖优先、根项目最后的顺序执行。改调度规则时同步检查两个包的 `lib/lifecycle_scripts.js`。
 
 ### 开发约定
+
+[共用源码](./packages/_official_np_core/) 不是 npm 包，不单独安装依赖。新增模块时更新[构建脚本](./scripts/build-np-core.cjs)中的 `files`，用 `npm run test:scripts` 检查构建契约。不要手改各包生成的 `lib/_core/`。在根目录运行 `npm run build -- easy-np easy-npd` 后再直接运行 CLI 或 Mocha。`npm test` 和包内的 `npm run test-cov` 会先构建，用户安装发布包后不需要构建。
 
 测试放在 `test/<目录>/`，辅助文件放在 `test/support/`。Mocha 的文件选择模式用 `test/*/*.test.js`，避免把样例依赖自带的测试也跑起来。不要把该模式写进 `.mocharc.js`，否则命令行指定单个文件时仍会合并整套测试。

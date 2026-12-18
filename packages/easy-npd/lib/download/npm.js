@@ -20,6 +20,8 @@ const get = require("../get");
 const { MIRROR_ATTEMPTS } = get;
 const utils = require("../utils");
 const lockUrl = require("../lock_url");
+const getExpectedDigest = require("../_core/registry/digest");
+const selectMetadata = require("../_core/registry/metadata");
 const config = require("../np_config");
 const foreignConfig = require("../foreign_config");
 
@@ -58,85 +60,17 @@ async function resolve(pkg, options) {
 		throw utils.notLockedError(`[${pkg.displayName}] ${pkg.raw}`);
 	}
 
-	const packageMetaKey = `npm:resolve:package:${pkg.name}`;
-	let packageMeta = options.cache[packageMetaKey];
-	if (!packageMeta) {
-		// add a lock to make sure fetch full meta once
-		packageMeta = { done: false };
-		options.cache[packageMetaKey] = packageMeta;
-		let err;
-		try {
-			const fullMeta = await getFullPackageMeta(pkg.name, options);
-			Object.assign(packageMeta, fullMeta);
-			packageMeta.done = true;
-			packageMeta.allVersions = Object.keys(packageMeta.versions);
-		} catch (e) {
-			err = e;
-			// clean cache
-			options.cache[packageMetaKey] = null;
-		}
-
-		if (err) {
-			options.events.emit(packageMetaKey, err);
-			throw err;
-		} else {
-			options.events.emit(packageMetaKey);
-		}
-	} else if (!packageMeta.done) {
-		debug("await %s", packageMetaKey);
-		const err = await options.events.await(packageMetaKey);
-		if (err) throw err;
-	}
-
-	let spec = pkg.fetchSpec;
-	// 未写版本(`npd i foo`)或写 `*` 时按 latest 取, 但 latest 的 engines 不兼容当前 Node.js 时改选兼容的版本
-	const implicitTag = spec === "*" || pkg.rawSpec === "";
-	if (spec === "*") {
-		spec = "latest";
-	}
-
-	let distTags = packageMeta["dist-tags"];
-	const pickVersion = () =>
-		utils.findMaxSatisfyingVersion(spec, distTags, packageMeta.allVersions, {
-			versions: packageMeta.versions,
-			implicitTag,
-		});
-
-	let realPkgVersion = pickVersion();
-	// preferOffline 直接用了缓存的 manifest: 缓存里没有需要的版本时联网重新校验一次
-	if (
-		(!realPkgVersion || !packageMeta.versions[realPkgVersion]) &&
-		options.preferOffline &&
-		!options.offline &&
-		!packageMeta.revalidated
-	) {
-		try {
-			const fullMeta = await getFullPackageMeta(pkg.name, options, { revalidate: true });
-			Object.assign(packageMeta, fullMeta, {
-				revalidated: true,
-				allVersions: Object.keys(fullMeta.versions),
-			});
-			distTags = packageMeta["dist-tags"];
-			realPkgVersion = pickVersion();
-		} catch (err) {
-			debug("[%s] revalidate cached manifests error: %s", pkg.name, err.message);
-		}
-	}
-	// 镜像同步滞后时新版本只在官方源上: 找不到版本时绕过缓存向官方源重拉一次
-	const missing = !realPkgVersion || !packageMeta.versions[realPkgVersion];
-	if (missing && !options.offline && _getMirror(pkg.name, options) && !packageMeta.fromOfficial) {
-		try {
-			const fullMeta = await getFullPackageMeta(pkg.name, options, { officialOnly: true });
-			Object.assign(packageMeta, fullMeta, {
-				fromOfficial: true,
-				allVersions: Object.keys(fullMeta.versions),
-			});
-			distTags = packageMeta["dist-tags"];
-			realPkgVersion = pickVersion();
-		} catch (err) {
-			debug("[%s] refetch manifests from official registry error: %s", pkg.name, err.message);
-		}
-	}
+	const {
+		packageMeta,
+		realPkgVersion: selected,
+		distTags,
+	} = await selectMetadata(pkg, options, {
+		getFullPackageMeta,
+		mirrorFor: _getMirror,
+		utils,
+		debug,
+	});
+	let realPkgVersion = selected;
 	let fixDependencies;
 	let fixScripts;
 
@@ -211,34 +145,12 @@ async function resolve(pkg, options) {
 	return realPkg;
 }
 
-function _getScope(name) {
-	if (name[0] === "@") return name.slice(0, name.indexOf("/"));
-}
-
-// ~/.nprc 优先, npd-x 再读 .npmrc 的 @scope:registry
-function scopeRegistryOf(scope) {
-	return config.get(scope + ":registry") || foreignConfig.registry(scope + ":registry");
-}
-
-// scope 单独指定 registry 时该 scope 不换源
-function _getMirror(name, options) {
-	const scope = _getScope(name);
-	if (scope && scopeRegistryOf(scope)) return null;
-	return options.mirror || null;
-}
-
-function registryOrigin(name, options) {
-	const scope = _getScope(name);
-	const registry =
-		(scope && scopeRegistryOf(scope)) ||
-		options.mirror?.officialRegistry ||
-		options.registry ||
-		"";
-	return crypto
-		.createHash("sha256")
-		.update(utils.stripUrlAuth(registry).replace(/\/+$/, ""))
-		.digest("hex");
-}
+const { scopeOf: _getScope, createSource } = require("../_core/registry/identity");
+const {
+	scopeRegistryOf,
+	identity: registryOrigin,
+	mirrorFor: _getMirror,
+} = createSource({ config, foreignConfig, utils, trimSlash: true });
 
 module.exports.matchesRegistry = (pkg, options) =>
 	!!pkg._npdRegistry && pkg._npdRegistry === registryOrigin(pkg.name, options);
@@ -828,27 +740,6 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 	stream.tarballFile = tarballFile;
 	stream.tarballUrl = pkg.dist.runtimeTarball ? pkg.dist.tarball : tarballUrl;
 	return stream;
-}
-
-// 与 npm 一致按 dist.integrity 中最强的算法校验; 只有 manifest 没有可用的 integrity 时才退回 dist.shasum 的 sha1
-const INTEGRITY_ALGORITHMS = ["sha512", "sha384", "sha256", "sha1"];
-function getExpectedDigest(dist) {
-	const entries = String(dist.integrity || "")
-		.trim()
-		.split(/\s+/)
-		.map(item => {
-			const index = item.indexOf("-");
-			// ssri 允许在摘要后附加 `?opt` 选项, 不参与比较
-			return index > 0
-				? { algorithm: item.slice(0, index), digest: item.slice(index + 1).split("?")[0] }
-				: null;
-		})
-		.filter(Boolean);
-	for (const algorithm of INTEGRITY_ALGORITHMS) {
-		const entry = entries.find(item => item.algorithm === algorithm);
-		if (entry) return { algorithm, encoding: "base64", digest: entry.digest };
-	}
-	return { algorithm: "sha1", encoding: "hex", digest: dist.shasum };
 }
 
 async function checkShasumAndUngzip(ungzipDir, readstream, pkg) {

@@ -39,6 +39,9 @@
 		"registry": "https://registry.npmjs.org/"
 	},
 	"scripts": {
+		"build": "node ../../scripts/build-np-core.cjs",
+		"pretest": "npm run build",
+		"pretest-cov": "npm run build",
 		"test": "mocha \"test/*/*.test.js\"",
 		"test-cov": "c8 --reporter=text --reporter=lcov mocha \"test/*/*.test.js\"",
 		"ci": "npm run test-cov"

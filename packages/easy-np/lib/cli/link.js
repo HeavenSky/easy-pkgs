@@ -20,11 +20,7 @@ module.exports = async function link(args) {
 async function main(args) {
 	const orignalArgv = args;
 	utils.rejectRemovedArgs(args, { root: "run np-x link in that folder instead" });
-	const argv = parseArgs(orignalArgv, {
-		string: ["prefix"],
-		boolean: ["version", "help"],
-		alias: { v: "version", h: "help" },
-	});
+	const argv = parseArgs(orignalArgv, require("./options").link);
 
 	if (argv.version) {
 		console.log(`np-x v${require("../../package.json").version}`);

@@ -46,6 +46,27 @@ jobs:
             - run: npm run lint:check
             - run: npm run fmt:check
 
+    installer-contracts:
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 15
+        strategy:
+            matrix:
+                os: [ubuntu-latest, macos-latest]
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.x
+            - uses: actions/setup-python@v7
+              with:
+                  python-version: "3.11"
+            - if: runner.os == 'Linux'
+              run: command -v zsh || (sudo apt-get update && sudo apt-get install -y zsh)
+            - run: npm run install:all -- easy-np easy-npd
+            - run: npm run build -- easy-np easy-npd
+            - run: python3 scripts/check-np-shells.py
+            - run: node scripts/check-np-pack.mjs
+
     generic:
         needs: discover
         if: needs.discover.outputs.generic != '[]'
@@ -151,6 +172,7 @@ jobs:
                   directory: packages/${{ matrix.package }}
                   node-version: ${{ matrix.node-version }}
             - run: npm i -g mocha@10
+            - run: npm run build
             - run: mocha "test/*/*.test.js"
               env: &test-env
                   NODE_OPTIONS: --max_old_space_size=6144
@@ -176,6 +198,8 @@ jobs:
             - uses: actions/checkout@v7
             - *python
             - *installer-node
+            - if: ${{ !matrix.coverage }}
+              run: npm run build
             - if: matrix.coverage
               run: npm run test-cov
               env: *test-env

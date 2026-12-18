@@ -36,17 +36,7 @@ async function main(args) {
 		workspace: "run np-x uninstall inside the workspace folder instead",
 		w: "run np-x uninstall inside the workspace folder instead",
 	});
-	const argv = parseArgs(args, {
-		string: ["prefix", "write"],
-		boolean: [
-			"version",
-			"help",
-			"global",
-			// --ignore-scripts 已移除: uninstall 不执行任何生命周期脚本
-			"workspaces",
-		],
-		alias: { v: "version", h: "help", g: "global", ws: "workspaces" },
-	});
+	const argv = parseArgs(args, require("./options").uninstall);
 
 	// np-x uninstall --write bar 会把包名 bar 当作类型吞掉, 只接受 --write=<type>
 	if (args.includes("--write"))

@@ -17,6 +17,7 @@
 | `np-x approve-scripts` | `approve`       | 把依赖写入 `package.json` 的 `allowScripts`，放行其安装脚本         |
 | `np-x deny-scripts`    | `deny`          | 在 `allowScripts` 中写入拒绝条目，并删除同一包已有的放行条目        |
 | `np-x prune`           | 无              | 回收无人引用的版本，也可按所选依赖字段清理                          |
+| `np-x completions`     | 无              | 为 Bash 或 Zsh 生成补全脚本                                         |
 | `np-x help <command>`  | 无              | 显示子命令的帮助，同 `np-x <command> -h`                            |
 
 - 全部命令都支持 `-v, --version` 与 `-h, --help`；`np -v` 打印 `np v<version>`，`np-x -v` 与 `np-x <command> -v` 打印 `np-x v<version>`；`np-x -h` 列出全部子命令。

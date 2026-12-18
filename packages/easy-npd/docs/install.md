@@ -14,8 +14,18 @@ Compiling native modules also needs Python 3 and a C/C++ toolchain; npd does not
 
 ### Install unreleased code
 
-1. In `packages/easy-npd` of this repository, run `npm pack`. Expected: an `easy-npd-<version>.tgz` file appears.
+1. In `packages/easy-npd` of this repository, run `npm run build && npm pack --ignore-scripts`. Expected: an `easy-npd-<version>.tgz` file appears.
 2. Install the archive from that directory in a POSIX shell: `npm i -g "./easy-npd-$(node -p "require('./package.json').version").tgz"`. Verify the version with `npd-x -v`.
+
+## Enable Bash or Zsh completion
+
+Use `npd-x` to enable Tab completion for both `npd` and `npd-x` in Bash 3.2 or Zsh 5.x. Installing the package never edits your shell startup files.
+
+1. Inspect the script with `npd-x completions bash`. For Zsh, replace `bash` with `zsh`.
+2. Load it in your current shell. In Bash, run `source <(npd-x completions bash)`. In Zsh, run `autoload -Uz compinit && compinit` if not already initialized, then `source <(npd-x completions zsh)`.
+3. Type `npd-x ins` and press Tab to complete `install`. The short entry point `npd ins` completes package names only. Commands and flags complete in the shell. Names and versions come only from the current directory's manifest, lock and installed dependencies. Completion never contacts a registry or runs project scripts. Large files or missing evidence may leave the list empty.
+
+Reload the script after upgrading. To disable completion, run `complete -r npd npd-x` in Bash or `compdef -d npd npd-x` in Zsh. Remove any startup line you added yourself.
 
 ## Choose npd or npd-x install
 
@@ -43,6 +53,7 @@ Compiling native modules also needs Python 3 and a C/C++ toolchain; npd does not
 | `npd-x approve-scripts` | `approve`       | Add dependencies to `allowScripts` in `package.json` so their install scripts run                   |
 | `npd-x deny-scripts`    | `deny`          | Add deny entries to `allowScripts` and remove existing allow entries of the same package            |
 | `npd-x prune`           | none            | Reclaims unused versions and can prune to selected dependency fields                                |
+| `npd-x completions`     | none            | Generate Bash or Zsh completion scripts                                                             |
 | `npd-x help <command>`  | none            | Show the help of a subcommand, same as `npd-x <command> -h`                                         |
 
 - Every command accepts `-v, --version` and `-h, --help`; `npd-x -h` lists all subcommands.

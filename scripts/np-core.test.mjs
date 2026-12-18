@@ -1,0 +1,142 @@
+// 在可丢弃的工作树中验证单包构建、旧文件清理及失败保护.
+import assert from "node:assert/strict";
+import coreBuild from "./build-np-core.cjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+function fixture(t) {
+	const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "core-")));
+	t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+	const packages = path.join(tmp, "packages");
+	for (const name of ["easy-np", "easy-npd"]) {
+		const src = path.join(import.meta.dirname, "../packages", name);
+		const dest = path.join(packages, name);
+		fs.mkdirSync(path.join(dest, "lib"), { recursive: true });
+		fs.copyFileSync(path.join(src, "package.json"), path.join(dest, "package.json"));
+	}
+	const source = path.join(packages, "_official_np_core");
+	const output = path.join(packages, "easy-np/lib/_core");
+	const core = path.join(import.meta.dirname, "../packages/_official_np_core");
+	const pkg = { files: [...coreBuild.files] };
+	for (const file of pkg.files) {
+		fs.mkdirSync(path.dirname(path.join(source, file)), { recursive: true });
+		fs.copyFileSync(path.join(core, file), path.join(source, file));
+	}
+	function build(error) {
+		const run = () => coreBuild.build(packages, "easy-np", pkg.files);
+		if (error) assert.throws(run, error);
+		else run();
+	}
+	return { source, output, pkg, build };
+}
+
+test("单包重建删除已撤下的生成文件, 保留未知文件并拒绝覆盖", t => {
+	const { source, output, pkg, build } = fixture(t);
+	const file = "cli/old.js";
+	fs.writeFileSync(path.join(source, file), "module.exports = 1;");
+	pkg.files.push(file);
+	build();
+	assert.equal(fs.readFileSync(path.join(output, file), "utf8"), "module.exports = 1;");
+	pkg.files.pop();
+	build();
+	assert.ok(!fs.existsSync(path.join(output, file)));
+	const unknown = path.join(output, "notes");
+	fs.writeFileSync(unknown, "keep");
+	build(/未登记/);
+	assert.equal(fs.readFileSync(unknown, "utf8"), "keep");
+});
+
+test("拒绝越界、链接、未声明依赖或缺少的相对导入, 失败不替换原产物", t => {
+	const { source, output, pkg, build } = fixture(t);
+	build();
+	const file = pkg.files[0];
+	const dest = path.join(output, file);
+	const original = fs.readFileSync(dest, "utf8");
+	pkg.files.push("../other.js");
+	build(/非法路径/);
+	pkg.files.pop();
+	for (const id of ["unknown-module", "./missing"]) {
+		fs.writeFileSync(path.join(source, file), `require("${id}");`);
+		build(/未声明/);
+	}
+	fs.symlinkSync(output, path.join(source, "outside"), "junction");
+	pkg.files.push("outside/cli/commands.js");
+	fs.writeFileSync(path.join(source, file), original);
+	build(/非源码/);
+	assert.equal(fs.readFileSync(dest, "utf8"), original);
+});
+
+test("scope 优先于镜像, 物理身份沿用两种尾斜杠约定", async () => {
+	const { createSource } = await import("../packages/_official_np_core/registry/identity.js");
+	const options = { registry: "https://mirror", mirror: { officialRegistry: "https://public/" } };
+	for (const trimSlash of [false, true]) {
+		const { identity, mirrorFor, registryFor } = createSource({
+			config: { get: key => key === "@a:registry" && "https://private/a" },
+			foreignConfig: { registry: () => null },
+			utils: { stripUrlAuth: value => value },
+			trimSlash,
+		});
+		assert.equal(mirrorFor("@a/pkg", options), null);
+		assert.equal(registryFor("@a/pkg", options), "https://private/a");
+		assert.equal(registryFor("pkg", options), "https://public/");
+		assert.notEqual(identity("@a/pkg", options), identity("pkg", options));
+		assert.equal(
+			identity("pkg", options) === identity("pkg", { registry: "https://public" }),
+			trimSlash
+		);
+	}
+});
+
+test("摘要使用最强可用算法, 旧 manifest 仍可使用 shasum", async () => {
+	const { default: digest } = await import("../packages/_official_np_core/registry/digest.js");
+	assert.deepEqual(digest({ integrity: "sha1-weak sha512-strong?opt" }), {
+		algorithm: "sha512",
+		encoding: "base64",
+		digest: "strong",
+	});
+	assert.deepEqual(digest({ shasum: "legacy" }), {
+		algorithm: "sha1",
+		encoding: "hex",
+		digest: "legacy",
+	});
+});
+
+test("同会话并发只请求一次, 失败通知全部等待者后可重试, 新会话不复用", async () => {
+	const { default: select } = await import("../packages/_official_np_core/registry/metadata.js");
+	const { EventEmitter, once } = await import("node:events");
+	function session() {
+		const events = new EventEmitter();
+		events.await = async key => (await once(events, key))[0];
+		return { cache: {}, events };
+	}
+	let calls = 0;
+	const services = {
+		async getFullPackageMeta() {
+			if (++calls === 1) throw new Error("断流");
+			return { versions: { "1.0.0": {} }, "dist-tags": { latest: "1.0.0" } };
+		},
+		debug() {},
+		utils: { findMaxSatisfyingVersion: (spec, tags) => tags[spec] },
+	};
+	const run = options => select({ name: "fixture", fetchSpec: "*" }, options, services);
+	const a = session();
+	const failures = await Promise.allSettled([run(a), run(a)]);
+	for (const result of failures) assert.equal(result.reason.message, "断流");
+	assert.equal(calls, 1);
+	const results = await Promise.all([run(a), run(a), run(session())]);
+	for (const result of results) assert.equal(result.realPkgVersion, "1.0.0");
+	assert.equal(calls, 3);
+	assert.deepEqual(a.events.eventNames(), []);
+});
+
+test("共用目录不作为包安装, 每个源码模块都进入构建白名单", () => {
+	const dir = path.join(import.meta.dirname, "../packages/_official_np_core");
+	const entries = fs.readdirSync(dir, { recursive: true });
+	assert.ok(!entries.includes("package.json") && !entries.includes("package-lock.json"));
+	const sources = entries
+		.filter(file => file.endsWith(".js"))
+		.map(file => file.split(path.sep).join("/"));
+	assert.deepEqual(sources.sort(), [...coreBuild.files].sort());
+});

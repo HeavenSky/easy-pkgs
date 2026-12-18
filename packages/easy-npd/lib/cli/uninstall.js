@@ -30,11 +30,7 @@ async function main(args) {
 		D: "use --write=dev",
 		O: "use --write=optional",
 	});
-	const argv = parseArgs(args, {
-		string: ["prefix", "write"],
-		boolean: ["version", "help", "global"],
-		alias: { v: "version", h: "help", g: "global" },
-	});
+	const argv = parseArgs(args, require("./options").uninstall);
 	// npd-x uninstall --write bar 会把包名 bar 当作类型吞掉, 只接受 --write=<type>
 	if (args.includes("--write"))
 		throw utils.userError("--write only accepts the --write=<type> form, e.g. --write=dev");

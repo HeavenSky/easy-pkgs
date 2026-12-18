@@ -28,15 +28,13 @@ const npConfig = require("../np_config");
 const cliProfile = require("./profile");
 const help = require("./help");
 
-// 三态开关: 命令行开 / 关, 未传时由环境变量与 ~/.nprc 决定
-const TRISTATE_FLAGS = [
-	"dangerously-allow-all-scripts",
-	"strict-allow-scripts",
-	"strict-ssl",
-	"lockfile",
-];
-// 可重复传入且各项合并的参数; 其余参数重复传入时与 npm 一致取最后一个
-const MULTI_VALUE_FLAGS = ["allow-scripts", "only", "include", "omit", "exclude"];
+const {
+	install: PARSE_OPTIONS,
+	ignored: IGNORED_COMPAT_FLAGS,
+	negative: NEGATABLE_FLAGS,
+	tristate: TRISTATE_FLAGS,
+	multi: MULTI_VALUE_FLAGS,
+} = require("./options");
 // 已移除的参数报错而不是忽略: 未声明的开关会把紧跟其后的包名当作自己的值吞掉, 安装结果静默改变
 const REMOVED_FLAGS = {
 	save: "packages are saved to dependencies by default",
@@ -89,70 +87,6 @@ const STANDARD_DEP_FIELDS = new Set([
 	"bundledDependencies",
 ]);
 
-// npm 与 pnpm 常用但不影响安装结果的开关, 接受后忽略; 声明为布尔值, 避免把紧跟其后的包名当作值吞掉
-const IGNORED_COMPAT_FLAGS = [
-	"audit",
-	"fund",
-	"progress",
-	"color",
-	"update-notifier",
-	"silent",
-	"quiet",
-];
-const PARSE_OPTIONS = {
-	string: [
-		// npm 兼容, 只透传给安装脚本
-		"loglevel",
-		"registry",
-		"prefix",
-		"forbidden-licenses",
-		"proxy",
-		"https-proxy",
-		"noproxy",
-		"cafile",
-		// 依赖脚本放行名单, 可重复传入
-		"allow-scripts",
-		// npd --only=prod, npd --only=client,build: 只安装这些类型对应的字段
-		"only",
-		// npd --include=client: 另外安装 clientDependencies
-		"include",
-		// npd --omit=dev, --exclude 与它相同
-		"omit",
-		"exclude",
-		// npd foo --write=dev: 保存到 devDependencies
-		"write",
-		// 按 package-lock.json(lockfileVersion >= 2)中锁定的版本安装, 其中的 optionalDependencies 被忽略
-		"from-package-lock",
-		"probe-cache",
-	],
-	boolean: [
-		...IGNORED_COMPAT_FLAGS,
-		"version",
-		"help",
-		"production",
-		"prod",
-		"global",
-		// Saved dependencies will be configured with an exact version rather than using npm's default semver range operator.
-		"write-exact",
-		"ignore-scripts",
-		"detail",
-		"trace",
-		"engine-strict",
-		"registry-only",
-		"prefer-offline",
-		// --prune 已移除: 按固定名单跳过解压文件会误删 tsconfig.json 等运行时文件
-		"refresh-cache",
-		"frozen-lockfile",
-		"offline",
-		// run scripts on foreground, default is background
-		"foreground-scripts",
-		...TRISTATE_FLAGS,
-		// --force-link-latest 已移除: 提升到根目录时始终链接最高版本
-	],
-	alias: { v: "version", h: "help", g: "global", r: "registry" },
-};
-// 只以 --no-<name> 形式使用的开关: --no-cache, --no-save
-const NEGATABLE_FLAGS = ["cache", "save"];
 const KNOWN_FLAGS = new Set([
 	...PARSE_OPTIONS.string,
 	...PARSE_OPTIONS.boolean,

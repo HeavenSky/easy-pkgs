@@ -1,0 +1,125 @@
+# 在无配置的交互式 Bash 和 Zsh 中按 Tab, 用无副作用的同名函数检查实际插入的参数.
+import json
+import os
+import pathlib
+import pty
+import select
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+ENTRIES = ("np", "npd")
+
+
+def expect(fd, expected):
+    buf = bytearray()
+    deadline = time.monotonic() + 5
+    while expected.encode() not in buf:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            raise AssertionError((expected, bytes(buf[-500:])))
+        buf.extend(os.read(fd, 4096))
+
+
+def check(shell, cwd, port):
+    env = {
+        "HOME": str(cwd), "PATH": str(cwd / "bin") + os.pathsep + os.environ["PATH"],
+        "TERM": "xterm", "LC_ALL": "en_US.UTF-8", "HISTFILE": "/dev/null",
+        "TMPDIR": str(cwd), "PS1": "test> ", "npm_registry": f"http://127.0.0.1:{port}",
+    }
+    for short in ENTRIES:
+        cmd = short + "-x"
+        script = subprocess.check_output(
+            [cmd, "completions", shell], cwd=cwd, env=env, timeout=5
+        )
+        (cwd / (short + "." + shell)).write_bytes(script)
+        for args in ([], ["unknown"], ["bash", "zsh"]):
+            failed = subprocess.run([cmd, "completions", *args], cwd=cwd, env=env,
+                                    capture_output=True, timeout=5)
+            assert failed.returncode == 1 and not failed.stdout and b"Usage:" in failed.stderr
+        for query, expected in [
+            (b"1\0install\0in\0", b"insect\n"),
+            (b"0\0install\0in\0", b""),
+            (b"1\0install\0in\n\0", b""),
+            (b"1\0install\0" + b"a" * 400 + b"\0", b""),
+        ]:
+            assert subprocess.check_output([cmd, "--_complete"], input=query, cwd=cwd,
+                                           env=env, timeout=5) == expected
+    def snapshot():
+        return {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in cwd.rglob("*")}
+
+    before = snapshot()
+    pid, fd = pty.fork()
+    if not pid:
+        os.chdir(cwd)
+        args = ["--noprofile", "--norc"] if shell == "bash" else ["-f"]
+        os.execve("/bin/" + shell, [shell, *args, "-i"], env)
+    try:
+        setup = "autoload -Uz compinit; compinit -D; bindkey -e; " if shell == "zsh" else "set -o emacs; "
+        for short in ENTRIES:
+            setup += f"source ./{short}.{shell}; "
+            for cmd in (short, short + "-x"):
+                setup += cmd + """() { printf 'RESULT<%s>\\n' "$*"; }; """
+        os.write(fd, (setup + "printf 'READY%s\\n' done\n").encode())
+        expect(fd, "READYdone")
+        for short in ENTRIES:
+            for args, value in [
+                ("-x ins\t", "install"),
+                ("-x help reb\t", "help rebuild"),
+                ("-x completions ba\t", "completions bash"),
+                ("-x add --write=de\t", "add --write=dev"),
+                ("-x install --omit=dev,op\t", "install --omit=dev,optional"),
+                ("-x rm @org/\t", "rm @org/pkg"),
+                ("-x rebuild ins\t", "rebuild insect"),
+                ("-x approve ins\t", "approve insect"),
+                (" --write=pe\t", "--write=peer"),
+                (" in\t", "insect"),
+                ("-x install --write de\t", "install --write de"),
+                ("-x install --dangerously\t", "install --dangerously"),
+                (" @org/pkg@1.\t", "@org/pkg@1.2.3"),
+                (' --prefix="./fold\t', "--prefix=./folder space" + ("/" if shell == "bash" else "")),
+                (" --prefix=./fold\t", "--prefix=./folder space" + ("/" if shell == "bash" else "")),
+                ("-x install --work\t", "install --workspaces" if short == "np" else "install --work"),
+                ("-x install -- --wr\t", "install -- --wr"),
+                ("-x install --proxy=in\t", "install --proxy=in"),
+                ("-x ins --offline\x01" + "\x06" * (len(short) + 6) + "\t\x05", "install --offline"),
+            ]:
+                os.write(fd, (short + args + "\n").encode())
+                expect(fd, "RESULT<" + value + ">")
+        assert snapshot() == before
+        print(shell, "四个入口 Tab 插入通过")
+    finally:
+        os.kill(pid, signal.SIGKILL)
+        os.close(fd)
+        os.waitpid(pid, 0)
+
+
+with tempfile.TemporaryDirectory(prefix="shells-") as tmp:
+    cwd = pathlib.Path(tmp)
+    (cwd / "bin").mkdir()
+    (cwd / "folder space").mkdir()
+    for short in ENTRIES:
+        (cwd / "bin" / (short + "-x")).symlink_to(ROOT / "packages" / ("easy-" + short) / "bin/x.js")
+    (cwd / "package.json").write_text(json.dumps({
+        "dependencies": {"@org/pkg": "^1", "insect": "*", "in$(touch bad)": "*"},
+        "scripts": {"install": "touch bad"},
+    }))
+    (cwd / "np-lock.json").write_text(json.dumps({
+        "lockfileVersion": 1, "packages": {"@org/pkg@^1": {"name": "@org/pkg", "version": "1.2.3"}}
+    }))
+    installed = cwd / "node_modules" / "insect"
+    installed.mkdir(parents=True)
+    (installed / "package.json").write_text(json.dumps({
+        "name": "insect", "version": "1.0.0", "scripts": {"postinstall": "touch bad"},
+        "_npRegistry": "f" * 64, "_npdRegistry": "f" * 64,
+    }))
+    with socket.socket() as registry:
+        registry.bind(("127.0.0.1", 0))
+        registry.listen()
+        for shell in ("bash", "zsh"):
+            check(shell, cwd, registry.getsockname()[1])
+        assert not select.select([registry], [], [], 0)[0]
+    assert not (cwd / "bad").exists()

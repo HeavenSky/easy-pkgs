@@ -33,15 +33,14 @@ const npConfig = require("../np_config");
 const help = require("./help");
 const cliProfile = require("./profile");
 
-// 命令行未出现时删掉 minimist 补的默认 false, 否则会盖过环境变量与 ~/.nprc, 例如未传 --strict-ssl 也关闭证书校验
-const TRI_STATE_FLAGS = [
-	"strict-ssl",
-	"strict-allow-scripts",
-	"dangerously-allow-all-scripts",
-	"lockfile",
-];
-// 可以重复传入的参数, 其余参数重复时与 npm 一致取最后一个
-const MULTI_VALUE_ARGS = new Set(["_", "allow-scripts", "only", "include", "omit", "exclude"]);
+const {
+	install: PARSE_OPTIONS,
+	ignored: IGNORED_COMPAT_FLAGS,
+	negative: NEGATABLE_FLAGS,
+	tristate: TRI_STATE_FLAGS,
+	multi,
+} = require("./options");
+const MULTI_VALUE_ARGS = new Set(["_", ...multi]);
 // 已移除的参数报错而不是忽略: 未声明的开关会把紧跟其后的包名当作自己的值吞掉, 安装结果静默改变
 const REMOVED_ARGS = {
 	save: "packages are saved to dependencies by default",
@@ -96,73 +95,6 @@ const STANDARD_DEP_FIELDS = new Set([
 	"bundledDependencies",
 ]);
 
-// npm 与 pnpm 常用但不影响安装结果的开关, 接受后忽略; 声明为布尔值, 避免把紧跟其后的包名当作值吞掉
-const IGNORED_COMPAT_FLAGS = [
-	"audit",
-	"fund",
-	"progress",
-	"color",
-	"update-notifier",
-	"silent",
-	"quiet",
-];
-const PARSE_OPTIONS = {
-	string: [
-		// npm 兼容, 只透传给安装脚本
-		"loglevel",
-		"registry",
-		"prefix",
-		"forbidden-licenses",
-		"proxy",
-		"https-proxy",
-		"noproxy",
-		"cafile",
-		"allow-scripts",
-		// np --only=prod, np --only=client,build: 只安装这些类型对应的字段
-		"only",
-		// np --include=client: 另外安装 clientDependencies
-		"include",
-		// np --omit=dev, --exclude 与它相同
-		"omit",
-		"exclude",
-		// np foo --write=dev: 保存到 devDependencies
-		"write",
-		// 按 package-lock.json(lockfileVersion >= 2)中锁定的版本安装, 其中的 optionalDependencies 被忽略
-		"from-package-lock",
-		"probe-cache",
-		"public-hoist-pattern",
-	],
-	boolean: [
-		...IGNORED_COMPAT_FLAGS,
-		"version",
-		"help",
-		"production",
-		"prod",
-		"global",
-		// Saved dependencies will be configured with an exact version rather than using npm's default semver range operator.
-		"write-exact",
-		"ignore-scripts",
-		// run scripts on foreground, default is background
-		"foreground-scripts",
-		"detail",
-		"trace",
-		"engine-strict",
-		"registry-only",
-		"prefer-offline",
-		// --prune 已移除: 按固定名单跳过解压文件会误删 tsconfig.json 等运行时文件
-		// --force-link-latest 已移除: 提升到根目录时始终链接最高版本
-		"shamefully-hoist",
-		"workspaces",
-		"offline",
-		"refresh-cache",
-		"frozen-lockfile",
-		"clean-only",
-		...TRI_STATE_FLAGS,
-	],
-	alias: { v: "version", h: "help", g: "global", r: "registry", ws: "workspaces" },
-};
-// 只以 --no-<name> 形式使用的开关: --no-cache, --no-save
-const NEGATABLE_FLAGS = ["cache", "save"];
 const KNOWN_FLAGS = new Set([
 	...PARSE_OPTIONS.string,
 	...PARSE_OPTIONS.boolean,

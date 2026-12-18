@@ -24,10 +24,7 @@ module.exports = async function update(args) {
 
 async function main(args) {
 	utils.rejectRemovedArgs(args, { root: "run npd-x update in that folder instead" });
-	const argv = parseArgs(args, {
-		boolean: ["help", "version", "clean-only"],
-		alias: { h: "help", v: "version" },
-	});
+	const argv = parseArgs(args, require("./options").update);
 
 	if (argv.version) {
 		console.log(`npd-x v${require("../../package.json").version}`);

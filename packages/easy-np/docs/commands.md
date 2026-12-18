@@ -17,6 +17,7 @@ After you [install easy-np](install.md), use `np-x` to manage packages and revie
 | `np-x approve-scripts` | `approve`       | Adds dependencies to `allowScripts` in `package.json` so their install scripts run                          |
 | `np-x deny-scripts`    | `deny`          | Adds deny entries to `allowScripts` and removes allow entries of the same package                           |
 | `np-x prune`           | none            | Reclaims unused versions and can prune to selected dependency fields                                        |
+| `np-x completions`     | none            | Generate Bash or Zsh completion scripts                                                                     |
 | `np-x help <command>`  | none            | Shows the help of a command, same as `np-x <command> -h`                                                    |
 
 - Every command accepts `-v, --version` and `-h, --help`; `np -v` prints `np v<version>`, `np-x -v` and `np-x <command> -v` print `np-x v<version>`, and `np-x -h` lists all commands.

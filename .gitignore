@@ -1,6 +1,8 @@
 node_modules
 # 构建产物; 各包的 dist 由 build 生成, 只随 npm 包发布
 packages/*/dist/
+packages/easy-np/lib/_core/
+packages/easy-npd/lib/_core/
 .DS_Store
 *.log
 .*/

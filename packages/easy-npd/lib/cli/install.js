@@ -518,6 +518,8 @@ async function main(
 				))
 			);
 		}
+		if (saved.length)
+			require("../_core/plan/graph")(utils.getPackagesDir(config.storeDir), config, []);
 		relockSavedPackages(lockState, config, pkgs, saved);
 		await writeLockfile(root, lockState, config, {
 			full:

@@ -24,7 +24,25 @@ function manifest(dir) {
 
 const relative = (root, dir) => path.relative(root, dir).split(path.sep).join("/") || ".";
 
-module.exports = function saveGraph(store, options, pkgs, policy, branches) {
+// 同一实体既可能是直接依赖又可能是传递依赖. 仅删除已回收的实例无法同步声明变化.
+function refresh(store, root, workspacesMap) {
+	if (!fs.existsSync(path.join(store, "state.db"))) return;
+	const projects = [root, ...Array.from(workspacesMap?.values() || [], member => member.root)];
+	for (const dir of projects) {
+		saveGraph(
+			store,
+			{
+				root: dir,
+				workspaceRoot: root,
+				workspacesMap,
+				storeDir: path.join(dir, "node_modules"),
+			},
+			[]
+		);
+	}
+}
+
+function saveGraph(store, options, pkgs, policy, branches) {
 	if (!fs.existsSync(store)) return;
 	const base = real(options.workspaceRoot || options.root);
 	const root = real(options.root);
@@ -46,10 +64,14 @@ module.exports = function saveGraph(store, options, pkgs, policy, branches) {
 	for (const [dir, { id, pkg }] of order) {
 		const direct = dir === root || members.has(dir);
 		const types = direct
-			? new Set([...fields, "devDependencies", ...(options.rootFields || [])])
+			? Object.keys(pkg).filter(
+					key => key === "dependencies" || /^[a-z]\w*Dependencies$/.test(key)
+				)
 			: fields;
 		const deps = [];
 		for (const field of types) {
+			if (!pkg[field] || typeof pkg[field] !== "object" || Array.isArray(pkg[field]))
+				continue;
 			for (const name of Object.keys(pkg[field] || {})) {
 				if (dir === root) extra.delete(name);
 				deps.push([name, field]);
@@ -90,4 +112,7 @@ module.exports = function saveGraph(store, options, pkgs, policy, branches) {
 		}
 	}
 	state.save(store, project, edges, policy, branches);
-};
+}
+
+module.exports = saveGraph;
+module.exports.refresh = refresh;

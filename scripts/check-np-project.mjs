@@ -587,6 +587,47 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 		fs.unlinkSync(link);
 		assert.ok((await install(bin, cwd)).registry.count >= 1);
 		assert.ok(fs.existsSync(link));
+		const command = (...args) =>
+			call(
+				process.execPath,
+				[
+					path.resolve(import.meta.dirname, "../packages/easy-" + bin + "/bin/x.js"),
+					...args,
+				],
+				{ cwd, env, timeout: 15000 }
+			);
+		const leafEdges = () => {
+			const reader = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(db, {
+				readOnly: true,
+			});
+			try {
+				return reader
+					.prepare("SELECT parent,field FROM edges WHERE name='leaf'")
+					.all()
+					.map(edge => (edge.parent === "." ? edge.field : "transitive"))
+					.sort();
+			} finally {
+				reader.close();
+			}
+		};
+		await command(
+			"install",
+			"leaf@1.0.0",
+			"--offline",
+			"--ignore-scripts",
+			"--write=dev",
+			"--write-exact"
+		);
+		assert.deepEqual(leafEdges(), ["devDependencies", "transitive"]);
+		const previous = fs.readFileSync(db);
+		await command("prune", "--dry-run");
+		assert.deepEqual(fs.readFileSync(db), previous);
+		await command("uninstall", "leaf");
+		assert.deepEqual(leafEdges(), ["transitive"]);
+		assert.equal(
+			createRequire(fs.realpathSync(path.join(instance, "index.js")))("leaf"),
+			"leaf"
+		);
 	}
 	const verify = bin =>
 		call(

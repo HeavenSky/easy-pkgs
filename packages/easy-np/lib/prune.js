@@ -6,7 +6,7 @@ const installState = require("./install_state");
 const planManifestPrune = require("./_core/plan/prune")(require("./dependency_types"), utils);
 
 module.exports = async ({ root, dryRun = false, only = [] }) => {
-	const { workspaceRoots } = await utils.readWorkspaces(root);
+	const { workspaceRoots, workspacesMap } = await utils.readWorkspaces(root);
 	const projects = [root, ...workspaceRoots.filter(dir => dir !== root)];
 	// 链接的 realpath 都是真实路径, root 或 node_modules 经符号链接访问时 storeRoot 不取真实路径会把全部条目判为不可达
 	const storePath = path.join(root, "node_modules", utils.STORE_DIR);
@@ -55,6 +55,7 @@ module.exports = async ({ root, dryRun = false, only = [] }) => {
 				});
 			}
 		}
+		require("./_core/plan/graph").refresh(storeRoot, root, workspacesMap);
 	}
 	return { removed, kept: entries.length - removed.length, links };
 };

@@ -39,6 +39,7 @@ module.exports = async ({ root, dryRun = false, only = [] }) => {
 		const kept = new Set(entries.filter(entry => reachable.has(entry)));
 		await installState.removeEntries(packagesDir, entry => !kept.has(entry));
 		for (const entry of removed) await utils.rimraf(path.join(packagesDir, entry));
+		require("./_core/plan/graph").refresh(packagesDir, root);
 	}
 	return { removed, kept: entries.length - removed.length, links };
 };

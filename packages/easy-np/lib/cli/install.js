@@ -684,6 +684,10 @@ async function main(args, mode, targets, selectors, signal) {
 						argv["write-exact"],
 						installConfig
 					);
+			if (saved.length) {
+				const store = path.join(utils.packageStoreDir(installConfig), utils.STORE_DIR);
+				require("../_core/plan/graph")(store, installConfig, []);
+			}
 			if (lockState) relockRequested(lockState, config.lockPackages, pkgs, saved);
 		}
 	}

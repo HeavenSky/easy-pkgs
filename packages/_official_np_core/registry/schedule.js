@@ -43,6 +43,8 @@ function createQueue(limit, perOrigin, signal) {
 
 exports.createQueue = createQueue;
 exports.run = (options, stage, origin, task) => {
+	// 离线安装不争用网络许可. 将本地解压按同一 registry 排队会拖慢暖重建.
+	if (options.offline && !options.signal) return task();
 	const session = options.cache;
 	if (!session[queues])
 		session[queues] = {

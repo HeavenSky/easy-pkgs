@@ -142,7 +142,10 @@ test("共用目录不作为包安装, 每个源码模块都进入构建白名单
 });
 
 test("跨源队列不被单一慢源占满, 取消只丢弃排队项, 失败释放许可", async () => {
-	const { createQueue } = await import("../packages/_official_np_core/registry/schedule.js");
+	const { createQueue, run } = await import("../packages/_official_np_core/registry/schedule.js");
+	const offline = { cache: {}, offline: true };
+	await run(offline, "archive", "a", async () => {});
+	assert.deepEqual(Reflect.ownKeys(offline.cache), []);
 	const controller = new AbortController();
 	const schedule = createQueue(2, 1, controller.signal);
 	const calls = [];

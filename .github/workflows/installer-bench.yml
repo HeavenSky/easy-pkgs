@@ -1,0 +1,60 @@
+name: Installer benchmarks
+on:
+    push:
+        branches: [main]
+        paths:
+            - "packages/_official_np_core/**"
+            - "packages/easy-np/**"
+            - "packages/easy-npd/**"
+            - "scripts/bench-*.mjs"
+            - "scripts/bench-np-stages.cjs"
+            - ".github/workflows/installer-bench.yml"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    compare:
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 25
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, macos-latest]
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: actions/checkout@v7
+              with:
+                  ref: fcceb37e866f6af1d3710b38cabca6818dcd4ac3
+                  path: .bench-base
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.x
+            - run: npm run install:all -- easy-np easy-npd
+              working-directory: .bench-base
+            - run: npm run install:all -- easy-np easy-npd
+            - run: npm run build -- easy-np easy-npd
+            - name: 记录运行环境和对照版本
+              run: |
+                  mkdir results
+                  { git -C .bench-base rev-parse HEAD; git rev-parse HEAD; node -v; npm -v; uname -smr; df -h .; } > results/environment.txt
+            - name: 交替测量冷装、仅锁、暖重建、原地重跑并验证双向离线互读
+              run: node scripts/bench-installers.mjs .bench-base . > results/paired.json
+            - name: 解压、普通复制和强制克隆对照
+              run: node scripts/bench-np-store.mjs > results/store.json
+            - name: 固定项目生产依赖图, 七对离线暖重建
+              run: node scripts/bench-np-project.mjs > results/project.json
+            - name: 显示各组中位数、范围和克隆支持情况
+              run: |
+                  node -e 'for (const name of ["paired","project"]) console.table(require("./results/"+name+".json").summary)'
+                  node -e 'for (const s of ["many","large"]) {const row=require("./results/store.json")[s]; console.log(s,row.medianMs,row.cloneError||"clone supported")}'
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: installer-benchmark-${{ matrix.os }}
+                  path: results/
+                  retention-days: 14

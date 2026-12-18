@@ -16,7 +16,7 @@
 
 ## 了解进度如何记录
 
-每个包的阶段记录在 `node_modules/.npd/.npd-state/` 下。安装器把包来源保存在项目的 `node_modules/.npd/state.db` 或安装状态文件中，不往依赖的 `package.json` 添加管理字段。二进制镜像仍可能改写项目副本中的下载地址。
+安装器将包来源、依赖图和脚本阶段保存在 `node_modules/.npd/state.db`，不往依赖清单添加管理字段。二进制镜像仍可能改写项目副本中的下载地址。磁盘写满时先释放空间，保留数据库及其日志，再重试原命令。
 
 - 阶段依次为 `deps`、`preinstall`、`install`、`postinstall` 与 `finish`。
 - 依赖的脚本（含 preinstall）在整棵依赖树链接完成后才统一执行。

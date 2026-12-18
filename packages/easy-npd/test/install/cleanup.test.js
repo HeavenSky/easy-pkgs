@@ -33,9 +33,7 @@ describe("test/install/cleanup.test.js", () => {
 		const versions = (await fs.readdir(path.join(tmp, "node_modules/.npd"))).filter(
 			dir => !dir.startsWith(".")
 		);
-		const expected = [path.basename(pkgDir)];
-		if (typeof (await utils.getInstallState(pkgDir)).origin === "string")
-			expected.push("state.db");
+		const expected = ["state.db", path.basename(pkgDir)];
 		assert.deepEqual(versions.sort(), expected.sort());
 		assert.match(versions[0], /^_install-error@1\.0\.1\+registry\.[\da-f]{32}@install-error$/);
 		const state = await utils.getInstallState(pkgDir);

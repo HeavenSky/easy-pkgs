@@ -455,7 +455,6 @@ setInterval(() => {}, 1000);`
 		const fs = require("node:fs/promises");
 		const path = require("node:path");
 		const helper = require("../support/helper");
-		const mm = require("mm");
 		const installState = require("../../lib/install_state");
 		const [tmp, cleanup] = helper.tmp();
 		const store = path.join(tmp, "node_modules/.np");
@@ -469,10 +468,7 @@ setInterval(() => {}, 1000);`
 			await utils.setInstallDone(dir, utils.FIRST_INSTALL_STAGE);
 			return dir;
 		};
-		const stateKeys = async () =>
-			Object.keys(
-				(await helper.readJSON(path.join(store, ".np-state.json"))).packages
-			).sort();
+		const stateKeys = () => installState.keys(store);
 
 		beforeEach(cleanup);
 		after(cleanup);
@@ -492,76 +488,36 @@ setInterval(() => {}, 1000);`
 			assert.deepEqual(await stateKeys(), ["b@1.0.0/node_modules/b"]);
 		});
 
-		it("should keep an entry set while another call is reloading the state file", async () => {
-			const a = await createPackage("a");
-			const b = await createPackage("b");
-			await installState.reset(a);
-			// 其他进程改写了状态文件, 下一次读取会重新加载
-			const file = path.join(store, ".np-state.json");
-			const data = await helper.readJSON(file);
-			data.packages["c@1.0.0/node_modules/c"] = { done: true };
-			await fs.writeFile(file, JSON.stringify(data));
-			// 第 1 次读取(get(b) 的重新加载)慢于 setInstallDone(a), 第 3 次读取(写盘前的合并)再晚于第 1 次返回
-			const readFile = fs.readFile;
-			const delays = [200, 0, 400];
-			let calls = 0;
-			mm(fs, "readFile", async (...args) => {
-				const delay = delays[calls++] || 0;
-				if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-				return readFile.apply(fs, args);
-			});
-			try {
-				const reloading = installState.get(b);
-				await new Promise(resolve => setTimeout(resolve, 50));
-				await utils.setInstallDone(a);
-				await reloading;
-			} finally {
-				mm.restore();
-			}
-			assert.deepEqual(await installState.get(a), { done: true });
-			assert.deepEqual((await helper.readJSON(file)).packages["a@1.0.0/node_modules/a"], {
+		it("并发更新同一实例的独立字段时不丢失阶段", async () => {
+			const dir = await createPackage("a");
+			await Promise.all([
+				installState.update(dir, { archive: "digest" }),
+				utils.setInstallStage(dir, "postinstall"),
+			]);
+			assert.deepEqual(await installState.get(dir), {
 				done: true,
+				archive: "digest",
+				stage: "postinstall",
 			});
 		});
 
-		it("should retry an atomic state replacement after EPERM", async () => {
+		it("事务写入被拒绝时保留原阶段, 解除故障后能继续", async () => {
 			const dir = await createPackage("a");
-			const rename = fs.rename;
-			let attempts = 0;
-			mm(fs, "rename", async (from, to) => {
-				assert.equal(to, path.join(store, ".np-state.json"));
-				if (++attempts === 1) {
-					throw Object.assign(new Error("state file is locked"), { code: "EPERM" });
-				}
-				await rename(from, to);
-			});
+			const before = await installState.get(dir);
+			const db = new (require("libsql"))(path.join(store, "state.db"));
 			try {
+				db.exec(
+					"CREATE TRIGGER deny BEFORE INSERT ON instances BEGIN SELECT RAISE(ABORT, 'blocked'); END"
+				);
+				await assert.rejects(installState.reset(dir), { code: "NP_STATE" });
+				assert.deepEqual(await installState.get(dir), before);
+				db.exec("DROP TRIGGER deny");
 				await installState.reset(dir);
+				assert.deepEqual(await installState.get(dir), { done: false });
+				assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
 			} finally {
-				mm.restore();
+				db.close();
 			}
-			assert.equal(attempts, 2);
-			assert.deepEqual(await installState.get(dir), { done: false });
-		});
-
-		it("should preserve the old state and remove the temp file when replacement fails", async () => {
-			const dir = await createPackage("a");
-			const file = path.join(store, ".np-state.json");
-			const previous = await fs.readFile(file, "utf8");
-			const error = Object.assign(new Error("permission denied"), { code: "EACCES" });
-			let attempts = 0;
-			mm(fs, "rename", async () => {
-				attempts++;
-				throw error;
-			});
-			try {
-				await assert.rejects(installState.reset(dir), err => err === error);
-			} finally {
-				mm.restore();
-			}
-			assert.equal(attempts, 1);
-			assert.equal(await fs.readFile(file, "utf8"), previous);
-			assert(!(await fs.readdir(store)).some(name => name.endsWith(".tmp")));
 		});
 	});
 

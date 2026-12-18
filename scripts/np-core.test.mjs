@@ -201,7 +201,7 @@ test("争抢写锁时前一个持有者刚好释放, 当前进程能重新取得
 	assert.ok(!fs.existsSync(lock));
 });
 
-test("已有非安装器数据库时, 来源随项目状态保存, 不覆盖原文件", async t => {
+test("已有非安装器数据库时, 明确失败且不覆盖原文件", async t => {
 	const { default: origin } = await import("../packages/_official_np_core/store/origin.js");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "np-origin-"));
 	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -213,9 +213,10 @@ test("已有非安装器数据库时, 来源随项目状态保存, 不覆盖原�
 		dist: { tarball: "https://example.org/demo.tgz?temporary" },
 	};
 	const record = origin.record(pkg, "registry", "archive");
-	const state = { archive: record.archive, origin: await origin.save(dir, record) };
-	assert.equal(origin.read(dir, state).resolved, "https://example.org/demo.tgz");
-	assert.equal(origin.read(dir, { ...state, archive: "other" }), undefined);
+	assert.equal(record.resolved, "https://example.org/demo.tgz");
+	const { default: state } = await import("../packages/_official_np_core/store/state.js");
+	const adapter = state.create(() => ({ store: dir, key: "sample" }));
+	await assert.rejects(adapter.update(dir, { origin: record }), { code: "NP_STATE" });
 	assert.equal(fs.readFileSync(file, "utf8"), "other");
 });
 

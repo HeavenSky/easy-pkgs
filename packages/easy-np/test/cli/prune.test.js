@@ -82,8 +82,9 @@ describe("test/cli/prune.test.js", () => {
 			.end();
 		const after = await storeEntries();
 		assert.deepEqual(versions(after), ["debug@3.2.7", "ms@2.1.3"]);
-		const state = await helper.readJSON(path.join(store, ".np-state.json"));
-		const stateEntries = Object.keys(state.packages).map(key => key.split("/")[0]);
+		const stateEntries = require("../../lib/install_state")
+			.keys(store)
+			.map(key => key.split("/")[0]);
 		assert.deepEqual(stateEntries.sort(), after);
 		// 回退目录不留指向已删除版本的链接
 		for (const name of await fs.readdir(path.join(store, "node_modules"))) {

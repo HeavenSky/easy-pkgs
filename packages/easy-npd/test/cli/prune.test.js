@@ -17,7 +17,7 @@ describe("test/cli/prune.test.js", () => {
 		coffee.fork(bin, args, { cwd: tmp, env: { ...process.env, np_lockfile: "false" } });
 	const storeEntries = async () =>
 		(await fs.readdir(path.join(store, ".npd"))).filter(name => name.startsWith("_")).sort();
-	const stateKeys = async () => await fs.readdir(path.join(store, ".npd/.npd-state"));
+	const stateKeys = () => require("../../lib/install_state").keys(path.join(store, ".npd"));
 	const versionEntry = dir => dir.replace(/\+registry\.[\da-f]{32}(?=@)/, "");
 	const link = `${tmp}-link`;
 	const moved = `${tmp}-moved`;

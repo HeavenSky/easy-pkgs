@@ -7,7 +7,6 @@ const os = require("os");
 const util = require("util");
 const fs = require("fs/promises");
 const { writeFileSync } = require("fs");
-const parseArgs = require("minimist");
 const { installLocal, installGlobal, fetchOnly, rebuild } = require("..");
 const npa = require("../npa");
 const utils = require("../utils");
@@ -29,138 +28,8 @@ const npConfig = require("../np_config");
 const cliProfile = require("./profile");
 const help = require("./help");
 
-const {
-	install: PARSE_OPTIONS,
-	ignored: IGNORED_COMPAT_FLAGS,
-	negative: NEGATABLE_FLAGS,
-	tristate: TRISTATE_FLAGS,
-	multi: MULTI_VALUE_FLAGS,
-} = require("./options");
-// 已移除的参数报错而不是忽略: 未声明的开关会把紧跟其后的包名当作自己的值吞掉, 安装结果静默改变
-const REMOVED_FLAGS = {
-	save: "packages are saved to dependencies by default",
-	"save-dev": "use --write=dev",
-	"save-optional": "use --write=optional",
-	"save-exact": "use --write-exact",
-	"save-client": "use --write=client",
-	"save-build": "use --write=build",
-	"save-isomorphic": "use --write=isomorphic",
-	"save-deps": "use --write=<type>",
-	client: "use --only=client,build,isomorphic",
-	"with-deps": "use --include=<type>",
-	optional: "use --omit=optional",
-	"legacy-peer-deps": "use --omit=peer",
-	"cache-strict":
-		"--production no longer turns off the disk cache, use --no-cache to turn it off",
-	"dependencies-tree": "np-lock.json records the resolved versions",
-	"save-dependencies-tree": "np-lock.json records the resolved versions",
-	"lockfile-path": "use --from-package-lock",
-	"fetch-only": "use npd-x fetch",
-	rebuild: "use npd-x rebuild",
-	root: "run npd in that folder instead",
-	flatten: "it is no longer supported",
-	"fix-bug-versions": "it is no longer supported",
-	"tarball-url-mapping": "it is no longer supported",
-	"high-speed-store": "it is no longer supported",
-	china: "public registries and binary mirrors switch automatically by speed",
-	"custom-china-mirror-url": "binary mirrors switch automatically by speed",
-	prune: "it silently broke packages such as @tsconfig/*",
-	"force-link-latest": "the latest version is always linked",
-	"disable-dedupe": "the latest version of every package is always linked into node_modules",
-};
-const REMOVED_SHORT_FLAGS = {
-	S: "packages are saved to dependencies by default",
-	D: "use --write=dev",
-	O: "use --write=optional",
-	E: "use --write-exact",
-	d: "use --detail",
-	c: "public registries and binary mirrors switch automatically by speed",
-};
-// npm 定义的依赖字段, 其余 <type>Dependencies 字段只在 --only / --include 列出时安装
-const STANDARD_DEP_FIELDS = new Set([
-	"dependencies",
-	"devDependencies",
-	"optionalDependencies",
-	"peerDependencies",
-	"bundleDependencies",
-	"bundledDependencies",
-]);
-
-const KNOWN_FLAGS = new Set([
-	...PARSE_OPTIONS.string,
-	...PARSE_OPTIONS.boolean,
-	...Object.keys(PARSE_OPTIONS.alias),
-	...NEGATABLE_FLAGS,
-]);
-const SHORT_STRING_FLAGS = new Set(
-	Object.keys(PARSE_OPTIONS.alias).filter(
-		key => key.length === 1 && PARSE_OPTIONS.string.includes(PARSE_OPTIONS.alias[key])
-	)
-);
-
-// 未知开关报错: minimist 会静默接受, 拼错的 --frozen-lockfile 让锁文件校验失效, --prodd 什么都不装还退出 0
-// --key=value 形式的未知参数仍然接受, 与 npm 一样作为 npm_config_<key> 传给安装脚本(例如二进制镜像地址); -- 之后的参数不检查
-function rejectUnknownFlags(flagArgs) {
-	for (const arg of flagArgs) {
-		if (arg.startsWith("--")) {
-			if (arg.includes("=")) continue;
-			const name = arg.slice(2);
-			if (KNOWN_FLAGS.has(name) || (name.startsWith("no-") && KNOWN_FLAGS.has(name.slice(3))))
-				continue;
-			const negated = name.startsWith("no-") && !KNOWN_FLAGS.has(name);
-			const suggestion = closestFlag(negated ? name.slice(3) : name);
-			const hint = suggestion
-				? ` (did you mean --${negated ? "no-" : ""}${suggestion}?)`
-				: "";
-			throw utils.userError(
-				`unknown option ${arg}${hint}, run ${helpCommand()} to list the options`
-			);
-		} else if (/^-[^-\d]/.test(arg)) {
-			// -gv 是 -g -v; -r 之后的字符是它的值
-			for (const letter of arg.slice(1).split("=")[0]) {
-				if (!PARSE_OPTIONS.alias[letter]) {
-					throw utils.userError(
-						`unknown option -${letter} in ${arg}, run ${helpCommand()} to list the options`
-					);
-				}
-				if (SHORT_STRING_FLAGS.has(letter)) break;
-			}
-		}
-	}
-}
-
-const helpCommand = () => (cliProfile.bin() === "npd-x" ? "npd-x install -h" : "npd -h");
-
-// 编辑距离不超过 name 长度的三分之一(至少 1, 最多 3)时给出最接近的已知开关
-function closestFlag(name) {
-	let best = null;
-	let bestDistance = Math.min(3, Math.max(1, Math.floor(name.length / 3)));
-	for (const known of KNOWN_FLAGS) {
-		if (known.length < 2 || IGNORED_COMPAT_FLAGS.includes(known)) continue;
-		const distance = editDistance(name, known);
-		if (distance <= bestDistance && (best === null || distance < bestDistance)) {
-			best = known;
-			bestDistance = distance;
-		}
-	}
-	return best;
-}
-
-function editDistance(a, b) {
-	let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-	for (let i = 1; i <= a.length; i++) {
-		const cur = [i];
-		for (let j = 1; j <= b.length; j++) {
-			cur[j] = Math.min(
-				prev[j] + 1,
-				cur[j - 1] + 1,
-				prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
-			);
-		}
-		prev = cur;
-	}
-	return prev[b.length];
-}
+const { parse, getSkippedDepFields, getVersionSavePrefix, getIgnoreScripts } =
+	require("../_core/cli/install")("npd", cliProfile, require("./options"), utils, debug);
 
 // mode: install, 或由 npd-x fetch / npd-x rebuild 转入的 fetch, rebuild
 module.exports = async function install(args, { rethrow = false, ...options } = {}) {
@@ -190,47 +59,7 @@ async function main(
 ) {
 	const originalArgv = args;
 
-	// since minimist consider --no-xx is xx:false, we handle it manually here
-	// --no-write 与 --no-save 相同
-	const argv = {
-		"no-save": originalArgv.includes("--no-save") || originalArgv.includes("--no-write"),
-	};
-	Object.assign(argv, parseArgs(originalArgv, PARSE_OPTIONS));
-
-	dropUnsetFlags(argv, originalArgv);
-	for (const key of Object.keys(argv)) {
-		if (key !== "_" && !MULTI_VALUE_FLAGS.includes(key) && Array.isArray(argv[key])) {
-			argv[key] = argv[key][argv[key].length - 1];
-		}
-	}
-	const end = originalArgv.indexOf("--");
-	const flagArgs = end === -1 ? originalArgv : originalArgv.slice(0, end);
-	for (const [name, hint] of Object.entries(REMOVED_FLAGS)) {
-		// --no-save 仍然有效, 只有 --save 被移除
-		const negated = name === "save" ? null : `--no-${name}`;
-		if (
-			flagArgs.some(
-				arg => arg === `--${name}` || arg === negated || arg.startsWith(`--${name}=`)
-			)
-		) {
-			throw utils.userError(`--${name} has been removed, ${hint}`);
-		}
-	}
-	for (const arg of flagArgs.filter(arg => /^-[^-]/.test(arg))) {
-		const letter = [...arg.slice(1).split("=")[0]].find(letter => REMOVED_SHORT_FLAGS[letter]);
-		if (letter)
-			throw utils.userError(`-${letter} has been removed, ${REMOVED_SHORT_FLAGS[letter]}`);
-	}
-	// npd foo --write dev 也能解析, 但 npd foo --write bar 会把包名 bar 当作类型吞掉, 只接受 --write=<type>
-	rejectUnknownFlags(flagArgs);
-	if (flagArgs.includes("--write"))
-		throw utils.userError("--write only accepts the --write=<type> form, e.g. --write=dev");
-
-	// npd 补上 --no-lockfile 与 --dangerously-allow-all-scripts; 命令行给出了同名参数或 --frozen-lockfile 时不补
-	for (const [name, value] of Object.entries(cliProfile.defaultArgs())) {
-		if (argv[name] !== undefined || (name === "lockfile" && argv["frozen-lockfile"])) continue;
-		argv[name] = value;
-	}
+	const argv = parse(originalArgv);
 
 	if (argv.version) {
 		console.log(`${cliProfile.bin()} v${require("../../package.json").version}`);
@@ -700,19 +529,6 @@ async function main(
 	}
 }
 
-// package.json 中声明了但本次不安装的非标准依赖字段, 如未传 --include=client 时的 clientDependencies
-function getSkippedDepFields(pkg, rootFields) {
-	return Object.keys(pkg).filter(
-		field =>
-			/^[a-z][a-zA-Z0-9]*Dependencies$/.test(field) &&
-			!STANDARD_DEP_FIELDS.has(field) &&
-			!rootFields.includes(field) &&
-			pkg[field] &&
-			typeof pkg[field] === "object" &&
-			Object.keys(pkg[field]).length > 0
-	);
-}
-
 // 必须等于安装时记录锁文件条目所用的键, 否则保存后改挂锁键时静默找不到条目
 function cliLockKey(p, version) {
 	if (LOCAL_TYPES.includes(p.type)) return null;
@@ -741,18 +557,6 @@ function relockSavedPackages(lockState, config, pkgs, saved) {
 	}
 }
 
-// 未在命令行出现(`--x`, `--no-x`, `--x=`)时删掉 minimist 填的 false, 让它回落到环境变量与 ~/.nprc
-function dropUnsetFlags(argv, args) {
-	const end = args.indexOf("--");
-	const cliArgs = end === -1 ? args : args.slice(0, end);
-	for (const name of TRISTATE_FLAGS) {
-		const given = cliArgs.some(
-			arg => arg === `--${name}` || arg === `--no-${name}` || arg.startsWith(`--${name}=`)
-		);
-		if (!given) delete argv[name];
-	}
-}
-
 // 完整安装用本次实际用到的条目覆盖锁文件; 部分安装(指定包, --production 等)只追加, 保留其余条目
 async function writeLockfile(root, lockState, config, { full }) {
 	if (!lockState || config.frozenLockfile) return;
@@ -762,24 +566,6 @@ async function writeLockfile(root, lockState, config, { full }) {
 			: { ...lockState.previous, ...config.lockPackages };
 	if (await npLock.write(root, packages, lockState.snapshot)) {
 		console.info(chalk.gray("npd %s updated"), npLock.LOCKFILE_NAME);
-	}
-}
-
-function getVersionSavePrefix() {
-	try {
-		return utils.getNpmConfig("save-prefix");
-	} catch (err) {
-		debug(`exec npm config get save-prefix ERROR: ${err.message}`);
-		return "^";
-	}
-}
-
-function getIgnoreScripts() {
-	try {
-		return utils.getNpmConfig("ignore-scripts") === "true";
-	} catch (err) {
-		debug(`exec npm config get ignore-scripts ERROR: ${err.message}`);
-		return false;
 	}
 }
 
@@ -847,4 +633,4 @@ async function updateDependencies(root, pkgs, propName, saveExact, remoteNames) 
 	return saved;
 }
 
-module.exports.parseOptions = PARSE_OPTIONS;
+module.exports.parseOptions = require("./options").install;

@@ -8,17 +8,14 @@ const path = require("path");
 const crypto = require("crypto");
 const cp = require("child_process");
 const { promisify } = require("util");
-const querystring = require("querystring");
 // 不能删: 加载时为 tar 补齐 Node < 16.6 缺少的内置方法
 require("./runtime");
 const tar = require("tar");
 const { pipeline, Transform } = require("stream");
 const runscript = require("runscript");
 const chalk = require("chalk");
-const homedir = require("node-homedir");
 const fse = require("fs-extra");
 const destroy = require("destroy");
-const normalizeData = require("normalize-package-data");
 const normalizeBin = require("npm-normalize-package-bin");
 const { assertManifest, redactQuery } = require("./lock_url");
 const packlist = require("npm-packlist");
@@ -161,104 +158,8 @@ exports.existsSync = filepath => {
 	}
 };
 
-exports.hasOwnProp = (target, key) => target.hasOwnProperty(key);
-/**
- *
- * @param {String} filepath cwd package.json path
- * @param {String} depName dependency name
- * @description clear removed pkg info from package.json
- */
-exports.pruneJSON = async (filepath, depName) => {
-	const pkg = await this.readJSON(filepath);
-	const depMap = {};
-	const depKeys = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
-	for (const key of depKeys) {
-		if (pkg[key]) depMap[key] = pkg[key];
-	}
-	for (const dep of Object.values(depMap)) {
-		if (this.hasOwnProp(dep, depName)) {
-			Reflect.deleteProperty(dep, depName);
-		}
-	}
-	await this.addMetaToJSONFile(filepath, depMap);
-};
-
-exports.readJSON = require("./_core/plan/files").readJSON;
-
-exports.readInstalled = async dir => {
-	const pkg = await exports.readJSON(path.join(dir, "package.json"));
-	if (!pkg.name) return pkg;
-	const state = await installState.get(dir);
-	return origin.attach(pkg, state?.source || {});
-};
-
-exports.readPackageJSON = async root => {
-	const pkg = await exports.readJSON(path.join(root, "package.json"));
-	normalizeData(pkg);
-	return pkg;
-};
-
-// 包安装中断或失败时停在的阶段: deps, 下一个要执行的生命周期脚本名, 或 finish; 本次运行没有失败时统一清除
-exports.FIRST_INSTALL_STAGE = "deps";
-// finish: 包自身的步骤已完成, 但同一次运行中有包失败, 下次运行仍要遍历它的子依赖才能找到失败的包
-exports.FINISH_INSTALL_STAGE = "finish";
-
-const updateInstallState = installState.update;
-
-// 设置 pkg 解压完成的标记, 同一次写入记下起始阶段, 避免中断在两次写入之间时包被当作已完成
-exports.setInstallDone = async (pkgRoot, stage, metadata) => {
-	await updateInstallState(pkgRoot, { done: true, stage, ...metadata });
-};
-
-// stage 为 undefined 时删除阶段标记
-exports.setInstallStage = async (pkgRoot, stage) => {
-	await updateInstallState(pkgRoot, { stage });
-};
-
-exports.finishPackageScripts = async (pkgRoot, scripts) => {
-	const patch = { stage: exports.FINISH_INSTALL_STAGE };
-	if (scripts !== undefined) patch.scripts = scripts;
-	await updateInstallState(pkgRoot, patch);
-};
-
-// 已解压的包要从哪个阶段继续; 无标记表示已完成, --rebuild 时先写回起始阶段再从头执行, 中断后仍能继续
-exports.getResumeStage = async (pkgRoot, options) => {
-	if (options.rebuild) {
-		await exports.setInstallStage(pkgRoot, exports.FIRST_INSTALL_STAGE);
-		return exports.FIRST_INSTALL_STAGE;
-	}
-	return (await installState.get(pkgRoot))?.stage;
-};
-
-exports.unsetInstallDone = async pkgRoot => {
-	await updateInstallState(pkgRoot, { done: false });
-};
-
-// 判断 pkg 是否已经安装完成; 目录被手动删除后状态文件里的记录不再算数
-exports.isInstallDone = async pkgRoot => {
-	return (
-		!!(await installState.get(pkgRoot))?.done &&
-		(await exports.exists(path.join(pkgRoot, "package.json")))
-	);
-};
-
-// 只认显式的 false 与阶段标记: fetch-only 留下的包与安装中断或失败的包; 不带标记的包可能由 npm 等其他工具装出, 不算未完成
-exports.isInstallUnfinished = async pkgRoot => {
-	const state = await installState.get(pkgRoot);
-	return state?.done === false || !!state?.stage;
-};
-
-// 测试与排查用: 返回 { done, stage } 或 undefined
-exports.getInstallState = pkgRoot => installState.get(pkgRoot);
-
-exports.addMetaToJSONFile = async (filepath, meta) => {
-	await fs.chmod(filepath, "644");
-	const pkg = await exports.readJSON(filepath);
-	for (const key in meta) {
-		pkg[key] = meta[key];
-	}
-	await fs.writeFile(filepath, JSON.stringify(pkg, null, 2));
-};
+require("./_core/store/packages").bindState(exports, installState);
+Object.assign(exports, require("./_core/cli/environment"));
 
 // 安装结束时汇总本次失败的包; 失败的包与本次运行装过的包都保留阶段标记, 再次运行从停下的地方继续
 const INSTALL_FAILURES_CODE = "NPD_INSTALL_FAILURES";
@@ -286,10 +187,6 @@ exports.installFailuresError = (failures, hint) => {
 	return err;
 };
 
-exports.mkdirp = async dir => {
-	await fs.mkdir(dir, { recursive: true });
-};
-
 exports.makeWorkDir = async (dir, prefix) => {
 	const root = path.resolve(dir);
 	await exports.mkdirp(root);
@@ -300,16 +197,6 @@ exports.makeWorkDir = async (dir, prefix) => {
 
 exports.makeSourceWorkDir = options =>
 	exports.makeWorkDir(options.sourceWorkRoot || path.join(options.storeDir, ".tmp"), ".s-");
-
-exports.rimraf = async dest => {
-	await fs.rm(dest, { force: true, recursive: true });
-};
-
-exports.relative = (src, dest) => {
-	// Windows don't support relative path
-	if (process.platform === "win32") return src;
-	return path.relative(path.dirname(dest), src);
-};
 
 exports.forceSymlink = async (src, dest, type) => {
 	const relative = exports.relative(src, dest);
@@ -353,33 +240,6 @@ function setNpmPackageEnv(env, key, value) {
 		}
 	}
 }
-
-exports.formatPackageUrl = (registry, name) => {
-	if (name[0] === "@") {
-		// dont encodeURIComponent @ char, it will be 405
-		// https://registry.npmjs.com/%40rstacruz%2Ftap-spec/%3E%3D4.1.1
-		name = "@" + utility.encodeURIComponent(name.substring(1));
-	}
-	// 按字符串拼接路径, 不用 url.parse(Node 26 报 DEP0169), 也不用 new URL(): 它不接受没有协议的 registry
-	const [, base, rest] = /^([^?#]*)(.*)$/s.exec(registry);
-	return `${base.endsWith("/") ? base : `${base}/`}${name}${rest}`;
-};
-
-// 每秒字节数; 没有网络下载(全部命中缓存或没有依赖)时耗时可能为 0, 按 0 计, 否则 0 / 0 得到 NaN, 显示为 speed null/s
-exports.averageSpeed = (size, ms) => (ms > 0 ? (size / ms) * 1000 : 0);
-
-exports.parseTarballUrls = tarball => {
-	const urls = [tarball];
-	const search = /^[^?#]*\?([^#]*)/.exec(tarball);
-	const query = search && querystring.parse(search[1]);
-	if (query && query.other_urls) {
-		const otherUrls = query.other_urls.split(",");
-		for (const url of otherUrls) {
-			urls.push(url);
-		}
-	}
-	return urls;
-};
 
 /*
  * Runs an npm script.
@@ -918,26 +778,6 @@ exports.copyPackFiles = async (dir, dest) => {
 	}
 };
 
-// 目录内全部文件的相对路径与内容的摘要, 与时间戳和权限无关; 符号链接不计入
-exports.hashDir = async dir => {
-	const hash = crypto.createHash("sha1");
-	const walk = async relative => {
-		const entries = await fs.readdir(path.join(dir, relative), { withFileTypes: true });
-		entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-		for (const entry of entries) {
-			const file = relative ? `${relative}/${entry.name}` : entry.name;
-			if (entry.isDirectory()) {
-				await walk(file);
-			} else if (entry.isFile()) {
-				const content = await fs.readFile(path.join(dir, file));
-				hash.update(`${file}\0${content.length}\0`).update(content);
-			}
-		}
-	};
-	await walk("");
-	return hash.digest("hex");
-};
-
 exports.copyInstall = async (src, options, source, metadata) => {
 	// 1. make sure source folder has package.json, and package.json contains name
 	// 2. get the target directory: $storeDir/${pkg.name}/${pkg.version}
@@ -1095,58 +935,6 @@ exports.getBinaryMirrors = async (registry, globalOptions) => {
 };
 
 // match platform, arch or libc
-// see https://docs.npmjs.com/cli/v7/configuring-npm/package-json#os
-exports.matchPlatform = (current, osNames) => {
-	if (!Array.isArray(osNames) || osNames.length === 0) {
-		return true;
-	}
-	let hasAnti = false;
-	for (const name of osNames) {
-		if (name === current) {
-			return true;
-		}
-		if (name[0] === "!") {
-			hasAnti = true;
-			if (name.substring(1) === current) {
-				return false;
-			}
-		}
-	}
-	return hasAnti;
-};
-
-exports.isSudo = () => {
-	const effectiveUser = process.env.USER;
-	const actualUser = process.env.SUDO_USER || process.env.USER;
-	return effectiveUser === "root" && actualUser !== "root";
-};
-
-exports.sleep = ms => {
-	return new Promise(resolve => {
-		setTimeout(resolve, ms);
-	});
-};
-
-exports.formatPath = pathname => {
-	if (pathname[0] === "~") {
-		// convert '~/foo/path' => '$HOME/foo/path'
-		pathname = homedir() + pathname.substring(1);
-	}
-	return pathname;
-};
-
-const NPM_CONFIG_TIMEOUT_MS = 30 * 1000;
-exports.getNpmConfig = name => {
-	if (!/^[a-z-]+$/.test(name)) throw new TypeError("Invalid npm configuration name");
-	return cp
-		.execSync(`npm config get ${name}`, {
-			timeout: NPM_CONFIG_TIMEOUT_MS,
-			stdio: ["ignore", "pipe", "ignore"],
-			encoding: "utf8",
-		})
-		.trim();
-};
-
 exports.getGlobalPrefix = prefix => {
 	if (!prefix) {
 		try {
@@ -1156,24 +944,6 @@ exports.getGlobalPrefix = prefix => {
 		}
 	}
 	return exports.formatPath(prefix);
-};
-
-// 子命令中已移除的参数报错而不是忽略: 未声明的参数会把紧跟其后的包名当作自己的值吞掉
-// removed: { root: '提示', w: '提示' }, 单个字母表示短参数
-exports.rejectRemovedArgs = (args, removed) => {
-	const end = args.indexOf("--");
-	for (const arg of end === -1 ? args : args.slice(0, end)) {
-		const long = /^--(?:no-)?([^=]+)/.exec(arg)?.[1];
-		const name =
-			long ??
-			(/^-[^-]/.test(arg)
-				? [...arg.slice(1).split("=")[0]].find(letter => removed[letter])
-				: null);
-		if (name && removed[name])
-			throw exports.userError(
-				`${name.length === 1 ? "-" : "--"}${name} has been removed, ${removed[name]}`
-			);
-	}
 };
 
 exports.getGlobalInstallMeta = prefix => {

@@ -519,7 +519,7 @@ async function linkLatestVersion(pkg, storeDir, options) {
 }
 
 async function clearInstallStages(options) {
-	await pMap(options.stagedDirs, dir => utils.setInstallStage(dir), { concurrency: 10 });
+	await require("./install_state").clearStages(options.stagedDirs);
 	options.stagedDirs.clear();
 }
 

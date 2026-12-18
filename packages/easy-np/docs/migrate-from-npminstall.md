@@ -20,7 +20,7 @@ Four steps move a project from [cnpm/npminstall](https://github.com/cnpm/npminst
 | Cache directory       | `~/.npminstall_tarball`, environment variable `npminstall_cache`                    | `~/.np_tarball`, environment variable `np_cache`; both read `npm_config_cache`                                                                    |
 | `package.json` config | `config.npminstall`                                                                 | `config.np`                                                                                                                                       |
 | Package folders       | `node_modules/.store/<name>@<version>/node_modules/<name>`                          | [Instances in `node_modules/.np/`](workspaces.md#understand-node_modulesnp); reinstall in a clean `node_modules`. There is no automatic migration |
-| Install-done marker   | `__npminstall_done` in each package's `package.json`                                | `node_modules/.np/.np-state.json`                                                                                                                 |
+| Install-done marker   | `__npminstall_done` in each package's `package.json`                                | `node_modules/.np/state.db`                                                                                                                       |
 | User-Agent            | `npminstall/<version>`                                                              | `easy-np/<version>`                                                                                                                               |
 
 ## Expect these behavior differences

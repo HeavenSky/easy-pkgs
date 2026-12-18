@@ -60,6 +60,7 @@
 		"detect-libc": "^2.0.1",
 		"fs-extra": "^7.0.1",
 		"js-yaml": "^4.1.0",
+		"libsql": "0.5.29",
 		"minimatch": "^3.0.4",
 		"minimist": "^1.2.0",
 		"ms": "^2.1.1",

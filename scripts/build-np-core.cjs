@@ -46,6 +46,13 @@ const files = [
 	"plan/resolution.js",
 	"cli/config.js",
 	"cli/approve_scripts.js",
+	"cli/install.js",
+	"cli/profile.js",
+	"plan/session.js",
+	"store/packages.js",
+	"cli/environment.js",
+	"store/state.js",
+	"plan/graph.js",
 	"store/raw.js",
 	"store/copy.js",
 ];

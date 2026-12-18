@@ -398,9 +398,7 @@ describe("test/unit/utils.test.js", () => {
 			await utils.setInstallDone(dir, "postinstall");
 			return dir;
 		};
-		const states = path.join(store, ".npd-state");
-		const stateFile = dir => path.join(states, path.basename(dir), "state.json");
-		const stateKeys = async () => (await fs.readdir(states)).sort();
+		const stateKeys = () => installState.keys(store);
 		beforeEach(cleanup);
 		afterEach(cleanup);
 
@@ -452,46 +450,23 @@ describe("test/unit/utils.test.js", () => {
 			assert.equal(await installState.get(path.join(store, "_c@1.0.0@c")), undefined);
 		});
 
-		it("should retry an atomic state replacement after EPERM", async () => {
-			const mm = require("mm");
+		it("事务写入被拒绝时保留原阶段, 解除故障后能继续", async () => {
 			const dir = await createPackage("_a@1.0.0@a");
-			const rename = fs.rename;
-			let attempts = 0;
-			mm(fs, "rename", async (from, to) => {
-				assert.equal(to, stateFile(dir));
-				if (++attempts === 1) {
-					throw Object.assign(new Error("state file is locked"), { code: "EPERM" });
-				}
-				await rename(from, to);
-			});
+			const before = await installState.get(dir);
+			const db = new (require("libsql"))(path.join(store, "state.db"));
 			try {
+				db.exec(
+					"CREATE TRIGGER deny BEFORE INSERT ON instances BEGIN SELECT RAISE(ABORT, 'blocked'); END"
+				);
+				await assert.rejects(installState.reset(dir), { code: "NP_STATE" });
+				assert.deepEqual(await installState.get(dir), before);
+				db.exec("DROP TRIGGER deny");
 				await installState.reset(dir);
+				assert.deepEqual(await installState.get(dir), { done: false });
+				assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
 			} finally {
-				mm.restore();
+				db.close();
 			}
-			assert.equal(attempts, 2);
-			assert.deepEqual(await installState.get(dir), { done: false });
-		});
-
-		it("should preserve the old state and remove the temp file when replacement fails", async () => {
-			const mm = require("mm");
-			const dir = await createPackage("_a@1.0.0@a");
-			const file = stateFile(dir);
-			const previous = await fs.readFile(file, "utf8");
-			const error = Object.assign(new Error("permission denied"), { code: "EACCES" });
-			let attempts = 0;
-			mm(fs, "rename", async () => {
-				attempts++;
-				throw error;
-			});
-			try {
-				await assert.rejects(installState.reset(dir), err => err === error);
-			} finally {
-				mm.restore();
-			}
-			assert.equal(attempts, 1);
-			assert.equal(await fs.readFile(file, "utf8"), previous);
-			assert(!(await fs.readdir(path.dirname(file))).some(name => name.endsWith(".tmp")));
 		});
 	});
 

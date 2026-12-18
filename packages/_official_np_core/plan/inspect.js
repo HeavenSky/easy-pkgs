@@ -285,23 +285,13 @@ exports.health = (root, cache, warnings) => {
 					queue.push(file);
 			}
 		}
-		const pending = entry => !!entry && (entry.stage || entry.done === false);
-		const isolated = path.join(modules, ".np");
-		const flat = path.join(modules, ".npd");
-		const states = path.join(flat, ".npd-state");
-		try {
-			if (directory(isolated)) {
-				const data = read(path.join(isolated, ".np-state.json"));
-				incomplete += Object.values(data?.packages || {}).filter(pending).length;
+		for (const name of [".np", ".npd"]) {
+			const store = path.join(modules, name);
+			try {
+				if (directory(store)) incomplete += require("../store/state").incomplete(store);
+			} catch {
+				unreadable++;
 			}
-			if (directory(flat) && directory(states)) {
-				for (const item of fs.readdirSync(states, { withFileTypes: true })) {
-					if (!item.isDirectory()) continue;
-					if (pending(read(path.join(states, item.name, "state.json")))) incomplete++;
-				}
-			}
-		} catch {
-			unreadable++;
 		}
 	}
 	const crossVolume = fs.existsSync(cache)

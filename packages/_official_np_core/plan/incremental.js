@@ -3,7 +3,9 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { createHash, randomUUID } = require("node:crypto");
+const { createHash } = require("node:crypto");
+const state = require("../store/state");
+const saveGraph = require("./graph");
 const semver = require("semver");
 const npa = require("../spec/npa");
 const { assertManifest } = require("../lock/lock_url");
@@ -197,7 +199,12 @@ function restore(group, options, flat) {
 
 module.exports = async function incremental(pkgs, options, adapter) {
 	const skip = new Set();
-	const result = { skip, save: async () => {} };
+	const { flat, utils } = adapter;
+	const dir = path.join(
+		flat ? options.storeDir : utils.packageStoreDir(options),
+		flat ? ".npd" : ".np"
+	);
+	const result = { skip, save: () => saveGraph(dir, options, pkgs) };
 	if (
 		!options.installRoot ||
 		!options.cacheDir ||
@@ -222,9 +229,6 @@ module.exports = async function incremental(pkgs, options, adapter) {
 		path.resolve(options.root, "node_modules") !== path.resolve(options.storeDir)
 	)
 		return result;
-	const { flat, utils } = adapter;
-	const dir = path.join(options.storeDir, flat ? ".npd" : ".np");
-	const file = path.join(dir, ".np-graph-v1.json");
 	const policy = digest([
 		1,
 		flat,
@@ -246,22 +250,23 @@ module.exports = async function incremental(pkgs, options, adapter) {
 				digest(utils.omitPackage(pkg)),
 			])
 		);
-	const previous = read(file);
+	const previous = state.branches(dir, policy);
 	const records = {};
 	const physical = () => {
+		if (!fs.existsSync(dir)) return false;
 		if (!fs.lstatSync(dir).isDirectory() || !fs.lstatSync(options.storeDir).isDirectory())
 			return false;
 		adapter.store = fs.realpathSync.native(dir);
 		return true;
 	};
-	if (previous?.policy === policy && previous.roots) {
+	if (Object.keys(previous).length) {
 		try {
 			if (!physical()) return result;
 			const groups = collect(pkgs, options, adapter, options.dependenciesTree || {});
 			const consumers = new Map();
 			const invalid = new Set();
 			for (const [pkg, group] of groups) {
-				if (previous.roots[digest(pkg.name)] !== group.hash) continue;
+				if (previous[digest(pkg.name)] !== group.hash) continue;
 				for (const info of group.dirs) {
 					if (!consumers.has(info)) consumers.set(info, new Set());
 					consumers.get(info).add(pkg);
@@ -281,7 +286,7 @@ module.exports = async function incremental(pkgs, options, adapter) {
 			);
 			for (const [pkg, group] of groups) {
 				const id = digest(pkg.name);
-				if (previous.roots[id] !== group.hash || invalid.has(pkg)) continue;
+				if (previous[id] !== group.hash || invalid.has(pkg)) continue;
 				restore(group, options, flat);
 				records[id] = group.hash;
 				skip.add(pkg);
@@ -292,33 +297,18 @@ module.exports = async function incremental(pkgs, options, adapter) {
 	}
 	if (skip.size)
 		options.console.info("[graph] reused %d of %d locked branches", skip.size, pkgs.length);
-	result.save = async () => {
-		if (options.failures.length || options.optionalFailures.length) return;
-		let temp;
-		try {
-			if (!physical()) return;
-			const changed = pkgs.filter(pkg => !skip.has(pkg));
+	result.save = () => {
+		if (!physical()) return;
+		if (!options.failures.length && !options.optionalFailures.length) {
 			const groups = collect(
-				changed,
+				pkgs.filter(pkg => !skip.has(pkg)),
 				options,
 				adapter,
 				options.lockPackages || options.dependenciesTree || {}
 			);
 			for (const [pkg, group] of groups) records[digest(pkg.name)] = group.hash;
-			if (!Object.keys(records).length) return;
-			const roots = Object.fromEntries(
-				Object.keys(records)
-					.sort()
-					.map(key => [key, records[key]])
-			);
-			const data = JSON.stringify({ policy, roots });
-			if (data === JSON.stringify(previous)) return;
-			temp = file + "." + randomUUID() + ".tmp";
-			await fs.promises.writeFile(temp, data, { flag: "wx" });
-			await fs.promises.rename(temp, file);
-		} catch {
-			if (temp) await fs.promises.rm(temp, { force: true }).catch(() => {});
 		}
+		saveGraph(dir, options, pkgs, policy, records);
 	};
 	return result;
 };

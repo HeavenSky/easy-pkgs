@@ -5,6 +5,8 @@
 - **运行时兼容性：Node.js >= 14.19.3。** easy-np 在加载 `tar` 前通过 [运行时补丁](../../lib/runtime.js) 补齐 `String.prototype.replaceAll` 和 `Array.prototype.at`。补丁只在安装器进程中生效，不代表所有 npm 包或你的项目脚本都支持 Node.js 14。
 - **严格安装兼容性：Node.js >= 18.0.0。** npm 启用 `engine-strict` 时，会在运行安装器之前检查各依赖的 `engines.node`。当前锁定的生产依赖中，`tar@7.5.22` 等要求 Node.js 18，运行时补丁无法改变这项检查。
 
+安装器优先使用内置的 `node:sqlite`。没有该模块时（包括 Node.js 14.19.3），安装器通过 `libsql` 读写同一份本地 SQLite 数据库，不连接云服务。请保留 npm 的可选依赖，它们包含与操作系统和 CPU 匹配的预编译驱动。缺少对应平台的驱动时，安装会停止，不会切换到另一套进度记录。
+
 编译原生模块还需要 Python 3 和 C/C++ 编译工具链。安装器可以按需下载兼容的 node-gyp。
 
 ## 在 Node.js 14 与 16 上安装

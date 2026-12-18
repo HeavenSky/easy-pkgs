@@ -175,6 +175,7 @@ jobs:
                   node-version: ${{ matrix.node-version }}
             - run: npm i -g mocha@10
             - run: npm run build
+            - run: node ../../scripts/check-np-sqlite.cjs
             - run: mocha "test/*/*.test.js"
               env: &test-env
                   NODE_OPTIONS: --max_old_space_size=6144
@@ -202,6 +203,8 @@ jobs:
             - *installer-node
             - if: ${{ !matrix.coverage }}
               run: npm run build
+            - if: ${{ !matrix.coverage }}
+              run: node ../../scripts/check-np-sqlite.cjs
             - if: matrix.coverage
               run: npm run test-cov
               env: *test-env

@@ -20,7 +20,7 @@
 | 缓存目录            | `~/.npminstall_tarball`，环境变量 `npminstall_cache`                         | `~/.np_tarball`，环境变量 `np_cache`；两边都认 `npm_config_cache`                                                   |
 | `package.json` 配置 | `config.npminstall`                                                          | `config.np`                                                                                                         |
 | 包版本目录          | `node_modules/.store/<name>@<version>/node_modules/<name>`                   | [`node_modules/.np/` 下的实例](workspaces.md#理解-node_modulesnp)；请在干净的 `node_modules` 中重新安装，不自动迁移 |
-| 安装完成标记        | 包内 `package.json` 的 `__npminstall_done`                                   | `node_modules/.np/.np-state.json`                                                                                   |
+| 安装完成标记        | 包内 `package.json` 的 `__npminstall_done`                                   | `node_modules/.np/state.db`                                                                                         |
 | User-Agent          | `npminstall/<version>`                                                       | `easy-np/<version>`                                                                                                 |
 
 ## 预期这些行为差异

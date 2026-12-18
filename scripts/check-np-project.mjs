@@ -297,12 +297,15 @@ for (const bin of ["np", "npd"]) {
 		const ws = path.join(dir, "workspace");
 		const damaged = path.join(dir, "damaged");
 		write(path.join(damaged, "package.json"), { name: "damaged" });
-		write(path.join(damaged, "node_modules/.np/.np-state.json"), {
-			packages: { first: { stage: "postinstall" }, second: { done: true } },
-		});
-		write(path.join(damaged, "node_modules/.npd/.npd-state/_third/state.json"), {
-			done: false,
-		});
+		const state = createRequire(import.meta.url)("../packages/_official_np_core/store/state");
+		for (const [layout, key, patch] of [
+			[".np", "first", { stage: "postinstall" }],
+			[".np", "second", { done: true }],
+			[".npd", "_third", { done: false }],
+		]) {
+			const store = path.join(damaged, "node_modules", layout);
+			await state.create(() => ({ store, key })).update(store, patch);
+		}
 		fs.symlinkSync(
 			path.join(dir, "gone"),
 			path.join(damaged, "node_modules/broken"),
@@ -531,9 +534,26 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 		assert.equal(origin.name, "alpha");
 		assert.equal(origin.resolved, tree["alpha@1.0.0"].dist.tarball);
 		const db = path.join(cwd, "node_modules/." + bin, "state.db");
-		if (process.versions.sqlite && process.getBuiltinModule) {
-			assert.ok(fs.statSync(db).size > 0);
-			assert.match((await state.get(instance)).origin, /^[a-f0-9]{64}$/);
+		assert.ok(fs.statSync(db).size > 0);
+		assert.match((await state.get(instance)).origin, /^[a-f0-9]{64}$/);
+		const sql = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(db, {
+			readOnly: true,
+		});
+		try {
+			const edges = sql.prepare("SELECT * FROM edges ORDER BY name").all();
+			assert.deepEqual(
+				edges.map(edge => edge.name),
+				["alpha", "leaf"]
+			);
+			assert.equal(edges[0].target, edges[1].parent);
+			assert.equal(edges[1].version, "1.0.0");
+			assert.equal(sql.prepare("SELECT count(*) AS n FROM branches").get().n, 1);
+			assert.equal(
+				sql.prepare("SELECT count(*) AS n FROM instances WHERE stage IS NULL").get().n,
+				2
+			);
+		} finally {
+			sql.close();
 		}
 		assert.deepEqual(
 			(await preview()).map(edge => [edge.name, edge.installed]),
@@ -542,7 +562,7 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 		const reports = [
 			"np-lock.json",
 			"node_modules/.package_versions.json",
-			"node_modules/." + bin + "/.np-graph-v1.json",
+			"node_modules/." + bin + "/state.db",
 		];
 		const stamps = () => reports.map(file => fs.statSync(path.join(cwd, file)).mtimeMs);
 		const before = stamps();

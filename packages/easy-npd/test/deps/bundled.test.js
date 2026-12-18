@@ -31,9 +31,7 @@ describe("test/deps/bundled.test.js", () => {
 			path.basename(installed),
 			/^_node-pre-gyp@0\.6\.19\+registry\.[\da-f]{32}@node-pre-gyp$/
 		);
-		const expected = [".npd-state", path.basename(installed)];
-		if (typeof (await require("../../lib/install_state").get(installed)).origin === "string")
-			expected.push("state.db");
+		const expected = ["state.db", path.basename(installed)];
 		assert.deepEqual(versions.sort(), expected.sort());
 	});
 

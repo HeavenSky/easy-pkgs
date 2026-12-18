@@ -38,8 +38,8 @@ describe("test/cli/uninstall.test.js", () => {
 	});
 
 	it("should drop the install state of the removed package", async () => {
-		const stateKeys = async () =>
-			await fs.readdir(path.join(root, "node_modules/.npd/.npd-state"));
+		const stateKeys = () =>
+			require("../../lib/install_state").keys(path.join(root, "node_modules/.npd"));
 		assert((await stateKeys()).includes(storeName));
 		await coffee
 			.fork(npmuninstall, ["uninstall", "pkg@1.0.0"], { cwd: root, stdio: "pipe" })

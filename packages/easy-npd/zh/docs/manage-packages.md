@@ -13,7 +13,7 @@
 - 完整安装会把上次的根目录链接换成本次依赖树中的最高版本，可能因此降级。
 - git、tarball url 与本地包在版本号后带来源后缀，如 `_foo@1.0.0+git.1a2b3c4d@foo`、`+url.<integrity digest>`、`+file.<source path digest>`，不会与同名同版本的源上的包共用目录。
 - git 依赖换了 commit，或 tarball 内容变了而版本号不变时，装进新的目录。
-- 安装进度按实例记录在 `node_modules/.npd/.npd-state/` 下。
+- 安装进度按实例记录在 `node_modules/.npd/state.db` 中。
 
 ## 卸载包
 
@@ -70,7 +70,7 @@
 运行 `npd-x prune`，删除 `node_modules/.npd` 中没有任何链接指向的目录；安装本身从不自动删除它们。
 
 1. 运行 `npd-x prune --dry-run`。预期：列出将被删除的目录，不删除任何东西。
-2. 运行 `npd-x prune`。预期：这些目录及其在 `.npd-state/` 中的记录被删除。
+2. 运行 `npd-x prune`。预期：这些目录及其在 `state.db` 中的记录被删除。
 
 `node_modules` 或项目路径经过符号链接时，prune 同样正常工作。
 

@@ -5,6 +5,8 @@
 - **Runtime compatibility: Node.js >= 14.19.3.** Before loading `tar`, easy-np applies [runtime patches](../lib/runtime.js) for missing `String.prototype.replaceAll` and `Array.prototype.at` methods. These patches only affect the installer process. They do not make every npm package or your project scripts compatible with Node.js 14.
 - **Strict installation compatibility: Node.js >= 18.0.0.** With `engine-strict` enabled, npm checks each dependency’s `engines.node` before the installer can run. Several pinned production dependencies, including `tar@7.5.22`, require Node.js 18. Runtime patches cannot change this check.
 
+The installer uses `node:sqlite` when available. Otherwise, including on Node.js 14.19.3, `libsql` opens the same local SQLite files without connecting to a cloud service. Keep npm optional dependencies enabled: they supply the prebuilt driver for your OS and CPU. Without a matching driver, installation stops rather than switching to a separate progress record.
+
 To build native modules, install Python 3 and a C/C++ toolchain. The installer can fetch a compatible node-gyp when needed.
 
 ## Install on Node.js 14 and 16

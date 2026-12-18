@@ -16,6 +16,6 @@ After fixing the cause of an interrupted install, rerun the original command wit
 - When any dependency failed, the root package's own lifecycle scripts are skipped and run after the next successful install.
 - The next run does not download or extract again, and scripts that already succeeded do not run again.
 - A failed optional dependency, or a failure in its sub-dependencies, only skips that optional dependency, as in npm (when a script of one of its sub-dependencies fails, the already linked optional dependency is removed again); the end of the run lists them with the `np-x rebuild <pkg>` command to rerun their scripts.
-- The progress of each package is recorded in `node_modules/.np/.np-state.json` through the stages `deps`, `preinstall`, `install`, `postinstall` and `finish`; it is cleared when a run has no failure.
-- Package origins live in the project's `node_modules/.np/state.db` or install state files. The installer adds no tracking fields to dependency manifests. Binary mirrors can still change download URLs in the project copy.
+- The installer stores package origins, dependency edges and script stages in `node_modules/.np/state.db`, without adding tracking fields to dependency manifests. Binary mirrors can still change download URLs in the project copy. If the disk fills up, free space, keep the database and its journal together, then retry the original command.
+- Each package progresses through `deps`, `preinstall`, `install`, `postinstall` and `finish`. A successful run clears the stage markers.
 - After you switch Node.js versions, run `np-x rebuild` to recompile native modules; an ordinary failure or interruption does not need a rebuild.

@@ -440,9 +440,11 @@ describe("安装与回收回归", () => {
 				);
 			})
 		);
-		const state = await helper.readJSON(path.join(store, ".np-state.json"));
-		assert.equal(Object.keys(state.packages).length, 8);
-		assert(Object.values(state.packages).every(entry => entry.stage === "postinstall"));
+		const state = require(statePath);
+		const keys = state.keys(store);
+		assert.equal(keys.length, 8);
+		for (const key of keys)
+			assert.equal((await state.get(path.join(store, key))).stage, "postinstall");
 	});
 
 	it("脚本超时会终止等待", async function () {

@@ -2,6 +2,7 @@
 "use strict";
 
 const schedule = require("./schedule");
+const prefetch = require("./prefetch");
 // 服务端可以返回任意 manifest 字段, 并发状态不可取自 manifest.
 const refreshes = Symbol("refreshes");
 
@@ -20,7 +21,7 @@ module.exports = async function selectMetadata(pkg, options, services) {
 		options.cache[packageMetaKey] = packageMeta;
 		let err;
 		try {
-			const fullMeta = await load();
+			const fullMeta = (await prefetch.metadata(options, packageMetaKey)) || (await load());
 			Object.assign(packageMeta, fullMeta);
 			packageMeta.done = true;
 			packageMeta.allVersions = Object.keys(packageMeta.versions);

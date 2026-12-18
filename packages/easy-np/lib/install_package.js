@@ -573,7 +573,7 @@ function forceFlatten(pkg) {
 async function linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors) {
 	const linkDir = path.join(parentDir, "node_modules", pkg.alias || realPkg.name);
 	const binDir = bin.getBinDir(parentDir, options);
-	await utils.removeStaleBins(linkDir, realPkg, binDir);
+	await utils.removeStaleBins(linkDir, realPkg, binDir, realPkgDir);
 	noteScriptNeed(
 		options,
 		realPkgDir,

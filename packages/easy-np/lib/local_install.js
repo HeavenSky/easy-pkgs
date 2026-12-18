@@ -7,7 +7,7 @@ const path = require("node:path");
 const os = require("node:os");
 const Module = require("node:module");
 const fs = require("node:fs/promises");
-const { writeFileSync } = require("node:fs");
+const { writeChanged } = require("./_core/plan/files");
 const util = require("node:util");
 const chalk = require("chalk");
 const ms = require("ms");
@@ -114,6 +114,7 @@ module.exports = async (options, context = new Context()) => {
 		}
 		throw err;
 	} finally {
+		await require("./_core/registry/prefetch").finish(options);
 		if (traceTimer) {
 			clearInterval(traceTimer);
 			showTrace();
@@ -143,6 +144,11 @@ async function _install(options, context) {
 				)
 			: rootPkg;
 	options.resolution = createResolution(rootPkg, options, overridesPkg);
+	options.prefetchChildren =
+		!options.globalRootDeclarer &&
+		!options.enableWorkspace &&
+		!overridesPkg.overrides &&
+		!rootPkg.resolutions;
 	// peer 自动安装要知道 workspace 根已声明哪些依赖, 在安装子依赖之前加载
 	if (options.enableWorkspace && options.isWorkspacePackage)
 		await getWorkspaceRootDepNames(options, context);
@@ -173,7 +179,13 @@ async function _install(options, context) {
 	);
 	const nodeModulesDir = path.join(options.targetDir, "node_modules");
 	await utils.mkdirp(nodeModulesDir);
-	const rootPkgsMap = new Map();
+	const graph = await require("./_core/plan/incremental")(pkgs, rootPkg, options, {
+		flat: false,
+		utils,
+		archive: require("./download/npm").archive,
+	});
+	const rootPkgsMap = new Map([...graph.skip].map(pkg => [pkg.name, true]));
+	const pending = pkgs.filter(pkg => !graph.skip.has(pkg));
 	const installed = new Map();
 	const mapper = async childPkg => {
 		childPkg.name = childPkg.name || "";
@@ -186,7 +198,7 @@ async function _install(options, context) {
 	// multi-thread installation
 	const stopProgress = installProgress.start(options);
 	try {
-		await pMap(pkgs, mapper, 10);
+		await pMap(pending, mapper, 10);
 	} finally {
 		stopProgress();
 	}
@@ -214,7 +226,10 @@ async function _install(options, context) {
 		}
 	}
 
-	return () => finishProject(options, context, rootPkg, displayName, pkgs);
+	return async () => {
+		await finishProject(options, context, rootPkg, displayName, pkgs);
+		await graph.save();
+	};
 }
 
 module.exports.runPendingBuilds = async context => {
@@ -628,8 +643,6 @@ async function linkLatestVersion(pkg, storeDir, options, isFallback = false) {
 			linkDir
 		);
 	}
-	await utils.rimraf(linkDir); // make sure to delete linkDir
-	await utils.mkdirp(path.dirname(linkDir));
 	const realDir = utils.getPackageStorePath(storeDir, pkg, options);
 	const relative = await utils.forceSymlink(realDir, linkDir);
 	options.progresses.finishedLinkTasks++;
@@ -739,18 +752,18 @@ function recordRecentlyUpdates(options) {
 				if (logToConsole) console.info(text);
 			}
 		}
-		writeFileSync(recentlyUpdatesTextFile, recentlyUpdatesText);
+		writeChanged(recentlyUpdatesTextFile, recentlyUpdatesText);
 	}
 }
 
 function recordPackageVersions(options) {
 	if (!options.installRoot) return;
 	const versions = {};
-	for (const pkg in options.packageVersions) {
-		versions[pkg] = Array.from(options.packageVersions[pkg]);
+	for (const pkg of Object.keys(options.packageVersions).sort()) {
+		versions[pkg] = Array.from(options.packageVersions[pkg]).sort();
 	}
 	const packageVersionsFile = path.join(options.storeDir, ".package_versions.json");
-	writeFileSync(packageVersionsFile, JSON.stringify(versions, null, 2));
+	writeChanged(packageVersionsFile, JSON.stringify(versions, null, 2));
 }
 
 function finishInstall(options) {

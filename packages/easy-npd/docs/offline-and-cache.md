@@ -28,6 +28,16 @@ npd uses the disk cache by default and revalidates cached manifests online; thes
 - `--production` uses the disk cache like any other install.
 - npd deletes a corrupt tarball in the cache and downloads it again.
 
+## Reuse extracted files
+
+Both installers share original files for eligible public registry packages in `np-store/v1` under the cache directory by default. This requires a strong integrity digest, a known source and a tree that can be copied safely. The extra layer takes disk space and **keeps the original `.tgz` files**. Use a cache directory that only you control. Never restore it from an untrusted shared volume.
+
+- New projects use copy-on-write when available and independent copies otherwise, never hard links to cached files. Edits, binary mirror patches and install scripts cannot change the shared tree. Script approval and build results stay local to each project.
+- Private registries, authenticated archives, signed URLs, weak digests, Git and local paths bypass this layer. Missing archives and invalid cache records follow the existing integrity and offline rules.
+- The installer can prefetch metadata and archives for required dependencies from public registries. Prefetch never installs packages, runs scripts or decides the final version. `--offline` disables prefetch. The new layer never bypasses an existing `--refresh-cache` request. `--no-cache` disables this layer, prefetch and the incremental index.
+
+Run `npd-x install --detail` to inspect reuse. `[store]` marks a tree hit: `clone` means the filesystem confirmed a clone, `native` means the system copy tool may have fallen back, and `copy` means a regular copy. `[graph]` marks branches skipped after checking the lock, source, installation state and links. Branches requiring scripts, peer resolution or additional validation still use the normal installer. Do not commit the derived `.np-graph-v1.json` in `node_modules`.
+
 ## Find the cache
 
 The cache folder is `~/.np_tarball` by default; `np_cache` or `npm_config_cache` moves it, and `np_cache` wins when both are set.

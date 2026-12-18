@@ -40,6 +40,16 @@ Without a private registry, easy-np chooses among five public registries: npm (`
 - Binary downloads: easy-np chooses only between the npmmirror binary mirror and the official addresses, ordered by the same probe. When an install script fails to download a binary or Node.js headers, the two are tried in turn, at most 4 attempts including the first. When no probe runs because you named a public registry or work offline, binaries follow the first registry: npm and yarn use the official addresses, the others use the mirror.
 - Mirror lag: when a mirror's manifest lacks the version to install, easy-np fetches it from the official npm registry.
 
+## Reuse extracted files
+
+Both installers share original files for eligible public registry packages in `np-store/v1` under the cache directory by default. This requires a strong integrity digest, a known source and a tree that can be copied safely. The extra layer takes disk space and **keeps the original `.tgz` files**. Use a cache directory that only you control. Never restore it from an untrusted shared volume.
+
+- New projects use copy-on-write when available and independent copies otherwise, never hard links to cached files. Edits, binary mirror patches and install scripts cannot change the shared tree. Script approval and build results stay local to each project.
+- Private registries, authenticated archives, signed URLs, weak digests, Git and local paths bypass this layer. Missing archives and invalid cache records follow the existing integrity and offline rules.
+- The installer can prefetch metadata and archives for required dependencies from public registries. Prefetch never installs packages, runs scripts or decides the final version. `--offline` disables prefetch. The new layer never bypasses an existing `--refresh-cache` request. `--no-cache` disables this layer, prefetch and the incremental index.
+
+Run `np-x install --detail` to inspect reuse. `[store]` marks a tree hit: `clone` means the filesystem confirmed a clone, `native` means the system copy tool may have fallen back, and `copy` means a regular copy. `[graph]` marks branches skipped after checking the lock, source, installation state and links. Branches requiring scripts, peer resolution or additional validation still use the normal installer. Do not commit the derived `.np-graph-v1.json` in `node_modules`.
+
 ## Where the cache lives
 
 - easy-np shares `~/.nprc` and the disk cache `~/.np_tarball` with easy-npd; all public registries share one cache, so switching registries does not download again.

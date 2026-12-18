@@ -66,16 +66,16 @@ exports.removePackageBins = async (pkgDir, binDir) => {
 };
 
 // 根依赖换版本时, 删除旧版本声明而新版本不再声明, 且确实指向旧版本目录的 bin 入口; 其他包的同名入口不动
-exports.removeStaleBins = async (linkDir, newPkg, binDir) => {
+exports.removeStaleBins = async (linkDir, newPkg, binDir, newDir) => {
 	let oldDir;
 	try {
 		oldDir = path.resolve(path.dirname(linkDir), await fs.readlink(linkDir));
 	} catch {
 		return;
 	}
-	const pkgFile = path.join(oldDir, "package.json");
-	if (!(await exports.exists(pkgFile))) return;
-	const oldPkg = await exports.readJSON(pkgFile);
+	if (oldDir === newDir) return;
+	const oldPkg = await exports.readJSON(path.join(oldDir, "package.json"));
+	if (!oldPkg.bin && !oldPkg.directories?.bin) return;
 	const { bin: oldBins = {} } = normalizeBin(oldPkg);
 	const { bin: newBins = {} } = normalizeBin({ ...newPkg });
 	const oldDirs = [oldDir];
@@ -183,19 +183,7 @@ exports.pruneJSON = async (filepath, depName) => {
 	await this.addMetaToJSONFile(filepath, depMap);
 };
 
-exports.readJSON = async filepath => {
-	if (!(await exports.exists(filepath))) {
-		return {};
-	}
-	const content = await fs.readFile(filepath, "utf8");
-	try {
-		return JSON.parse(content.trim());
-	} catch (err) {
-		err.message += ` (file: ${filepath})`;
-		console.error("content buffer: %j", await fs.readFile(filepath));
-		throw err;
-	}
-};
+exports.readJSON = require("./_core/plan/files").readJSON;
 
 exports.readPackageJSON = async root => {
 	const pkg = await exports.readJSON(path.join(root, "package.json"));

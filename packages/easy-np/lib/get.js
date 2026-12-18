@@ -11,6 +11,8 @@ const { npmrc } = require("./config");
 const proxy = require("./proxy");
 
 module.exports = get;
+// 只暴露是否会携带身份, 不将凭据交给缓存或调度器.
+get.authenticated = (url, options) => Boolean(registryAuth(url, options));
 
 const USER_AGENT = "easy-np/" + require("../package.json").version + " " + urllib.USER_AGENT;
 const MAX_RETRY = 5;

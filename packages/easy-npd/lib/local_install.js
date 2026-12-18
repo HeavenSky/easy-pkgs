@@ -11,7 +11,7 @@ const pMap = require("p-map");
 const semver = require("semver");
 const bytes = require("bytes");
 const Module = require("module");
-const { writeFileSync } = require("fs");
+const { writeChanged } = require("./_core/plan/files");
 const fs = require("fs/promises");
 const dayjs = require("dayjs");
 const util = require("util");
@@ -110,6 +110,7 @@ module.exports = async (options, context = new Context()) => {
 		}
 		throw err;
 	} finally {
+		await require("./_core/registry/prefetch").finish(options);
 		if (traceTimer) {
 			clearInterval(traceTimer);
 			showTrace();
@@ -129,6 +130,8 @@ async function _install(options, context) {
 	const rootPkgDependencies = dependencies(rootPkg, options, context.nested, options.rootFields);
 	options.rootPkgDependencies = rootPkgDependencies;
 	options.resolution = createResolution(rootPkg, options);
+	options.prefetchChildren =
+		!options.globalRootDeclarer && !rootPkg.overrides && !rootPkg.resolutions;
 	allowScripts.ensure(options);
 	options.recheckScripts =
 		!options.ignoreScripts && (options.scriptPolicy.strict || !!options.scriptPolicy.policy);
@@ -162,7 +165,13 @@ async function _install(options, context) {
 		);
 		const nodeModulesDir = path.join(options.targetDir, "node_modules");
 		await utils.mkdirp(nodeModulesDir);
-		const rootPkgsMap = new Map();
+		const graph = await require("./_core/plan/incremental")(pkgs, rootPkg, options, {
+			flat: true,
+			utils,
+			archive: require("./download/npm").archive,
+		});
+		const rootPkgsMap = new Map([...graph.skip].map(pkg => [pkg.name, true]));
+		const pending = pkgs.filter(pkg => !graph.skip.has(pkg));
 		const mapper = async childPkg => {
 			childPkg.name = childPkg.name || "";
 			rootPkgsMap.set(childPkg.name, true);
@@ -172,8 +181,8 @@ async function _install(options, context) {
 
 		const stopProgress = installProgress.start(options);
 		try {
-			pkgs = await install.plan(pkgs, options, context);
-			await pMap(pkgs, mapper, { concurrency: 10 });
+			const planned = await install.plan(pending, options, context, pkgs);
+			await pMap(planned, mapper, { concurrency: 10 });
 		} finally {
 			stopProgress();
 		}
@@ -197,7 +206,10 @@ async function _install(options, context) {
 			options.failures.push({ displayName: "allowScripts", error: scriptPolicyError });
 		}
 		// 保留失败的依赖阶段。根钩子可以在同一项目启动新的安装，因此先释放 store。
-		if (options.failures.length === 0) await clearInstallStages(options);
+		if (options.failures.length === 0) {
+			await clearInstallStages(options);
+			await graph.save();
+		}
 	} finally {
 		await releaseStore?.();
 	}
@@ -490,8 +502,6 @@ async function linkLatestVersion(pkg, storeDir, options) {
 			linkDir
 		);
 	}
-	await utils.rimraf(linkDir); // make sure to delete linkDir
-	await utils.mkdirp(path.dirname(linkDir));
 	const realDir = options.latestPackages.get(pkg.name);
 	const relative = await utils.forceSymlink(realDir, linkDir);
 	options.progresses.finishedLinkTasks++;
@@ -650,18 +660,18 @@ function recordRecentlyUpdates(options) {
 				if (logToConsole) console.info(text);
 			}
 		}
-		writeFileSync(recentlyUpdatesTextFile, recentlyUpdatesText);
+		writeChanged(recentlyUpdatesTextFile, recentlyUpdatesText);
 	}
 }
 
 function recordPackageVersions(options) {
 	if (!options.installRoot) return;
 	const versions = {};
-	for (const pkg in options.packageVersions) {
-		versions[pkg] = Array.from(options.packageVersions[pkg]);
+	for (const pkg of Object.keys(options.packageVersions).sort()) {
+		versions[pkg] = Array.from(options.packageVersions[pkg]).sort();
 	}
 	const packageVersionsFile = path.join(options.storeDir, ".package_versions.json");
-	writeFileSync(packageVersionsFile, JSON.stringify(versions, null, 2));
+	writeChanged(packageVersionsFile, JSON.stringify(versions, null, 2));
 }
 
 function finishInstall(options) {

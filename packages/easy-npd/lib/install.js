@@ -20,11 +20,11 @@ const { REGISTRY_TYPES, LOCAL_TYPES } = require("./npa_types");
 
 module.exports = install;
 
-module.exports.plan = async (pkgs, options, context) => {
+module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 	// npm 锁已为每条声明提供独立的安装路径。
 	if (options.packageLock || options.ungzipDir || pkgs.length === 0) return pkgs;
 	const declaredRoots = options.installRoot
-		? pkgs
+		? declared
 		: options.production
 			? options.rootPkgDependencies.prod
 			: options.rootPkgDependencies.all;
@@ -767,7 +767,7 @@ async function linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayN
 	if (!pkg.peer) {
 		const linkDir = path.join(parentDir, "node_modules", pkg.alias || realPkg.name);
 		const binDir = bin.getBinDir(parentDir, options);
-		await utils.removeStaleBins(linkDir, realPkg, binDir);
+		await utils.removeStaleBins(linkDir, realPkg, binDir, realPkgDir);
 		// 脚本失败被跳过时据此撤掉
 		if (pkg.optional) {
 			if (!options.optionalLinks.has(realPkgDir)) options.optionalLinks.set(realPkgDir, []);

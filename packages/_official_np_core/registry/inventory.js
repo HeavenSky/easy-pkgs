@@ -32,7 +32,7 @@ async function verify(file) {
 
 exports.scan = async (root, check) => {
 	const rows = [];
-	for (const layer of ["np-manifests", "np-tgz", "np-content"]) {
+	for (const layer of ["np-manifests", "np-tgz", "np-content", "np-store"]) {
 		const row = {
 			layer,
 			files: 0,

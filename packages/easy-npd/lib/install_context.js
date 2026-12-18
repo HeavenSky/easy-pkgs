@@ -7,6 +7,7 @@ const { createHash } = require("crypto");
 const fse = require("fs-extra");
 const utils = require("./utils");
 const installState = require("./install_state");
+const tree = require("./_core/store/copy");
 const { REGISTRY_TYPES, ALIAS_TYPES } = require("./npa_types");
 
 const hash = input => createHash("sha256").update(JSON.stringify(input)).digest("hex");
@@ -320,7 +321,9 @@ exports.materialize = async (node, options) => {
 	const backup = path.join(staging, "previous");
 	let keepBackup = false;
 	try {
-		await fse.copy(node.sourceDir, candidate);
+		const files = node.package._npdRegistryIdentity && tree.scan(node.sourceDir);
+		if (files) await tree.copy(node.sourceDir, candidate, files, options.cache);
+		else await fse.copy(node.sourceDir, candidate);
 		const marker = {
 			done: true,
 			stage: utils.FIRST_INSTALL_STAGE,

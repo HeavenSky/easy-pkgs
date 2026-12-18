@@ -12,6 +12,8 @@ const files = [
 	"cli/options.js",
 	"cli/query.js",
 	"plan/inspect.js",
+	"plan/files.js",
+	"plan/incremental.js",
 	"registry/inventory.js",
 	"cli/candidates.js",
 	"cli/completions.js",
@@ -23,7 +25,10 @@ const files = [
 	"registry/identity.js",
 	"registry/digest.js",
 	"registry/metadata.js",
+	"registry/prefetch.js",
 	"registry/schedule.js",
+	"store/raw.js",
+	"store/copy.js",
 ];
 const targets = ["easy-np", "easy-npd"];
 const marker = "np-core-files.json";

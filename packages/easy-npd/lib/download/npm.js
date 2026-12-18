@@ -23,6 +23,8 @@ const lockUrl = require("../lock_url");
 const getExpectedDigest = require("../_core/registry/digest");
 const selectMetadata = require("../_core/registry/metadata");
 const schedule = require("../_core/registry/schedule");
+const raw = require("../_core/store/raw");
+const prefetch = require("../_core/registry/prefetch");
 const config = require("../np_config");
 const foreignConfig = require("../foreign_config");
 
@@ -150,6 +152,7 @@ async function resolve(pkg, options) {
 const { scopeOf: _getScope, createSource } = require("../_core/registry/identity");
 const {
 	scopeRegistryOf,
+	registryFor,
 	identity: registryOrigin,
 	mirrorFor: _getMirror,
 } = createSource({ config, foreignConfig, utils, trimSlash: true });
@@ -326,7 +329,8 @@ async function _fetchFullPackageMeta(pkgUrl, globalOptions, etag, mirrorUrls = n
 			followRedirect: true,
 			gzip: true,
 			dataType: "json",
-			mirrorUrls,
+			mirrorUrls: globalOptions.prefetch ? null : mirrorUrls,
+			...(globalOptions.prefetch ? { retry: 0, followRedirect: false } : {}),
 		},
 		globalOptions
 	);
@@ -336,6 +340,18 @@ async function _fetchFullPackageMeta(pkgUrl, globalOptions, etag, mirrorUrls = n
 	}
 	return result;
 }
+
+function archiveIdentity(registry, pkg, lockPath) {
+	const input = [
+		registry,
+		utils.stripUrlAuth(pkg.dist.tarball),
+		getExpectedDigest(pkg.dist),
+		lockPath,
+	];
+	return crypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
+module.exports.archive = (pkg, options, lockPath) =>
+	archiveIdentity(registryOrigin(pkg.name, options), pkg, lockPath);
 
 async function download(pkg, options) {
 	lockUrl.assertManifest(pkg);
@@ -366,18 +382,7 @@ async function download(pkg, options) {
 	}
 
 	const registry = registryOrigin(pkg.name, options);
-	const expected = getExpectedDigest(pkg.dist);
-	const identity = crypto
-		.createHash("sha256")
-		.update(
-			JSON.stringify([
-				registry,
-				utils.stripUrlAuth(pkg.dist.tarball),
-				expected,
-				pkg._npdPackageLockPath,
-			])
-		)
-		.digest("hex");
+	const identity = archiveIdentity(registry, pkg, pkg._npdPackageLockPath);
 	const source = `registry.${identity.slice(0, 32)}`;
 	const ungzipDir = options.ungzipDir || utils.getPackageStorePath(options.storeDir, pkg, source);
 
@@ -437,6 +442,15 @@ async function downloadToStore(pkg, options, ungzipDir, registry, identity) {
 }
 
 async function extractTarball(pkg, options, workDir) {
+	prefetch.children(pkg, options, {
+		registryFor,
+		identity: registryOrigin,
+		mirrorFor: _getMirror,
+		get,
+		getFullPackageMeta,
+		utils,
+		sources: require("../mirror").DEFAULT_SOURCES,
+	});
 	let lastErr;
 	let count = 0;
 	const pkgMirror = !pkg.dist.runtimeTarball && _getMirror(pkg.name, options);
@@ -454,9 +468,21 @@ async function extractTarball(pkg, options, workDir) {
 		let stream;
 		try {
 			const stagedDir = path.join(workDir, String(count));
-			await utils.mkdirp(stagedDir);
-			stream = await getTarballStream(tarballUrl, pkg, options, !!mirrorUrls);
-			await checkShasumAndUngzip(stagedDir, stream, pkg);
+			const extract = async () => {
+				await utils.mkdirp(stagedDir);
+				stream = await getTarballStream(tarballUrl, pkg, options, !!mirrorUrls);
+				await checkShasumAndUngzip(stagedDir, stream, pkg);
+			};
+			if (utils.isSudo() || get.authenticated(pkg.dist.tarball, options)) await extract();
+			else
+				await raw.prepare(
+					pkg,
+					options,
+					registryFor(pkg.name, options),
+					require("../mirror").DEFAULT_SOURCES,
+					stagedDir,
+					extract
+				);
 			return stagedDir;
 		} catch (err) {
 			lastErr = err;
@@ -660,10 +686,9 @@ async function getTarballStream(tarballUrl, pkg, options, mirrored = false) {
 		name = name.split("/")[1];
 	}
 	const parentDir = path.join(options.cacheDir, "np-tgz", pkg.name);
-	const digestKey = crypto
-		.createHash("sha256")
-		.update(JSON.stringify(getExpectedDigest(pkg.dist)))
-		.digest("hex");
+	const warming = prefetch.archive(options, pkg);
+	if (warming) await warming;
+	const digestKey = raw.cacheKey(pkg.dist);
 	let tarballFile = path.join(parentDir, `${pkg.version}-${digestKey}.tgz`);
 	// 旧版磁盘缓存沿用完整性校验, 新下载按最强摘要隔离。
 	const useCache = options.offline || !options.refreshCache;

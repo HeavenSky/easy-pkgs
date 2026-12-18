@@ -59,7 +59,7 @@ def check(shell, cwd, port):
         args = ["--noprofile", "--norc"] if shell == "bash" else ["-f"]
         os.execve("/bin/" + shell, [shell, *args, "-i"], env)
     try:
-        setup = "autoload -Uz compinit; compinit -D; bindkey -e; " if shell == "zsh" else "set -o emacs; "
+        setup = "autoload -Uz compinit; compinit -i -D; bindkey -e; " if shell == "zsh" else "set -o emacs; "
         for short in ENTRIES:
             setup += f"source ./{short}.{shell}; "
             for cmd in (short, short + "-x"):
@@ -103,7 +103,7 @@ def check(shell, cwd, port):
 def check_extra(shell, cwd, port):
     env = {
         "HOME": str(cwd), "PATH": str(cwd / "bin") + os.pathsep + os.environ["PATH"],
-        "TMPDIR": str(cwd), "TERM": "xterm", "npm_registry": f"http://127.0.0.1:{port}",
+        "TMPDIR": str(cwd), "TERM": "xterm", "POWERSHELL_TELEMETRY_OPTOUT": "1", "npm_registry": f"http://127.0.0.1:{port}",
     }
     scripts = []
     cases = []

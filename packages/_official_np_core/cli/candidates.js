@@ -155,7 +155,8 @@ function candidates(mode, prefix) {
 
 exports.query = async () => {
 	if (process.stdin.isTTY) return;
-	const timer = setTimeout(() => process.stdin.destroy(), 120);
+	// PowerShell 首次启动 native 管道时可能在子进程启动后才初始化写端.
+	const timer = setTimeout(() => process.stdin.destroy(), 1000);
 	try {
 		let input = "";
 		for await (const chunk of process.stdin) {

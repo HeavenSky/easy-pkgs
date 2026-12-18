@@ -4,6 +4,8 @@
 
 Use Node.js 14.19.3 or later for easy-npd. To build native modules, install Python 3 and a C/C++ toolchain first. The installer can fetch a compatible node-gyp when a build needs it.
 
+**Node.js 14.19.3 is the minimum runtime supported by easy-npd through compatibility code and CI testing.** This does not mean that all its dependencies or the npm packages you install support Node.js 14. For example, `tar@7.5.22` declares Node.js 18 or later. Before loading `tar`, the installer loads [runtime patches](../lib/runtime.js) that provide `String.prototype.replaceAll` and `Array.prototype.at` when missing. These patches apply only to the current process. They cannot change a dependency’s `engines.node` or make your project or its install scripts run on older Node.js versions.
+
 ## Know what changes on older Node.js
 
 On older Node.js, npd switches to compatible older implementations and prints one line per run: `npd WARN Node vX: <what is degraded>, upgrade to Node >= <version> to restore`.
@@ -18,7 +20,7 @@ On older Node.js, npd switches to compatible older implementations and prints on
 | 16.14 to 16.x, 18.0 to 20.16, 21.x, 22.0 to 22.8 | `node-gyp` 10 / 11 (chosen by `engines.node`); does not detect Visual Studio 2026 | tar 6, used by node-gyp 10, has unfixed advisories; it is used only when node-gyp downloads Node.js headers                           |
 | 14.19 to 16.13, 17.x                             | `@electron/node-gyp` 10.2; does not detect Visual Studio 2026                     | tar 6, pulled in through make-fetch-happen / cacache, has unfixed advisories; it is used only when node-gyp downloads Node.js headers |
 
-npd's own tar 7 and its dependencies declare Node 18 or later, and `type-fest` 4 (used by urllib) declares Node 16 or later, but they work on Node 14.19.3 and 16; below Node 16.6, `lib/runtime.js` adds the built-in methods they need (`String.prototype.replaceAll`, `Array.prototype.at`). The package ships an `npm-shrinkwrap.json`, so npm installs the whole dependency tree at the versions tested on these Node.js versions; pnpm and Yarn ignore that file and may resolve newer minor versions. easy-np and easy-npd do not read the `npm-shrinkwrap.json` inside dependency packages either, so `npd -g easy-npd` resolves the declared ranges again.
+Some dependencies of `tar` also require Node.js 18, and `type-fest` 4 (used by urllib) declares Node.js 16 or later. The package ships an `npm-shrinkwrap.json`, so npm installs the whole dependency tree at the versions tested on these Node.js versions; pnpm and Yarn ignore that file and may resolve newer minor versions. easy-np and easy-npd do not read the `npm-shrinkwrap.json` inside dependency packages either, so `npd -g easy-npd` resolves the declared ranges again.
 On Node 14 and 16, `npm i -g easy-npd` therefore prints `EBADENGINE` warnings (`notsup` with npm 6); they are expected and do not affect how npd runs. With npm's `engine-strict` turned on the install fails; run `npm i -g easy-npd --engine-strict=false`, or use Node.js 18 or later.
 
 ## Let npd install node-gyp when it is needed

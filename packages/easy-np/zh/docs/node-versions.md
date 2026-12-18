@@ -4,11 +4,13 @@
 
 运行 easy-np 需要 Node.js 14.19.3 或更高版本。如果要编译原生模块，请先准备 Python 3 和 C/C++ 编译工具链。安装器可以在编译时按需下载兼容的 node-gyp。
 
+**Node.js 14.19.3 是 easy-np 通过代码适配并在 CI 中验证的运行下限，不代表所有依赖或你要安装的 npm 包都兼容 Node.js 14。** 例如，`tar@7.5.22` 声明需要 Node.js 18 或更高版本。安装器在加载 `tar` 前先加载 [运行时补丁](../../lib/runtime.js)，按需补齐 `String.prototype.replaceAll` 和 `Array.prototype.at`。这些补丁只在当前进程中生效，不会更改依赖的 `engines.node`，也不会让你的项目或安装脚本自动支持旧版 Node.js。
+
 ## 在 Node.js 14 与 16 上安装
 
 在 Node.js 14 或 16 上安装 easy-np 会打印 engine 警告，不影响 easy-np 运行：npm 7 及以上为 `npm WARN EBADENGINE`，npm 6 为 `npm WARN notsup`。警告来自 tar 7 及其依赖（`@isaacs/fs-minipass`、`minizlib`、`chownr`、`yallist`）声明的 Node >= 18，以及 urllib 引入的 `type-fest` 4 声明的 Node >= 16。
 
-- 这些警告属预期：easy-np 在 Node 14.19.3 与 16 上实测可用；低于 16.6 时由 [`lib/runtime.js`](../../lib/runtime.js) 补齐 tar 7 需要的内置方法。包里附带 `npm-shrinkwrap.json`，用 npm 安装时整棵依赖树都按在这些 Node.js 版本上实测过的版本安装；pnpm 与 Yarn 不读这个文件，可能装到更新的小版本。easy-np 与 easy-npd 同样不读依赖包内的 `npm-shrinkwrap.json`，`np -g easy-np` 会按声明的范围重新解析。
+- 发布包附带 `npm-shrinkwrap.json`，用 npm 安装时整棵依赖树都按在这些 Node.js 版本上实测过的版本安装；pnpm 与 Yarn 不读这个文件，可能装到更新的小版本。easy-np 与 easy-npd 同样不读依赖包内的 `npm-shrinkwrap.json`，`np -g easy-np` 会按声明的范围重新解析。
 - npm 开启了 `engine-strict` 时安装会直接失败（`npm ERR! code EBADENGINE`，npm 6 为 `npm ERR! code ENOTSUP`）。本次安装临时关闭它，例如 `npm i -g easy-np --engine-strict=false`，或改用 Node.js 18 及以上版本。
 
 ## 读懂降级提示

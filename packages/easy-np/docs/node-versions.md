@@ -4,11 +4,13 @@
 
 Use Node.js 14.19.3 or later for easy-np. To build native modules, install Python 3 and a C/C++ toolchain first. The installer can fetch a compatible node-gyp when a build needs it.
 
+**Node.js 14.19.3 is the minimum runtime supported by easy-np through compatibility code and CI testing.** This does not mean that all its dependencies or the npm packages you install support Node.js 14. For example, `tar@7.5.22` declares Node.js 18 or later. Before loading `tar`, the installer loads [runtime patches](../lib/runtime.js) that provide `String.prototype.replaceAll` and `Array.prototype.at` when missing. These patches apply only to the current process. They cannot change a dependency’s `engines.node` or make your project or its install scripts run on older Node.js versions.
+
 ## Install on Node.js 14 and 16
 
 Installing easy-np on Node.js 14 or 16 prints engine warnings that do not affect how easy-np runs: `npm WARN EBADENGINE` with npm 7 and later, `npm WARN notsup` with npm 6. They come from tar 7 and its dependencies (`@isaacs/fs-minipass`, `minizlib`, `chownr`, `yallist`), which declare Node >= 18, and from `type-fest` 4 (used by urllib), which declares Node >= 16.
 
-- The warnings are expected: easy-np works on Node 14.19.3 and 16 in testing; below 16.6, [`lib/runtime.js`](../lib/runtime.js) adds the built-in methods tar 7 needs. The package ships an `npm-shrinkwrap.json`, so npm installs the whole dependency tree at the versions tested on these Node.js versions; pnpm and Yarn ignore that file and may resolve newer minor versions. easy-np and easy-npd do not read the `npm-shrinkwrap.json` inside dependency packages either, so `np -g easy-np` resolves the declared ranges again.
+- The package ships an `npm-shrinkwrap.json`, so npm installs the whole dependency tree at the versions tested on these Node.js versions; pnpm and Yarn ignore that file and may resolve newer minor versions. easy-np and easy-npd do not read the `npm-shrinkwrap.json` inside dependency packages either, so `np -g easy-np` resolves the declared ranges again.
 - With `engine-strict` enabled in npm, the install fails instead (`npm ERR! code EBADENGINE`, or `npm ERR! code ENOTSUP` with npm 6). Turn it off for this install, for example `npm i -g easy-np --engine-strict=false`, or use Node.js 18 or later.
 
 ## Read the downgrade warning

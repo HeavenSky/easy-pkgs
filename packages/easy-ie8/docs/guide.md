@@ -6,7 +6,7 @@ With Node.js and an ES5 script, you can produce a separate file for IE8 and chec
 
 ## Install in your project
 
-Install easy-ie8 as a development dependency in the project that builds the script. Use Node.js 20.19 or later in the 20.x line, 22.13 or later in the 22.x line, or 24 or later.
+Install easy-ie8 as a development dependency in the project that builds the script. The CLI and library run on Node.js 14.19.3 or later in the 14.x line, or Node.js 16 and newer.
 
 1. Install from npm as shown in the [quick start](../README.md#try-the-conversion). To test an unreleased change instead, run this command from your project with the easy-pkgs checkout in a sibling directory:
 
@@ -63,7 +63,7 @@ The switches are independent. The converter follows stable local aliases and cal
 
 ## Convert from Node.js
 
-Use `transform` for a synchronous string result, or `convert` to read a local path, readable stream or `{ code }` asynchronously. Save these examples as ES modules (`.mjs`).
+Use `transform` for a synchronous string result, or `convert` to read a local path, readable stream or `{ code }` asynchronously. In CommonJS, use `const { transform } = require("easy-ie8")`. Save the examples below as ES modules (`.mjs`).
 
 ```js
 import { convert, isReserved, transform } from "easy-ie8";
@@ -89,10 +89,12 @@ await convert("vendor.js", {
 For a Node.js pipeline, create one transform per script. It buffers the entire input before emitting checked code. You choose the destination stream.
 
 ```js
-import { pipeline } from "node:stream/promises";
+import { pipeline } from "node:stream";
+import { promisify } from "node:util";
 import { createTransform } from "easy-ie8";
 
-await pipeline(process.stdin, createTransform({ onWarning: console.warn }), process.stdout);
+const run = promisify(pipeline);
+await run(process.stdin, createTransform({ onWarning: console.warn }), process.stdout);
 ```
 
 ## Test the final build

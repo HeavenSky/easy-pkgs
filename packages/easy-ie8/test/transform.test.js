@@ -1,9 +1,10 @@
 // 验证生成文本和导出语义, 只运行本文件中手写的测试脚本.
-import assert from "node:assert/strict";
-import test from "node:test";
-import { runInNewContext } from "node:vm";
-import { parse } from "acorn";
-import { isReserved, transform } from "easy-ie8";
+"use strict";
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { runInNewContext } = require("node:vm");
+const { parse } = require("acorn");
+const { isReserved, transform } = require("easy-ie8");
 
 const both = { moduleMarker: true, snapshot: true };
 const marker = 'Object.defineProperty(exports, "__esModule", {value:true});';

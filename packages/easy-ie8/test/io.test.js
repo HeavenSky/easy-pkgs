@@ -1,15 +1,16 @@
 // 验证本地输入边界与调度行为.
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Readable, Writable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { spawnSync } from "node:child_process";
-import { convert, createTransform } from "easy-ie8";
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { mkdtemp, readFile, rm, writeFile } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { Readable, Writable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const { spawnSync } = require("node:child_process");
+const { convert, createTransform } = require("easy-ie8");
 
-const cli = join(import.meta.dirname, "../bin/easy-ie8.js");
+const cli = join(__dirname, "../bin/easy-ie8.js");
 const pipe = (input, ...args) =>
 	spawnSync(process.execPath, [cli, ...args], { input, encoding: "utf8", timeout: 5000 });
 const run = (...args) => pipe("", ...args);

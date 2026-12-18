@@ -6,7 +6,7 @@
 
 ## 在项目里安装
 
-在构建脚本的项目中，把 easy-ie8 装为开发依赖。Node.js 20.x 至少用 20.19，22.x 至少用 22.13，也可以用 24 或更高版本。
+在构建脚本的项目中，把 easy-ie8 装为开发依赖。命令行和库都支持 Node.js 14.x（至少 14.19.3）以及 Node.js 16 和更高版本。
 
 1. 按[快速开始](../README.md#试着转换一段脚本)从 npm 安装。要试用未发布的改动，先把 easy-pkgs 仓库放在与项目同级的目录，再到项目目录里改用下面的命令安装：
 
@@ -63,7 +63,7 @@ npx easy-ie8 --snapshot -c 'Object.defineProperty(exports, "name", {enumerable: 
 
 ## 在 Node.js 中转换
 
-用 `transform` 同步转换字符串，或用 `convert` 异步读取本地路径、可读流或 `{ code }`。把下面的例子分别保存为 ES 模块（`.mjs`）。
+用 `transform` 同步转换字符串，或用 `convert` 异步读取本地路径、可读流或 `{ code }`。在 CommonJS 中可用 `const { transform } = require("easy-ie8")`。把下面的例子分别保存为 ES 模块（`.mjs`）。
 
 ```js
 import { convert, isReserved, transform } from "easy-ie8";
@@ -89,10 +89,12 @@ await convert("vendor.js", {
 在 Node.js 管道里，每个脚本单独创建一个转换流。转换流收齐整个脚本并检查完毕后才输出，目标流由调用方指定。
 
 ```js
-import { pipeline } from "node:stream/promises";
+import { pipeline } from "node:stream";
+import { promisify } from "node:util";
 import { createTransform } from "easy-ie8";
 
-await pipeline(process.stdin, createTransform({ onWarning: console.warn }), process.stdout);
+const run = promisify(pipeline);
+await run(process.stdin, createTransform({ onWarning: console.warn }), process.stdout);
 ```
 
 ## 验证最终产物

@@ -1,10 +1,11 @@
 // 按绑定和可见调用点追踪属性定义方法与模块对象, 不以短变量名作为导出证据.
-export function keyOf(node) {
+"use strict";
+function keyOf(node) {
 	if (node?.type !== "MemberExpression") return undefined;
 	return node.computed ? node.property.value : node.property.name;
 }
 
-export function analyzeCalls(scopes, calls, writes, assignments) {
+function analyzeCalls(scopes, calls, writes, assignments) {
 	const references = new Map();
 	for (const scope of scopes) {
 		for (const ref of scope.references) references.set(ref.identifier, ref);
@@ -13,6 +14,15 @@ export function analyzeCalls(scopes, calls, writes, assignments) {
 	function binding(id) {
 		if (id?.type !== "Identifier") return;
 		return references.get(id)?.resolved || scopes[0].set.get(id.name);
+	}
+
+	// eslint-scope 7 把全局 var 的读写留在 through, 忽略它们会把已被覆盖的别名当成常量.
+	const globals = new Map();
+	for (const ref of scopes[0].through) {
+		const variable = scopes[0].set.get(ref.identifier.name);
+		if (!variable) continue;
+		if (!globals.has(variable)) globals.set(variable, []);
+		globals.get(variable).push(ref);
 	}
 
 	// var d; d = Object.defineProperty; 只接受同一作用域内、所有读取之前的唯一直接赋值.
@@ -25,7 +35,8 @@ export function analyzeCalls(scopes, calls, writes, assignments) {
 				continue;
 			}
 			const def = v.defs[0];
-			const changes = v.references.filter(r => r.isWrite() && !r.init);
+			const refs = globals.get(v) || v.references;
+			const changes = refs.filter(r => r.isWrite() && !r.init);
 			if (!changes.length) {
 				if (def.type === "Variable") initializers.set(v, def.node.init);
 				continue;
@@ -37,7 +48,7 @@ export function analyzeCalls(scopes, calls, writes, assignments) {
 				changes.length === 1 &&
 				assignments.has(first.identifier) &&
 				first.writeExpr &&
-				v.references.every(
+				refs.every(
 					r =>
 						r.from === scope &&
 						(r === first || r.identifier.start >= first.writeExpr.end)
@@ -204,3 +215,5 @@ export function analyzeCalls(scopes, calls, writes, assignments) {
 
 	return { descriptors, role };
 }
+
+module.exports = { analyzeCalls, keyOf };

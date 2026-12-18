@@ -1,8 +1,9 @@
 // 检查 ES5 脚本, 按源码位置改写不兼容的语法和导出, 再核验最终 ES3 文本.
-import { getLineInfo, parse } from "acorn";
-import { fullAncestor } from "acorn-walk";
-import { analyze } from "eslint-scope";
-import { rewriteExports } from "./modules.js";
+"use strict";
+const { getLineInfo, parse } = require("acorn");
+const { fullAncestor } = require("acorn-walk");
+const { analyze } = require("eslint-scope");
+const { rewriteExports } = require("./modules.js");
 
 const reserved = new Set(
 	(
@@ -14,7 +15,7 @@ const reserved = new Set(
 	).split(" ")
 );
 
-export function isReserved(name) {
+function isReserved(name) {
 	return reserved.has(name);
 }
 
@@ -24,10 +25,11 @@ function parseScript(source, filename, version, options = {}) {
 	} catch (cause) {
 		const loc = cause.loc ? ":" + cause.loc.line + ":" + (cause.loc.column + 1) : "";
 		const reason = version === 5 ? "需要已转成 ES5 的脚本" : "输出未通过 ES3 检查";
-		throw new SyntaxError(
-			filename + loc + ": " + reason + ": " + cause.message.replace(/ \(\d+:\d+\)$/, ""),
-			{ cause }
+		const error = new SyntaxError(
+			filename + loc + ": " + reason + ": " + cause.message.replace(/ \(\d+:\d+\)$/, "")
 		);
+		error.cause = cause;
+		throw error;
 	}
 }
 
@@ -71,7 +73,7 @@ function renameLocals(scopes, used, edit, fail) {
 	return id => names.get(id) ?? id.name;
 }
 
-export function transform(
+function transform(
 	source,
 	{ filename = "<input>", moduleMarker = false, snapshot = false, onWarning } = {}
 ) {
@@ -107,6 +109,9 @@ export function transform(
 		writes = [],
 		assignments = new Set();
 	fullAncestor(ast, (node, _, parents) => {
+		const parent = parents[parents.length - 2];
+		const statement = parents[parents.length - 3];
+		const container = parents[parents.length - 4];
 		if (node.type === "MemberExpression" && !node.computed && isReserved(node.property.name)) {
 			const key = node.property;
 			const pos = dots.get(key.start);
@@ -119,26 +124,27 @@ export function transform(
 			if (key.type === "Identifier" && isReserved(key.name)) {
 				edit(key.start, key.end, JSON.stringify(key.name));
 			}
-		} else if (node.type === "ArrayExpression" && node.elements.at(-1) === null) {
+		} else if (
+			node.type === "ArrayExpression" &&
+			node.elements[node.elements.length - 1] === null
+		) {
 			fail(node, "数组末尾有空位, 删除逗号会改变长度, 请先明确数组内容");
 		} else if (node.type === "AssignmentExpression" && node.left.type === "MemberExpression") {
 			writes.push(node.left);
 		} else if (
 			node.type === "AssignmentExpression" &&
 			node.operator === "=" &&
-			parents.at(-2).type === "ExpressionStatement" &&
-			(parents.at(-3).type === "Program" ||
-				(parents.at(-4)?.body === parents.at(-3) &&
-					parents.at(-4).type.startsWith("Function")))
+			parent.type === "ExpressionStatement" &&
+			(statement.type === "Program" ||
+				(container?.body === statement && container.type.startsWith("Function")))
 		) {
 			assignments.add(node.left);
 		} else if (node.type === "CallExpression") {
-			const parent = parents.at(-2);
 			const unused =
 				parent.type === "ExpressionStatement" ||
 				(parent.type === "SequenceExpression" &&
-					(parent.expressions.at(-1) !== node ||
-						parents.at(-3).type === "ExpressionStatement"));
+					(parent.expressions[parent.expressions.length - 1] !== node ||
+						statement.type === "ExpressionStatement"));
 			calls.push({ node, unused });
 		}
 	});
@@ -169,3 +175,5 @@ export function transform(
 	parseScript(output, filename, 3, { allowReserved: "never" });
 	return output;
 }
+
+module.exports = { isReserved, transform };

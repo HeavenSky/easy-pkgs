@@ -1,6 +1,7 @@
 // 只对可识别的模块导出改写描述符, 不给全局 Object 安装替代实现.
-import { getLineInfo } from "acorn";
-import { analyzeCalls, keyOf } from "./bindings.js";
+"use strict";
+const { getLineInfo } = require("acorn");
+const { analyzeCalls, keyOf } = require("./bindings.js");
 
 function descriptor(node) {
 	if (node?.type !== "ObjectExpression") return null;
@@ -40,7 +41,7 @@ function quote(key) {
 		.replace(/\u2029/g, "\\u2029");
 }
 
-export function rewriteExports(
+function rewriteExports(
 	calls,
 	scopes,
 	{ source, comments, writes, assignments, nameOf, moduleMarker, snapshot, onWarning, fail }
@@ -113,3 +114,5 @@ export function rewriteExports(
 	}
 	return replacements;
 }
+
+module.exports = { rewriteExports };

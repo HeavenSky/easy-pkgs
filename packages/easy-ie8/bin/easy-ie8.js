@@ -25,9 +25,10 @@
 //   easy-ie8 --snapshot - < router.js
 //   easy-ie8 -c 'obj.default;'
 
-import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
-import { convert } from "../src/index.js";
+"use strict";
+const { readFileSync } = require("node:fs");
+const { parseArgs } = require("@pkgjs/parseargs");
+const { convert } = require("../src/index.js");
 
 function usage() {
 	const lines = [];

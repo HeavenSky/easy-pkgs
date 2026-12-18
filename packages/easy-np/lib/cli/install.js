@@ -437,15 +437,11 @@ async function main(args, mode) {
 		context.nested.update([name]);
 		const [aliasPackageName] = parsePackageName(name, context.nested);
 		const p = npa(name, { nested: context.nested });
-		pkgs.push({
-			name: p.name,
-			// `mozilla/nunjucks#0f8b21b8df7e8e852b2e1889388653b7075f0d09` should be rawSpec
-			// `np foo` 未写版本时 npa 补成 latest tag, 改传 `*` 以便选版时与显式的 `foo@latest` 区分并检查 engines
-			version: p.type === "tag" && !p.rawSpec ? "*" : p.fetchSpec || p.rawSpec,
-			type: p.type,
-			alias: aliasPackageName,
-			arg: p,
-		});
+		// Git 的 fetchSpec 不含 #semver、分支或 commit, 用它会误装 HEAD.
+		let version = p.type === "git" ? p.rawSpec : p.fetchSpec || p.rawSpec;
+		// `np foo` 未写版本时 npa 补成 latest tag, 改传 `*` 以便选版时与显式的 `foo@latest` 区分并检查 engines
+		if (p.type === "tag" && !p.rawSpec) version = "*";
+		pkgs.push({ name: p.name, version, type: p.type, alias: aliasPackageName, arg: p });
 	}
 
 	// 在 workspace 目录中运行时以上层项目为根, 只处理这个 workspace

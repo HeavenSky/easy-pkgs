@@ -6,6 +6,12 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 
 0.0.0 列出相对 npminstall 8.0.1 的全部改动，之后每个版本列出相对上一版的改动。
 
+## 0.0.12 (2026-12-18)
+
+### 修复
+
+- 用 `np` 或 `np-x install` 安装 Git 依赖时，现在会按 URL 中指定的标签、分支、提交或版本范围（如 `#semver:^1.0.0`）安装，不再误装默认分支。保存到 `package.json` 的 URL 也会保留这些信息。
+
 ## 0.0.11 (2026-11-30)
 
 ### 破坏性变更

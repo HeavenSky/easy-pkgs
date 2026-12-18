@@ -6,6 +6,12 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 0.0.0 lists every change relative to npminstall 8.0.1; later versions list the changes relative to the previous version.
 
+## 0.0.12 (2026-12-18)
+
+### Fixed
+
+- When you pass a Git URL to `np` or `np-x install`, the installer now honors the requested tag, branch, commit, or semver range (such as `#semver:^1.0.0`) instead of installing the default branch. It also preserves the full URL in `package.json`.
+
 ## 0.0.11 (2026-11-30)
 
 ### Breaking changes

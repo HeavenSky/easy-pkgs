@@ -209,3 +209,198 @@ for (const bin of ["np", "npd"]) {
 		}
 	});
 }
+
+test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损坏后从 tgz 恢复", async t => {
+	const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-share-")));
+	t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+	fs.writeFileSync(path.join(tmp, ".npmrc"), "fund=false\n");
+	const home = path.join(tmp, "home");
+	const cache = path.join(home, ".np_tarball");
+	const store = path.join(cache, "np-store/v1");
+	const raw = createRequire(import.meta.url)("../packages/_official_np_core/store/raw");
+	const tree = {};
+	for (const name of ["alpha", "leaf", "beta"]) {
+		const pkg = {
+			name,
+			version: "1.0.0",
+			dependencies: name === "alpha" ? { leaf: "1.0.0" } : {},
+		};
+		const tar = await helper.packTarball(tmp, pkg, {
+			"index.js": "module.exports = '" + name + "';",
+		});
+		const dist = {
+			tarball: "https://registry.npmjs.org/" + name + "/-/" + name + "-1.0.0.tgz",
+			integrity: tar.integrity,
+		};
+		tree[name + "@1.0.0"] = { ...pkg, dist };
+		const folder = path.join(cache, "np-tgz", name);
+		fs.mkdirSync(folder, { recursive: true });
+		fs.writeFileSync(path.join(folder, "1.0.0-" + raw.cacheKey(dist) + ".tgz"), tar.content);
+	}
+	const env = { HOME: home, USERPROFILE: home, TMPDIR: tmp, PATH: process.env.PATH };
+	const install = async (bin, cwd, expectHit = false) => {
+		const cli = path.resolve(import.meta.dirname, "../packages/easy-" + bin + "/bin/x.js");
+		const { stderr } = await call(
+			process.execPath,
+			[
+				"--require",
+				path.join(import.meta.dirname, "bench-np-stages.cjs"),
+				cli,
+				"install",
+				"--offline",
+				"--frozen-lockfile",
+				"--ignore-scripts",
+			],
+			{ cwd, env, timeout: 20000 }
+		);
+		const profile = JSON.parse(stderr.match(/^NP_BENCH (.+)$/m)[1]);
+		if (expectHit && fs.statfsSync(tmp).type === 0x9123683e) {
+			assert.ok(profile.copies.clone > 0, "Btrfs should use a real reflink");
+		}
+		return profile.stages;
+	};
+	function project() {
+		const cwd = fs.mkdtempSync(path.join(tmp, "project-"));
+		write(path.join(cwd, "package.json"), {
+			name: "project",
+			version: "1.0.0",
+			dependencies: { alpha: "1.0.0" },
+		});
+		write(path.join(cwd, "np-lock.json"), { lockfileVersion: 1, packages: tree });
+		return cwd;
+	}
+	const a = project(),
+		b = project();
+	const first = await Promise.all([install("np", a), install("npd", b)]);
+	assert.equal(
+		first.reduce((n, r) => n + (r.unpack?.count || 0), 0),
+		2
+	);
+	const source = path.join(a, "node_modules/alpha/index.js");
+	fs.writeFileSync(source, "module.exports = 'changed'");
+	assert.equal(createRequire(path.join(b, "app.js"))("alpha"), "alpha");
+	const slots = fs.readdirSync(store);
+	assert.equal(slots.length, 2);
+	const slot = slots.find(id => read(path.join(store, id, "tree/package.json")).name === "alpha");
+	const file = path.join(store, slot, "tree/index.js");
+	assert.notEqual(fs.statSync(file).ino, fs.statSync(source).ino);
+	assert.ok(!("_npRegistry" in read(path.join(store, slot, "tree/package.json"))));
+	for (const bin of ["np", "npd"]) {
+		const cwd = project();
+		assert.equal((await install(bin, cwd, true)).unpack, undefined);
+		assert.equal(createRequire(path.join(cwd, "app.js"))("alpha"), "alpha");
+		const reports = [
+			"np-lock.json",
+			"node_modules/.package_versions.json",
+			"node_modules/." + bin + "/.np-graph-v1.json",
+		];
+		const stamps = () => reports.map(file => fs.statSync(path.join(cwd, file)).mtimeMs);
+		const before = stamps();
+		assert.equal((await install(bin, cwd)).registry, undefined);
+		assert.deepEqual(stamps(), before);
+		write(path.join(cwd, "package.json"), {
+			name: "project",
+			version: "1.0.0",
+			dependencies: { alpha: "1.0.0", beta: "1.0.0" },
+		});
+		assert.equal((await install(bin, cwd)).registry.count, 1);
+		assert.equal(createRequire(path.join(cwd, "app.js"))("beta"), "beta");
+		const link = path.join(cwd, "node_modules/alpha");
+		fs.unlinkSync(link);
+		assert.ok((await install(bin, cwd)).registry.count >= 1);
+		assert.ok(fs.existsSync(link));
+	}
+	fs.writeFileSync(file, "bad data");
+	const c = project();
+	assert.equal((await install("np", c)).unpack.count, 1);
+	assert.equal(createRequire(path.join(c, "app.js"))("alpha"), "alpha");
+});
+
+test("预取合并解析与归档, 不碰私有源、可选依赖或审批状态, 摘要失败不发布", async t => {
+	const require = createRequire(import.meta.url);
+	const { Readable } = await import("node:stream");
+	const { createHash } = await import("node:crypto");
+	const prefetch = require("../packages/easy-np/lib/_core/registry/prefetch");
+	const select = require("../packages/easy-np/lib/_core/registry/metadata");
+	const raw = require("../packages/easy-np/lib/_core/store/raw");
+	const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "np-warm-"));
+	t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+	const registry = "https://registry.npmjs.org";
+	const content = Buffer.from("verified");
+	const integrity = "sha512-" + createHash("sha512").update(content).digest("base64");
+	const make = name => ({
+		name,
+		version: "1.0.0",
+		dist: { integrity, tarball: registry + "/" + name + "/-/archive.tgz" },
+	});
+	const parent = {
+		...make("parent"),
+		dependencies: { "@corp/secret": "1", skip: "*", leaf: "^1", broken: "1", extra: "1" },
+		optionalDependencies: { skip: "*" },
+	};
+	const requests = [];
+	const services = {
+		identity: () => "public",
+		registryFor: name => (name.startsWith("@corp/") ? "https://private.invalid" : registry),
+		mirrorFor: () => null,
+		sources: { npm: { prefixes: [registry + "/"] } },
+		utils: {
+			isSudo: () => false,
+			formatPackageUrl: (registry, name) => registry + "/" + name,
+			findMaxSatisfyingVersion: () => "1.0.0",
+		},
+		async getFullPackageMeta(name) {
+			requests.push(name);
+			return { versions: { "1.0.0": make(name) }, "dist-tags": { latest: "1.0.0" } };
+		},
+		async get(url) {
+			requests.push(url);
+			return {
+				status: 200,
+				res: Readable.from([url.includes("/broken/") ? Buffer.from("truncated") : content]),
+			};
+		},
+	};
+	services.get.authenticated = () => false;
+	const options = {
+		cacheDir,
+		cache: { dependenciesTree: {} },
+		prefetchChildren: true,
+		events: { emit() {} },
+		totalTarballSize: 0,
+	};
+	for (const blocked of [
+		{ offline: true },
+		{ cacheDir: "" },
+		{ refreshCache: true },
+		{ registryAuthorization: true },
+	]) {
+		prefetch.children(parent, { ...options, ...blocked }, services);
+	}
+	assert.deepEqual(requests, []);
+	prefetch.children(parent, options, services);
+	assert.deepEqual(requests, ["leaf", "broken"]);
+	const { realPkgVersion } = await select({ name: "leaf", fetchSpec: "^1" }, options, services);
+	assert.equal(realPkgVersion, "1.0.0");
+	await prefetch.finish(options);
+	assert.equal(requests.length, 4);
+	const file = name =>
+		path.join(cacheDir, "np-tgz", name, "1.0.0-" + raw.cacheKey(make(name).dist) + ".tgz");
+	assert.deepEqual(fs.readFileSync(file("leaf")), content);
+	assert.ok(!fs.existsSync(file("broken")));
+	assert.deepEqual(options.cache.dependenciesTree, {});
+
+	const redirect = new Readable({
+		read() {},
+		destroy(error, done) {
+			done(new Error("Request aborted"));
+		},
+	});
+	services.get = async () => ({ status: 302, res: redirect });
+	services.get.authenticated = () => false;
+	options.cache.dependenciesTree["redirect@1"] = make("redirect");
+	prefetch.children({ ...parent, dependencies: { redirect: "1" } }, options, services);
+	await prefetch.finish(options);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.ok(redirect.destroyed && !fs.existsSync(file("redirect")));
+});

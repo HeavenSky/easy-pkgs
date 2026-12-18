@@ -2,6 +2,17 @@
 const path = require("node:path");
 const lib = path.resolve(path.dirname(process.argv[1]), "../lib");
 const stages = {};
+const copies = {};
+const copyFile = path.join(lib, "_core/store/copy.js");
+if (require("node:fs").existsSync(copyFile)) {
+	const tree = require(copyFile);
+	const copy = tree.copy;
+	tree.copy = async (...args) => {
+		const method = await copy(...args);
+		copies[method] = (copies[method] || 0) + 1;
+		return method;
+	};
+}
 
 function measure(target, key, stage) {
 	const original = target[key];
@@ -29,5 +40,7 @@ measure(require.cache[download], "exports", "registry");
 measure(require(lib), "installLocal", "install");
 process.on("exit", () => {
 	const { userCPUTime, systemCPUTime, maxRSS } = process.resourceUsage();
-	console.error("NP_BENCH " + JSON.stringify({ stages, userCPUTime, systemCPUTime, maxRSS }));
+	console.error(
+		"NP_BENCH " + JSON.stringify({ stages, copies, userCPUTime, systemCPUTime, maxRSS })
+	);
 });

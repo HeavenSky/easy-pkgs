@@ -15,6 +15,8 @@ function invalid(message) {
 exports.fields = ["optionalDependencies", "dependencies", "devDependencies", "peerDependencies"];
 
 exports.expand = (pkg, settings = {}, fields = []) => {
+	// 全局安装把 rootFields 设为 null, 不能套用调用目录的 catalog.
+	if (fields === null) return pkg;
 	let result = pkg;
 	for (const field of new Set([...exports.fields, ...fields])) {
 		const deps = pkg[field];

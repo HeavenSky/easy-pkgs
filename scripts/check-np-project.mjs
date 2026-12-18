@@ -41,6 +41,11 @@ for (const bin of ["np", "npd"]) {
 		const run = (...args) =>
 			call(process.execPath, [cli, ...args], { cwd, env, timeout: 15000 });
 		const query = async (...args) => JSON.parse((await run(...args, "--json")).stdout);
+		const project = createRequire(import.meta.url)(
+			"../packages/easy-" + bin + "/lib/_core/spec/project"
+		);
+		const globalPkg = { dependencies: { alpha: "catalog:" } };
+		assert.equal(project.expand(globalPkg, { catalog: { alpha: "^2" } }, null), globalPkg);
 		const manifest = path.join(cwd, "package.json");
 		const lock = path.join(cwd, "np-lock.json");
 		const app = {

@@ -136,7 +136,7 @@ git push origin "easy-ie8@$version"
 ### Node.js 兼容性
 
 - **运行时兼容性：Node.js >= 14.19.3。** 这是两个安装器自身的运行下限。两包的 `lib/utils.js` 在加载 `tar` 前先加载 `lib/runtime.js`，用代码补齐旧版 Node.js 缺少的方法，不代表所有 npm 包都支持 Node.js 14。
-- **严格安装兼容性：Node.js >= 18.0.0。** npm 启用 `engine-strict` 时会在安装阶段检查整棵依赖树。当前锁定的生产依赖中，`tar@7.5.22` 等要求 Node.js 18，安装器的运行时补丁不能改变这些声明。
+- **严格安装兼容性：Node.js >= 18.0.0。** npm 启用 `engine-strict` 时会在安装阶段检查整棵依赖树。当前锁定的生产依赖中，`tar@7.5.24` 等要求 Node.js 18，安装器的运行时补丁不能改变这些声明。
 
 升级依赖或改动解包、缓存和启动顺序时，分别核对发布包的 `npm-shrinkwrap.json` 与各依赖的 `engines.node`，并在 Node.js 14.19.3 和 16 上运行安装、解包和命令入口测试。开发用 Mocha 11 的要求不代表安装器的运行下限。详见 [easy-np](./packages/easy-np/zh/docs/node-versions.md) 和 [easy-npd](./packages/easy-npd/zh/docs/node-versions.md)。
 

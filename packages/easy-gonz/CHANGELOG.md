@@ -6,6 +6,12 @@ easy-gonz is based on [tonyganch/gonzales-pe](https://github.com/tonyganch/gonza
 
 0.0.1 lists all changes relative to gonzales-pe 4.3.0; later versions list only the changes since the previous version.
 
+## 0.0.5 (2026-12-19)
+
+### Fixed
+
+- Indented Sass now parses star-prefixed properties such as `*filter: none` when whitespace follows the colon. The syntax tree preserves the star and its source position, including in interpolated property names.
+
 ## 0.0.4 (2026-11-30)
 
 ### Fixed

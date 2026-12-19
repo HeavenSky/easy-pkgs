@@ -6,6 +6,12 @@ easy-gonz 基于 [tonyganch/gonzales-pe](https://github.com/tonyganch/gonzales-p
 
 0.0.1 列出相对 gonzales-pe 4.3.0 的全部变化，之后的版本只列出相对上一版的变化。
 
+## 0.0.5 (2026-12-19)
+
+### 修复
+
+- 缩进式 Sass 现在能识别 `*filter: none` 这类冒号后有空白的星号属性。即使属性名包含插值，语法树也会保留星号及其源码位置。
+
 ## 0.0.4 (2026-11-30)
 
 ### 修复

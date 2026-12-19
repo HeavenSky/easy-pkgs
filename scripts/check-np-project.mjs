@@ -1001,18 +1001,20 @@ test("公共清单 304 只续期相同快照, 测速登记不复制服务端配�
 		"function"
 	);
 	assert.deepEqual(result.versions[pkg.version].peerDependencies, pkg.peerDependencies);
-	assert.ok(await index.flush(options));
-	assert.deepEqual(fs.readFileSync(file), before);
-	assert.ok(index.read(file, before, ...services).expired > Date.now());
 	const db = new (requireSqlite())(path.join(root, "np.db"), { readOnly: true });
 	try {
 		const row = db.prepare("SELECT * FROM probes").get();
 		assert.equal(JSON.parse(row.ranking).length, testMirror.TOP);
 		assert.equal(row.elapsed_ms, probe.probe.elapsed);
 		assert.ok(!JSON.stringify(row).includes("not-indexed"));
+		// 另一项目仍持有只读连接时, 不能指望最后关闭的写连接自动做检查点.
+		assert.ok(await index.flush(options));
 	} finally {
 		db.close();
 	}
+	assert.equal(index.statistics(root)?.lastProbeMs, probe.probe.measured);
+	assert.deepEqual(fs.readFileSync(file), before);
+	assert.ok(index.read(file, before, ...services).expired > Date.now());
 	const late = { ...options, cache: {} };
 	assert.ok(index.renew(late, index.read(file, before, ...services), Date.now() + 120000));
 	await index.write(file, { ...data, etag: '"cafe"' }, ...services);

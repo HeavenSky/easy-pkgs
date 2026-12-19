@@ -482,6 +482,8 @@ async function serve() {
 			}
 			if (!served) break;
 		} while (Date.now() < deadline);
+		// 跨项目复用的读连接可能晚于写者退出. 短暂等待活跃快照结束后再发布可只读的主库.
+		db.exec(`PRAGMA busy_timeout=250; PRAGMA ${db.schema}.wal_checkpoint(TRUNCATE)`);
 	} finally {
 		try {
 			db?.close();

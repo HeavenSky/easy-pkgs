@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -145,6 +146,12 @@ for (const bin of ["np", "npd"]) {
 			["tool"]
 		);
 		assert.equal((await query("deps", "--omit=dev,optional")).items.length, 3);
+		assert.deepEqual(
+			(await query("deps", "--only=prod")).items.map(item => item.name),
+			["alpha", "beta", "leaf"]
+		);
+		await assert.rejects(run("list", "-v"));
+		await assert.rejects(run("update", "--dry-run", "--json"));
 		assert.equal((await query("deps", "--production", "--include=dev")).items.length, 5);
 		await assert.rejects(query("install", "--only=unknown", "--dry-run"));
 		write(manifest, app);
@@ -157,8 +164,64 @@ for (const bin of ["np", "npd"]) {
 					const stat = fs.lstatSync(path.join(dir, name));
 					return [name, stat.size, stat.mtimeMs];
 				});
+		const cache = path.join(home, ".np_tarball", "np-manifests");
+		const utils = createRequire(import.meta.url)("../packages/easy-" + bin + "/lib/utils");
+		const cached = (name, registry, version) => {
+			const url = utils.formatPackageUrl(registry, name);
+			const hash = createHash("md5").update(url).digest("hex");
+			write(path.join(cache, name, hash + ".json"), {
+				manifests: {
+					versions: { [version]: { name, version } },
+					"dist-tags": { latest: version },
+				},
+			});
+		};
+		cached("mirror-test", "https://registry.npmjs.org", "1.0.0");
+		cached("@scope/test", "https://registry.npmjs.org", "1.0.0");
+		cached("@scope/test", "https://registry.npmmirror.com", "2.0.0");
+		fs.writeFileSync(
+			path.join(home, ".npmrc"),
+			"@scope:registry=https://registry.npmmirror.com\n"
+		);
 		const files = snapshot();
-		assert.equal((await query("install", "--dry-run")).items.length, 3);
+		const preview = await query("install", "--dry-run");
+		assert.equal(preview.items.length, 3);
+		assert.equal(preview.items[0].download, "only-if-invalid");
+		assert.equal(preview.items[0].finalPlacement, "root-link-candidate");
+		assert.equal(preview.items[0].scriptApproval, "not-needed-current");
+		assert.equal(preview.items[0].cacheReuse, "candidate-unverified");
+		assert.equal(preview.items[0].lockChange, "unchanged-candidate");
+		assert.equal((await query("deps", "--refresh-cache")).items[0].cacheReuse, "refresh");
+		assert.equal(
+			(await query("deps", "--refresh-cache", "--offline")).items[0].cacheReuse,
+			"candidate-unverified"
+		);
+		assert.equal((await query("deps", "--ignore-scripts")).items[0].scriptApproval, "ignored");
+		assert.equal(
+			(
+				await query(
+					"view",
+					"mirror-test",
+					"--offline",
+					"--registry=https://registry.npmmirror.com"
+				)
+			).items[0].version,
+			"1.0.0"
+		);
+		assert.equal(
+			(
+				await query(
+					"view",
+					"@scope/test",
+					"--offline",
+					"--registry=https://registry.npmjs.org"
+				)
+			).items[0].version,
+			"2.0.0"
+		);
+		await assert.rejects(
+			query("view", "mirror-test", "--offline", "--registry=https://private.example")
+		);
 		assert.equal(
 			(await query("update", "--package=alpha", "--dry-run")).items[0].action,
 			"update"
@@ -186,6 +249,48 @@ for (const bin of ["np", "npd"]) {
 		await assert.rejects(run("ping", "--offline", "--json"));
 		assert.deepEqual(requests, []);
 		assert.deepEqual(snapshot(), files);
+		const evidenceProject = path.join(dir, "evidence");
+		write(path.join(evidenceProject, "package.json"), { dependencies: { ghost: "1.0.0" } });
+		write(path.join(evidenceProject, "np-lock.json"), {
+			lockfileVersion: 1,
+			packages: {
+				"ghost@1.0.0": {
+					name: "ghost",
+					version: "1.0.0",
+					hasInstallScript: true,
+					dist: { integrity: "sha512-" + Buffer.alloc(64).toString("base64") },
+				},
+			},
+		});
+		const evidenceQuery = async (...args) =>
+			JSON.parse(
+				(
+					await call(process.execPath, [cli, "deps", ...args, "--json"], {
+						cwd: evidenceProject,
+						env,
+						timeout: 15000,
+					})
+				).stdout
+			).items[0];
+		const beforeEvidence = snapshot();
+		assert.equal((await evidenceQuery()).cacheReuse, "missing");
+		assert.equal((await evidenceQuery()).download, "may-be-required");
+		assert.equal((await evidenceQuery("--offline")).download, "offline");
+		assert.equal((await evidenceQuery()).scriptApproval, "pending");
+		assert.equal((await evidenceQuery("--no-cache")).cacheReuse, "disabled");
+		assert.deepEqual(snapshot(), beforeEvidence);
+		for (const allowed of [true, false]) {
+			write(path.join(evidenceProject, "package.json"), {
+				dependencies: { ghost: "1.0.0" },
+				allowScripts: { "ghost@1.0.0": allowed },
+			});
+			assert.equal((await evidenceQuery()).scriptApproval, allowed ? "allowed" : "denied");
+		}
+		const archiveDir = path.join(home, ".np_tarball", "np-tgz", "ghost");
+		fs.symlinkSync(evidenceProject, archiveDir, "dir");
+		const beforeSymlink = snapshot();
+		assert.equal((await evidenceQuery()).cacheReuse, "unknown");
+		assert.deepEqual(snapshot(), beforeSymlink);
 		const nested = path.join(dir, "nested");
 		write(path.join(nested, "package.json"), { dependencies: { p: "1", q: "1" } });
 		for (const [name, version] of [
@@ -471,6 +576,19 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 	assert.equal(createRequire(path.join(b, "app.js"))("alpha"), "alpha");
 	const slots = fs.readdirSync(store);
 	assert.equal(slots.length, 2);
+	const db = new (requireSqlite())(path.join(cache, "np.db"), { readOnly: true });
+	try {
+		const records = db.prepare("SELECT * FROM artifacts").all();
+		assert.deepEqual(records.map(row => row.slot).sort(), [...slots].sort());
+		assert.ok(
+			records.every(
+				row =>
+					row.archive_bytes > 0 && row.tree_bytes > 0 && row.tree_used >= row.archive_used
+			)
+		);
+	} finally {
+		db.close();
+	}
 	const rc = path.join(home, ".nprc");
 	fs.writeFileSync(rc, "cache-mode=expanded\n");
 	for (const bin of ["np", "npd"]) {
@@ -788,6 +906,137 @@ test(
 		}
 	}
 );
+
+function requireSqlite() {
+	const sqlite = process.getBuiltinModule("node:sqlite");
+	return sqlite.DatabaseSync || sqlite.Database;
+}
+
+test("公共清单 304 只续期相同快照, 测速登记不复制服务端配置", async t => {
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-conditional-")));
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	const load = name => createRequire(import.meta.url)("../packages/easy-np/lib/" + name);
+	const index = load("_core/registry/manifest_index");
+	const utils = load("utils");
+	const registry = "https://registry.npmjs.org";
+	const url = utils.formatPackageUrl(registry, "fixture");
+	const file = path.join(
+		root,
+		"np-manifests/fixture",
+		createHash("md5").update(url).digest("hex") + ".json"
+	);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const testMirror = load("_core/registry/mirror")(
+		async () => ({ data: { ignored: "not-indexed" } }),
+		() => {}
+	);
+	const probe = await testMirror.probe({ prefer: "npm", cacheDir: root, cacheMinutes: 5 });
+	const options = {
+		cacheDir: root,
+		cache: {},
+		registry,
+		console,
+		totalEtagHitCount: 0,
+		totalCacheJSONCount: 0,
+	};
+	const get = async (target, request) => {
+		assert.equal(target, url);
+		assert.equal(request.headers["if-none-match"], '"abcd"');
+		return { status: 304, headers: {} };
+	};
+	get.authenticated = () => false;
+	const services = [options, url, get, testMirror];
+	const client = load("_core/registry/client")({
+		source: { scopeRegistryOf: () => null, mirrorFor: () => null },
+		utils,
+		get,
+		mirrors: testMirror,
+		debug: () => {},
+	});
+	const pkg = {
+		name: "fixture",
+		version: "1.0.0",
+		description: "x".repeat(150000),
+		peerDependencies: { b: "^2" },
+	};
+	const data = {
+		expired: 1,
+		etag: '"abcd"',
+		manifests: { "dist-tags": { latest: pkg.version }, versions: { [pkg.version]: pkg } },
+	};
+	await index.write(file, data, ...services);
+	assert.ok(await index.flush({ ...options, mirror: testMirror.create(probe) }));
+	const before = fs.readFileSync(file);
+	const result = await client.getFullPackageMeta("fixture", options);
+	assert.equal(options.totalEtagHitCount, 1);
+	assert.equal(
+		typeof Object.getOwnPropertyDescriptor(result.versions, pkg.version).get,
+		"function"
+	);
+	assert.deepEqual(result.versions[pkg.version].peerDependencies, pkg.peerDependencies);
+	assert.ok(await index.flush(options));
+	assert.deepEqual(fs.readFileSync(file), before);
+	assert.ok(index.read(file, before, ...services).expired > Date.now());
+	const db = new (requireSqlite())(path.join(root, "np.db"), { readOnly: true });
+	try {
+		const row = db.prepare("SELECT * FROM probes").get();
+		assert.equal(JSON.parse(row.ranking).length, testMirror.TOP);
+		assert.equal(row.elapsed_ms, probe.probe.elapsed);
+		assert.ok(!JSON.stringify(row).includes("not-indexed"));
+	} finally {
+		db.close();
+	}
+	const late = { ...options, cache: {} };
+	assert.ok(index.renew(late, index.read(file, before, ...services), Date.now() + 120000));
+	await index.write(file, { ...data, etag: '"cafe"' }, ...services);
+	assert.ok(await index.flush(options));
+	assert.ok(await index.flush(late));
+	assert.equal(index.read(file, fs.readFileSync(file), ...services).expired, 1);
+});
+
+test("对照受控服务端选版: 仅满足 semver 不能替代本地策略", { timeout: 15000 }, async t => {
+	const { createServer } = await import("node:http");
+	const require = createRequire(import.meta.url);
+	const semver = require("../packages/easy-np/node_modules/semver");
+	const sample = [
+		["一致", {}, {}, "1.1.0"],
+		["latest", { latest: "1.0.0" }, {}, "1.0.0"],
+		["latest-major", { "latest-1": "1.0.0" }, {}, "1.0.0"],
+		["deprecated", {}, { deprecated: "old" }, "1.0.0"],
+		["engines", {}, { engines: { node: ">=100" } }, "1.0.0"],
+	];
+	const versions = { "1.0.0": {}, "1.1.0": {} };
+	const server = createServer((req, res) => {
+		const range = new URL(req.url, "http://localhost").searchParams.get("range");
+		res.end(JSON.stringify({ version: semver.maxSatisfying(Object.keys(versions), range) }));
+	});
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(() => server.close());
+	const range = "^1";
+	const remote = await (
+		await fetch(
+			"http://127.0.0.1:" +
+				server.address().port +
+				"/fixture?range=" +
+				encodeURIComponent(range),
+			{ signal: AbortSignal.timeout(3000), redirect: "error" }
+		)
+	).json();
+	assert.equal(remote.version, "1.1.0");
+	for (const bin of ["np", "npd"]) {
+		const choose = require("../packages/easy-" + bin + "/lib/utils").findMaxSatisfyingVersion;
+		for (const [reason, tags, latest, expected] of sample) {
+			const input = { ...versions, "1.1.0": latest };
+			const chosen = choose(range, tags, Object.keys(input), {
+				versions: input,
+				nodeVersion: "14.19.3",
+			});
+			assert.equal(chosen, expected, reason);
+			assert.equal(remote.version === chosen, reason === "一致");
+		}
+	}
+});
 
 test("预取合并解析与归档, 不碰私有源、可选依赖或审批状态, 摘要失败不发布", async t => {
 	const require = createRequire(import.meta.url);

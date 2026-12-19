@@ -3,17 +3,17 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { createHash } = require("node:crypto");
+const { manifestFile } = require("../registry/identity");
 const semver = require("semver");
 const npa = require("../spec/npa");
 const project = require("../spec/project");
 const graph = require("../plan/inspect");
-const { cacheMode } = require("./options");
+const { cacheMode, planOptions } = require("./options");
 
 const usage = {
 	list: "list",
 	why: "why <package>",
-	deps: "deps",
+	deps: "deps [--only=<type>] [--include=<type>] [--omit=<type>] [--offline]",
 	doctor: "doctor",
 	config: "config list | config get <registry|lockfile|cache|cache-mode>",
 	cache: "cache status | cache verify | cache clean --dry-run",
@@ -74,8 +74,8 @@ async function registryQuery(command, arg, cfg, services, offline) {
 	check(ping || (request.registry && request.type !== "alias" && graph.validName(request.name)));
 	const scope = request?.scope;
 	const key = scope + ":registry";
-	const registry =
-		(scope && (services.config.get(key) || services.foreign.registry(key))) || cfg.registry;
+	const scopedRegistry = scope && (services.config.get(key) || services.foreign.registry(key));
+	const registry = scopedRegistry || cfg.registry;
 	const address = new URL(registry);
 	check(["http:", "https:"].includes(address.protocol), "Invalid registry.");
 	const { utils } = services;
@@ -83,8 +83,13 @@ async function registryQuery(command, arg, cfg, services, offline) {
 	let data;
 	if (offline) {
 		check(!ping, "ping requires a network connection.");
-		const hash = createHash("md5").update(url).digest("hex");
-		const file = path.join(cfg.cache, "np-manifests", request.name, hash + ".json");
+		const mirror = services.mirror;
+		const cacheRegistry =
+			!scopedRegistry && mirror.sourceOf(registry)
+				? mirror.DEFAULT_SOURCES.npm.registry
+				: registry;
+		const cacheUrl = utils.formatPackageUrl(cacheRegistry, request.name);
+		const file = manifestFile(cfg.cache, request.name, cacheUrl);
 		check(fs.existsSync(file), "No matching cached manifest for this registry.");
 		data = JSON.parse(fs.readFileSync(file)).manifests;
 	} else {
@@ -150,23 +155,12 @@ async function query(command, args, services, warnings) {
 				(command === "install" && flag.startsWith("--from-package-lock=")) ||
 				((plan || command === "cache" || command === "migrate") && flag === "--dry-run") ||
 				(plan &&
-					([
-						"--ignore-scripts",
-						"--production",
-						"--prod",
-						"--prefer-offline",
-						"--refresh-cache",
-						"--lockfile",
-						"--no-lockfile",
-						"--no-cache",
-						"--detail",
-					].includes(flag) ||
+					((!flag.endsWith("=") && planOptions.includes(flag)) ||
 						typeArgs.some(
 							key => flag.startsWith("--" + key + "=") && flag.split("=")[1]
 						) ||
 						(services.utils.readWorkspaces &&
 							["--ws", "--workspaces"].includes(flag)) ||
-						flag === "--frozen-lockfile" ||
 						flag.startsWith("--workspace="))) ||
 				(command === "update" && flag.startsWith("--package="))
 		)
@@ -304,9 +298,17 @@ async function query(command, args, services, warnings) {
 			);
 		}
 		warnings.push(
-			"Local evidence only: downloads, script approval and final placement require installation."
+			"Local evidence only: downloads, cache reuse, lock changes, script approval and final layout may require resolution or installation; unknown does not mean no change."
 		);
 	}
+	const policy =
+		plan &&
+		services.scripts.load({
+			root,
+			pnpm,
+			argv: services.defaults,
+			logger: { warn: () => warnings.push("Check the project's script approval rules.") },
+		});
 	const rows = await graph.inspect({
 		root,
 		roots,
@@ -323,6 +325,17 @@ async function query(command, args, services, warnings) {
 		selection: plan && selection,
 		flat: !services.utils.readWorkspaces,
 		ignoreScripts: flags.includes("--ignore-scripts"),
+		approval(name, version) {
+			if (policy.allowAll) return "allowed";
+			const decision = services.scripts.check(policy.policy, { name, version });
+			if (decision === false) return "denied";
+			if (decision || policy.allowUnreviewed) return "allowed";
+			return policy.strict ? "blocked" : "pending";
+		},
+		cache: cfg.cache,
+		offline,
+		refreshCache: flags.includes("--refresh-cache"),
+		noCache: flags.includes("--no-cache"),
 		warnings,
 	});
 	if (command !== "why") return rows;

@@ -4,7 +4,6 @@
 const path = require("path");
 const { readFileSync } = require("fs");
 const chalk = require("chalk");
-const yaml = require("js-yaml");
 const rc = require("rc");
 
 let npmrc = null;
@@ -44,7 +43,8 @@ exports.pnpm = (root, logger = console) => {
 	let fromYaml = {};
 	const file = path.join(root, "pnpm-workspace.yaml");
 	try {
-		fromYaml = yaml.load(readFileSync(file, "utf8")) || {};
+		const source = readFileSync(file, "utf8");
+		fromYaml = require("js-yaml").load(source) || {};
 	} catch (err) {
 		if (err.code !== "ENOENT")
 			logger.warn(chalk.yellow("npd WARN ignoring %s: %s"), file, err.message);

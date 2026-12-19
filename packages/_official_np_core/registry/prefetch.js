@@ -29,9 +29,11 @@ async function warmArchive(pkg, options, services) {
 	const expected = digest(pkg.dist);
 	const hash = crypto.createHash(expected.algorithm);
 	let bytes = 0;
+	let transfer;
 	const check = new Transform({
 		transform(chunk, encoding, cb) {
 			bytes += chunk.length;
+			transfer.add(chunk.length);
 			if (bytes > MAX_ARCHIVE_BYTES || options.signal?.aborted)
 				return cb(new Error("Prefetch cancelled"));
 			hash.update(chunk);
@@ -51,6 +53,7 @@ async function warmArchive(pkg, options, services) {
 		response.res.destroy();
 		return;
 	}
+	transfer = schedule.transfer(options);
 	const timer = setTimeout(() => response.res.destroy(new Error("Prefetch timeout")), TIMEOUT_MS);
 	try {
 		await promisify(pipeline)(response.res, check, fs.createWriteStream(temp, { flags: "wx" }));
@@ -59,6 +62,7 @@ async function warmArchive(pkg, options, services) {
 		await fs.promises.link(temp, target);
 		options.totalTarballSize += bytes;
 	} finally {
+		transfer.release();
 		clearTimeout(timer);
 		await fs.promises.rm(temp, { force: true });
 	}

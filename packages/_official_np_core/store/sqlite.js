@@ -69,14 +69,20 @@ function local(root) {
 	} else {
 		// Node 14 没有 statfsSync. 无法确认文件系统时不在该卷上启用共享 WAL.
 		const mac = process.platform === "darwin";
-		const args = mac ? ["-f", "%T", root] : ["-f", "-c", "%T", "--", root];
+		// BSD stat 的 %T 是文件类型标记, 不能用它识别挂载卷.
+		const args = mac
+			? ["-P", "-t", "apfs,hfs", path.resolve(root)]
+			: ["-f", "-c", "%T", "--", root];
 		try {
-			const type = require("node:child_process").execFileSync("/usr/bin/stat", args, {
+			const exec = require("node:child_process").execFileSync;
+			const type = exec(mac ? "/bin/df" : "/usr/bin/stat", args, {
 				encoding: "utf8",
 				timeout: 1500,
 				stdio: ["ignore", "pipe", "ignore"],
 			});
-			allowed = /^(apfs|hfs|ext2\/ext3|xfs|btrfs|overlayfs|tmpfs)$/.test(type.trim());
+			allowed = mac
+				? /^\/dev\/disk\d+(?:s\d+)*\s/m.test(type)
+				: /^(ext2\/ext3|xfs|btrfs|overlayfs|tmpfs)$/.test(type.trim());
 		} catch {
 			allowed = false;
 		}

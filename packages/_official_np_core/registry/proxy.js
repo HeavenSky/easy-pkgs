@@ -1,7 +1,6 @@
 // 代理与 TLS 配置: 解析一次并写回 process.env 供子进程(安装脚本, node-gyp, git)继承, 同时按请求 URL 给 urllib 选择 dispatcher
 const fs = require("node:fs");
 const path = require("node:path");
-const urllib = require("urllib");
 
 module.exports = npConfig => {
 	const api = {};
@@ -83,9 +82,10 @@ module.exports = npConfig => {
 		const uri = target.protocol === "https:" ? httpsProxy : httpProxy;
 		if (!uri || api.matchNoProxy(target, noProxy)) return undefined;
 		if (!proxyAgents.has(uri)) {
+			const { ProxyAgent } = require("urllib");
 			proxyAgents.set(
 				uri,
-				new urllib.ProxyAgent({ uri, ...(tls && { requestTls: tls, proxyTls: tls }) })
+				new ProxyAgent({ uri, ...(tls && { requestTls: tls, proxyTls: tls }) })
 			);
 		}
 		return proxyAgents.get(uri);

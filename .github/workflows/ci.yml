@@ -65,9 +65,18 @@ jobs:
               run: sudo apt-get update && sudo apt-get install -y zsh fish elvish
             - run: npm run install:all -- easy-np easy-npd
             - run: npm run build -- easy-np easy-npd
-            - run: node --test scripts/check-np-project.mjs
+            - run: node --test scripts/check-np-project.mjs scripts/check-np-interrupt.mjs
             - run: python3 scripts/check-np-shells.py
             - run: node scripts/check-np-pack.mjs
+            - if: runner.os == 'macOS'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: "16.20.2"
+            - if: runner.os == 'macOS'
+              run: |
+                  for package in easy-np easy-npd; do
+                    (cd "packages/$package" && node ../../scripts/check-np-sqlite.cjs)
+                  done
 
     generic:
         needs: discover

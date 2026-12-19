@@ -4,6 +4,8 @@
 const queues = Symbol("registry queues");
 const tasks = new (require("node:async_hooks").AsyncLocalStorage)();
 const subscriptions = new WeakMap();
+const PRESSURE_HIGH_BYTES = 4 * 1024 * 1024;
+const PRESSURE_LOW_BYTES = 2 * 1024 * 1024;
 exports.LIFECYCLE_TIMEOUT_MS = 30 * 60 * 1000;
 
 function cancelled() {
@@ -154,9 +156,33 @@ function pool(options) {
 			metadata: createQueue(24, 12, options.signal),
 			archive: createQueue(16, 10, options.signal),
 			materialize: createQueue(12, 12, options.signal, 64 * 1024 * 1024),
+			pressureBytes: 0,
+			pressurePaused: false,
 		};
 	return session[queues];
 }
+
+// 完成前累计实际读取的归档和解压输出字节; 这不是磁盘待写字节的精确值.
+exports.transfer = options => {
+	if (options.offline) return { add() {}, release() {} };
+	const group = pool(options);
+	let bytes = 0;
+	let released = false;
+	return {
+		add(size) {
+			if (released) return;
+			bytes += size;
+			group.pressureBytes += size;
+			if (group.pressureBytes >= PRESSURE_HIGH_BYTES) group.pressurePaused = true;
+		},
+		release() {
+			if (released) return;
+			released = true;
+			group.pressureBytes -= bytes;
+			if (group.pressureBytes <= PRESSURE_LOW_BYTES) group.pressurePaused = false;
+		},
+	};
+};
 
 exports.materialize = (options, bytes, task) => pool(options).materialize("", task, bytes);
 exports.run = (options, stage, origin, task, speculative = false) => {
@@ -165,7 +191,10 @@ exports.run = (options, stage, origin, task, speculative = false) => {
 	if (options.offline) return task();
 	const group = pool(options);
 	// 前台可能在持有许可时等待同一归档的预热. 预热只能立即启动, 绝不排在前台后面.
-	if (speculative && (!group[stage].spare(origin) || !group.materialize.spare("")))
+	if (
+		speculative &&
+		(group.pressurePaused || !group[stage].spare(origin) || !group.materialize.spare(""))
+	)
 		return Promise.resolve(null);
 	return group[stage](origin, task);
 };

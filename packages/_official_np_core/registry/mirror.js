@@ -3,7 +3,7 @@
 const destroy = require("destroy");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, createHash } = require("node:crypto");
 
 module.exports = (get, debug) => {
 	const api = {};
@@ -139,6 +139,7 @@ module.exports = (get, debug) => {
 		const sources = state.sources || DEFAULT_SOURCES;
 		return {
 			order: state.order,
+			probe: state.probe,
 			binaryOrder: state.binaryOrder,
 			binaryEnvs: state.binaryEnvs || {},
 			binaryPackages: new Map(),
@@ -246,6 +247,7 @@ module.exports = (get, debug) => {
 		}
 		const names = Object.keys(sources);
 		const binaryNames = Object.keys(binarySources);
+		const started = Date.now();
 		const registryProbe = race(
 			names.map(name => `${sources[name].registry}/binary-mirror-config/latest`),
 			{ dataType: "json", followRedirect: true },
@@ -270,7 +272,19 @@ module.exports = (get, debug) => {
 		};
 		// 测速失败时的顺序只是兜底, 不缓存, 下次运行重新测速
 		if (cacheFile && registryResult.index >= 0 && binaryResult.index >= 0) {
+			const measured = Date.now();
 			await writeProbeCache(cacheFile, { prefer, sources }, result);
+			if (sources === DEFAULT_SOURCES && binarySources === DEFAULT_BINARY_SOURCES) {
+				result.probe = {
+					source: createHash("sha256")
+						.update(sourcesKey(sources) + ":" + (prefer || ""))
+						.digest("hex"),
+					measured,
+					elapsed: Math.max(0, measured - started),
+					ranking: result.order.map(name => names.indexOf(name)),
+					binary: binaryResult.index,
+				};
+			}
 		}
 		return result;
 	};

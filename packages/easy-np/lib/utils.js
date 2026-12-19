@@ -6,9 +6,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const cp = require("node:child_process");
 const { promisify } = require("node:util");
-const { pipeline } = require("node:stream");
+const { pipeline, Transform } = require("node:stream");
 const chalk = require("chalk");
-const globby = require("globby");
 // 不能删: 加载时为 tar 补齐 Node < 16.6 缺少的内置方法
 require("./runtime");
 const tar = require("tar");
@@ -16,7 +15,6 @@ const execa = require("execa");
 const fse = require("fs-extra");
 const destroy = require("destroy");
 const normalizeBin = require("npm-normalize-package-bin");
-const packlist = require("npm-packlist");
 const { assertManifest, redactQuery } = require("./lock_url");
 const installState = require("./install_state");
 const origin = require("./_core/store/origin");
@@ -565,8 +563,17 @@ exports.getPackageStorePath = (storeDir, pkg, globalOptions, suffix) => {
 	);
 };
 
-exports.unpack = async (readstream, target) => {
+exports.unpack = async (readstream, target, options = {}) => {
 	const extracter = tar.extract({
+		...(options.onExtractBytes && {
+			transform: () =>
+				new Transform({
+					transform(chunk, encoding, callback) {
+						options.onExtractBytes(chunk.length);
+						callback(null, chunk);
+					},
+				}),
+		}),
 		cwd: target,
 		strict: true,
 		strip: 1,
@@ -644,7 +651,7 @@ exports.copyInstall = async (src, options, suffix, instanceSuffix, metadata) => 
 
 // 按 npm pack 的规则(files, .npmignore/.gitignore, 必含与必排文件)把要发布的文件复制到 dest, 不执行任何脚本
 exports.copyPackFiles = async (src, dest) => {
-	const files = await packlist({ path: src });
+	const files = await require("npm-packlist")({ path: src });
 	for (const file of files) {
 		const target = path.join(dest, file);
 		await exports.mkdirp(path.dirname(target));
@@ -901,7 +908,7 @@ exports.readWorkspaces = async root => {
 			// 'packages/*', 'packages/*/'
 			return workspace + (workspace.endsWith("/") ? "" : "/") + "package.json";
 		});
-		const workspacePkgFiles = await globby(patterns, { cwd: root, gitignore: true });
+		const workspacePkgFiles = await require("globby")(patterns, { cwd: root, gitignore: true });
 		debug("[readWorkspaces] glob %o => %o", patterns, workspacePkgFiles);
 		for (const workspacePkgName of workspacePkgFiles) {
 			const workspacePkgFile = path.join(root, workspacePkgName);
@@ -957,7 +964,10 @@ exports.getWorkspaceInfos = async (root, workspaceNameOrPaths, workspacesMap = n
 					(workspaceNameOrPath.endsWith("/") ? "" : "/") +
 					"*/package.json",
 			];
-			const workspacePkgFiles = await globby(patterns, { cwd: root, gitignore: true });
+			const workspacePkgFiles = await require("globby")(patterns, {
+				cwd: root,
+				gitignore: true,
+			});
 			debug("[getWorkspaceInfo] glob %o => %o", patterns, workspacePkgFiles);
 			for (const workspacePkgName of workspacePkgFiles) {
 				const workspacePkgFile = path.join(root, workspacePkgName);

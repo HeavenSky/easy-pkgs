@@ -9,6 +9,8 @@ const project = require("../spec/project");
 const from = Symbol("from");
 const to = Symbol("to");
 const npa = require("../spec/npa");
+const raw = require("../store/raw");
+const digest = require("../registry/digest");
 
 const validName = name =>
 	typeof name === "string" && /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i.test(name);
@@ -47,6 +49,34 @@ function request(name, raw) {
 	return parsed.subSpec || parsed;
 }
 
+function archiveEvidence(cache, name, version, dist) {
+	if (!cache || !validName(name) || !semver.valid(version) || !dist) return "unknown";
+	const expected = digest(dist);
+	if (
+		!["sha256", "sha384", "sha512"].includes(expected.algorithm) ||
+		!expected.digest ||
+		!/^[A-Za-z0-9+/]+={0,2}$/.test(expected.digest)
+	)
+		return "unknown";
+	const parts = ["np-tgz", ...name.split("/"), version + "-" + raw.cacheKey(dist) + ".tgz"];
+	let current = path.resolve(cache);
+	try {
+		if (!fs.lstatSync(current).isDirectory()) return "unknown";
+		for (let i = 0; i < parts.length; i++) {
+			current = path.join(current, parts[i]);
+			const stat = fs.lstatSync(current);
+			if (
+				stat.isSymbolicLink() ||
+				(i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile())
+			)
+				return "unknown";
+		}
+		return "candidate-unverified";
+	} catch (err) {
+		return err.code === "ENOENT" || err.code === "ENOTDIR" ? "missing" : "unknown";
+	}
+}
+
 exports.inspect = async ({
 	root,
 	roots,
@@ -61,12 +91,18 @@ exports.inspect = async ({
 	selection,
 	flat,
 	ignoreScripts,
+	approval,
+	cache,
+	offline,
+	refreshCache,
+	noCache,
 	importFile,
 	importer,
 	warnings,
 }) => {
 	let tree = {};
 	let resolvePath;
+	let foreignLock = false;
 	if (importFile) {
 		const data = read(path.resolve(importFile));
 		if (flat) resolvePath = importer.createResolver(data);
@@ -85,6 +121,7 @@ exports.inspect = async ({
 		}
 	} else if (lockEnabled && (await lock.exists(root))) tree = await lock.read(root);
 	else if (frozen) throw new Error("missing lock");
+	else if (selection && lockEnabled) foreignLock = (await lock.foreignLockfiles(root)).length > 0;
 	const items = [];
 	const queue = [];
 	const visited = new Set();
@@ -195,6 +232,18 @@ exports.inspect = async ({
 					throw new Error("missing lock entry");
 				const replacing = selection && pinned && pinned !== installed;
 				const scripts = actual.pkg?.scripts || {};
+				const hasInstallScript =
+					actual.pkg && !replacing
+						? ["preinstall", "install", "postinstall"].some(
+								k => typeof scripts[k] === "string"
+							)
+						: locked?.hasInstallScript
+							? true
+							: null;
+				const archive =
+					selection && !noCache && !selected && pinned && locked?.name === spec.name
+						? archiveEvidence(cache, spec.name, pinned, locked.dist)
+						: "unknown";
 				const id = imported?.pkgPath || (replacing ? key : actual.dir || key);
 				items.push({
 					[from]: node.id,
@@ -212,20 +261,67 @@ exports.inspect = async ({
 					action,
 					reason,
 					placement: actual.placement || null,
+					...(selection && {
+						download: offline
+							? "offline"
+							: !spec.registry
+								? "unknown"
+								: noCache || refreshCache || archive === "missing"
+									? "may-be-required"
+									: archive === "candidate-unverified"
+										? "only-if-invalid"
+										: "unknown",
+						cacheReuse: noCache
+							? "disabled"
+							: refreshCache && !offline
+								? "refresh"
+								: archive,
+						lockChange:
+							importFile || foreignLock
+								? "not-written"
+								: !lockEnabled
+									? "disabled"
+									: frozen
+										? "unchanged"
+										: !spec.registry
+											? "unknown"
+											: selected
+												? "update-candidate"
+												: pinned
+													? "unchanged-candidate"
+													: "add-candidate",
+						resolution: !spec.registry
+							? "not-evaluated"
+							: pinned && !selected
+								? "local-lock"
+								: "needs-resolution",
+						scriptApproval: ignoreScripts
+							? "ignored"
+							: hasInstallScript === false && action === "reuse-candidate"
+								? "not-needed-current"
+								: hasInstallScript &&
+									  !selected &&
+									  pinned &&
+									  locked?.name === spec.name
+									? approval(spec.name, pinned)
+									: "unknown",
+						finalPlacement: !spec.registry
+							? "unknown"
+							: direct && !peer
+								? owner === "."
+									? "root-link-candidate"
+									: "member-link-candidate"
+								: action === "reuse-candidate" && actual.placement
+									? actual.placement + "-candidate"
+									: "unknown",
+					}),
 					conflict: !!(
 						installed &&
 						spec.registry &&
 						((!matches && spec.type !== "tag") || (pinned && pinned !== installed))
 					),
 					...(ignoreScripts && { scripts: "ignored" }),
-					hasInstallScript:
-						actual.pkg && !replacing
-							? ["preinstall", "install", "postinstall"].some(
-									k => typeof scripts[k] === "string"
-								)
-							: locked?.hasInstallScript
-								? true
-								: null,
+					hasInstallScript,
 				});
 				const child = replacing || (importFile && pinned) ? locked : actual.pkg || locked;
 				if (!child || !id || visited.has(id)) continue;

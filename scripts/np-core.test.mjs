@@ -4,6 +4,8 @@ import coreBuild from "./build-np-core.cjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable, Transform, Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { test } from "node:test";
 
 function fixture(t) {
@@ -177,6 +179,64 @@ test("复制预算按字节排队, 超大任务独占后释放, 饱和的前台�
 	const jobs = Array.from({ length: 10 }, () => run(options, "archive", "x", () => 1));
 	assert.equal(await run(options, "archive", "x", () => assert.fail("预取不应启动"), true), null);
 	await Promise.all(jobs);
+});
+
+test("归档实际读取量触及高水位时暂停预取, 释放到低水位后恢复", async () => {
+	const { transfer, run } = await import("../packages/_official_np_core/registry/schedule.js");
+	const options = { cache: {} };
+	const large = transfer(options);
+	const small = transfer(options);
+	large.add(3 * 1024 * 1024);
+	assert.equal(await run(options, "archive", "a", () => "启动", true), "启动");
+	small.add(2 * 1024 * 1024);
+	assert.equal(
+		await run(options, "archive", "a", () => assert.fail("高水位不得预取"), true),
+		null
+	);
+	small.release();
+	assert.equal(
+		await run(options, "metadata", "a", () => assert.fail("低水位以上不得恢复"), true),
+		null
+	);
+	large.release();
+	large.release();
+	assert.equal(await run(options, "archive", "a", () => "恢复", true), "恢复");
+	const offline = { cache: {}, offline: true };
+	const local = transfer(offline);
+	local.add(10 * 1024 * 1024);
+	local.release();
+	assert.deepEqual(Reflect.ownKeys(offline.cache), []);
+});
+
+test("慢写入期间实际流量触发背压, 中断后释放预算", async () => {
+	const { transfer, run } = await import("../packages/_official_np_core/registry/schedule.js");
+	const options = { cache: {} };
+	const account = transfer(options);
+	const source = Readable.from([Buffer.alloc(4 * 1024 * 1024)]);
+	let writing;
+	const started = new Promise(resolve => {
+		writing = resolve;
+	});
+	const meter = new Transform({
+		transform(chunk, encoding, callback) {
+			account.add(chunk.length);
+			callback(null, chunk);
+		},
+	});
+	const sink = new Writable({
+		write(chunk, encoding, callback) {
+			writing(callback);
+		},
+	});
+	const job = pipeline(source, meter, sink).finally(() => account.release());
+	const finish = await started;
+	assert.equal(
+		await run(options, "archive", "a", () => assert.fail("慢写入时不得预取"), true),
+		null
+	);
+	finish(new Error("模拟写入中断"));
+	await assert.rejects(job, /模拟写入中断/);
+	assert.equal(await run(options, "archive", "a", () => "恢复", true), "恢复");
 });
 
 test("争抢写锁时前一个持有者刚好释放, 当前进程能重新取得独占权", async t => {

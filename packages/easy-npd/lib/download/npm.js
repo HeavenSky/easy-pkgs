@@ -183,7 +183,7 @@ async function extractTarball(pkg, options, workDir) {
 			const extract = async () => {
 				await utils.mkdirp(stagedDir);
 				stream = await getTarballStream(tarballUrl, pkg, options, !!mirrorUrls);
-				const size = await checkShasumAndUngzip(stagedDir, stream, pkg);
+				const size = await checkShasumAndUngzip(stagedDir, stream, pkg, options);
 				if (!stream.tarballFile) options.totalTarballSize += size;
 			};
 			if (utils.isSudo() || get.authenticated(pkg.dist.tarball, options)) await extract();
@@ -227,6 +227,7 @@ async function extractTarball(pkg, options, workDir) {
 }
 
 async function matchesArchive(dir, identity) {
+	if (!(await utils.exists(path.join(dir, "package.json")))) return false;
 	const state = await installState.get(dir);
 	return (
 		state?.done &&
@@ -253,18 +254,30 @@ async function publishTarball(stagedDir, target, backup, identity) {
 	return true;
 }
 
-async function checkShasumAndUngzip(ungzipDir, readstream, pkg) {
+async function checkShasumAndUngzip(ungzipDir, readstream, pkg, options) {
+	const transfer = schedule.transfer(options);
 	const expected = getExpectedDigest(pkg.dist);
 	const hash = crypto.createHash(expected.algorithm);
 	let size = 0;
 	const checkDigest = new Transform({
 		transform(chunk, encoding, callback) {
 			size += chunk.length;
+			transfer.add(chunk.length);
 			hash.update(chunk);
 			callback(null, chunk);
 		},
 	});
-	await utils.unpack(readstream, ungzipDir, pkg, checkDigest);
+	try {
+		await utils.unpack(
+			readstream,
+			ungzipDir,
+			pkg,
+			checkDigest,
+			...(options.offline ? [] : [{ onExtractBytes: transfer.add }])
+		);
+	} finally {
+		transfer.release();
+	}
 	const digest = hash.digest(expected.encoding);
 	if (digest !== expected.digest) {
 		const err = new Error(

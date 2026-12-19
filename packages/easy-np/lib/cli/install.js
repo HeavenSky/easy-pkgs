@@ -293,6 +293,7 @@ async function main(args, mode, targets, selectors, signal) {
 		}
 		const binaryEnvs = { ...binaryMirrors.ENVS };
 		mirrorState = mirror.create({
+			probe: probed.probe,
 			order: probed.order,
 			binaryOrder: probed.binaryOrder,
 			binaryEnvs,

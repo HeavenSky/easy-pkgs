@@ -4,7 +4,7 @@
 const quote = value => "'" + value + "'";
 const join = values => values.map(quote).join(" ");
 
-module.exports = function render(shell, bin, list, flags, providers, options, shells) {
+module.exports = function render(shell, bin, list, flags, providers, options, shells, variants) {
 	const short = bin.slice(0, -2);
 	const fn = "_easy_" + short;
 	const names = list.flatMap(cmd => [cmd.name, ...cmd.aliases]);
@@ -21,24 +21,31 @@ module.exports = function render(shell, bin, list, flags, providers, options, sh
 		{ keys: ["root"], values: [...names, "help", "--help", "--version"] },
 		{ keys: ["help"], values: names }
 	);
-	for (const row of table) {
-		if (!["install", "uninstall", "rebuild", "review"].includes(row.mode)) row.mode = "";
-		for (const flag of row.values.slice()) {
+	function expand(values) {
+		values = [...values];
+		for (const flag of values.slice()) {
 			if (flag === "--cache-mode=")
-				for (const mode of options.cacheModes) row.values.push(flag + mode);
+				for (const mode of options.cacheModes) values.push(flag + mode);
 			if (/^--(write|only|omit|include|exclude)=$/.test(flag)) {
-				for (const type of ["prod", "dev", "optional", "peer"])
-					row.values.push(flag + type);
+				for (const type of ["prod", "dev", "optional", "peer"]) values.push(flag + type);
 			}
 		}
+		return values;
 	}
+	for (const row of table) {
+		if (!["install", "uninstall", "rebuild", "review"].includes(row.mode)) row.mode = "";
+		row.values = expand(row.values);
+	}
+	const installPreview = expand(variants("install", options).preview);
+	const updatePreview = expand(variants("update", options).preview);
+	const updateTarget = expand(variants("update", options).target);
 
 	if (shell === "fish") {
 		const cases = table
 			.map(
 				({ keys, values, mode }) =>
 					`        case ${join(keys)}
-            printf '%s\\n' ${join(values)}
+            set values ${join(values)}
             set mode '${mode}'`
 			)
 			.join("\n");
@@ -54,9 +61,20 @@ module.exports = function render(shell, bin, list, flags, providers, options, sh
         end
     end
     set -l mode ''
+    set -l values
     switch "$cmd"
 ${cases}
     end
+    if contains -- "$cmd" install i add; and contains -- --dry-run $words
+        set values ${join(installPreview)}
+    else if contains -- "$cmd" update up upgrade
+        if contains -- --dry-run $words
+            set values ${join(updatePreview)}
+        else if string match -q -- '--package=*' $words
+            set values ${join(updateTarget)}
+        end
+    end
+    printf '%s\\n' $values
     if test -n "$mode"; and string match -qr '^[a-zA-Z0-9@._+/-]*$' -- "$cur"; and not string match -q -- '-*' "$cur"
         string match -qr '^(-r|--(https-proxy|proxy|registry|cafile|prefix|noproxy))$' -- "$words[-1]"; and return
         printf '%s\\0' 1 "$mode" "$cur" | command ${bin} --_complete 2>/dev/null
@@ -87,6 +105,12 @@ complete -c ${bin} -f -a '(${fn})'
     $values = @()
     switch ($cmd) {
 ${cases}
+    }
+    if ($cmd -in @('install','i','add') -and $words -contains '--dry-run') {
+        $values = @(${installPreview.map(quote).join(",")})
+    } elseif ($cmd -in @('update','up','upgrade')) {
+        if ($words -contains '--dry-run') { $values = @(${updatePreview.map(quote).join(",")}) }
+        elseif (@($words | Where-Object { $_ -like '--package=*' }).Count) { $values = @(${updateTarget.map(quote).join(",")}) }
     }
     $prev = if ($wordToComplete) { $words[-2] } else { $words[-1] }
     if ($mode -and $wordToComplete -cmatch '^(?!-)[a-zA-Z0-9@._+/-]*$' -and $prev -notmatch '^(-r|--(https-proxy|proxy|registry|cafile|prefix|noproxy))$') {
@@ -133,7 +157,7 @@ ${cases}
 		.map(
 			({ keys, values, mode }) =>
 				`    if (has-value [${join(keys)}] $cmd) {
-        put ${join(values)}
+        set values = [${join(values)}]
         set mode = '${mode}'
     }`
 		)
@@ -146,7 +170,16 @@ fn ${fn} {|@words|
         if (== (count $words) 2) { set cmd = root } else { set cmd = $words[1] }
     }
     var mode = ''
+    var values = []
 ${cases}
+    if (and (has-value [install i add] $cmd) (has-value $words --dry-run)) {
+        set values = [${join(installPreview)}]
+    } elif (has-value [update up upgrade] $cmd) {
+        var targeted = no
+        for word $words { if (re:match '^--package=' $word) { set targeted = yes } }
+        if (has-value $words --dry-run) { set values = [${join(updatePreview)}] } elif (eq $targeted yes) { set values = [${join(updateTarget)}] }
+    }
+    put $@values
     var cur = $words[-1]
     if (and (not-eq $mode '') (re:match '^[a-zA-Z0-9@._+/-]*$' $cur) (not (re:match '^(-|--(https-proxy|proxy|registry|cafile|prefix|noproxy))' $words[-2]))) {
         if (has-external '${bin}') {

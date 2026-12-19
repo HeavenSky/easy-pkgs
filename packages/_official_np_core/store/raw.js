@@ -7,6 +7,7 @@ const { promisify } = require("node:util");
 const digest = require("../registry/digest");
 const tree = require("./copy");
 const schedule = require("../registry/schedule");
+const index = require("../registry/manifest_index");
 const wait = promisify(setTimeout);
 const stateKey = Symbol("raw store");
 const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -165,10 +166,10 @@ async function save(entry, pkg, dir, options) {
 			try {
 				fs.writeFileSync(temp, JSON.stringify({ ...record, archive }), { flag: "wx" });
 				fs.renameSync(temp, marker);
+				return files.size;
 			} finally {
 				await fs.promises.rm(temp, { force: true });
 			}
-			return;
 		}
 	}
 	const stage = fs.mkdtempSync(entry.dir + ".tmp-");
@@ -188,14 +189,27 @@ async function save(entry, pkg, dir, options) {
 			fs.renameSync(entry.dir, entry.dir + ".invalid-" + randomUUID());
 		}
 		fs.renameSync(stage, entry.dir);
+		return saved.size;
 	} finally {
 		await fs.promises.rm(stage, { recursive: true, force: true });
 	}
 }
 
 exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
-	if (options.cacheMode !== "expanded" || !exports.eligible(pkg, options, registry, sources))
-		return extract();
+	if (!exports.eligible(pkg, options, registry, sources)) return extract();
+	const key = exports.cacheKey(pkg.dist);
+	const id = exports.slot(pkg.name, pkg.version, key);
+	const archive = path.join(
+		options.cacheDir,
+		"np-tgz",
+		pkg.name,
+		pkg.version + "-" + key + ".tgz"
+	);
+	if (options.cacheMode !== "expanded") {
+		await extract();
+		index.touch(options, id, archive);
+		return;
+	}
 	const session = options.cache;
 	if (!session[stateKey]) {
 		let root;
@@ -206,15 +220,8 @@ exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
 	}
 	const { root, pending } = session[stateKey];
 	if (!root) return extract();
-	const key = exports.cacheKey(pkg.dist);
-	const id = exports.slot(pkg.name, pkg.version, key);
 	const dir = path.join(root, id);
-	const entry = {
-		id,
-		dir,
-		src: path.join(dir, "tree"),
-		archive: path.join(options.cacheDir, "np-tgz", pkg.name, pkg.version + "-" + key + ".tgz"),
-	};
+	const entry = { id, dir, src: path.join(dir, "tree"), archive };
 	let reported = false;
 	const miss = reason => {
 		if (!reported)
@@ -229,10 +236,7 @@ exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
 			const method = await schedule.materialize(options, found.files.size, () =>
 				tree.copy(entry.src, dest, found.files, session)
 			);
-			if (Date.now() - found.lastUse > 3600000) {
-				const now = new Date();
-				await fs.promises.lutimes(found.marker, now, now).catch(() => {});
-			}
+			index.touch(options, id, archive, found.files.size);
 			options.console?.info?.("[store] %s %s@%s", method, pkg.name, pkg.version);
 			return true;
 		} catch (err) {
@@ -258,7 +262,8 @@ exports.prepare = async (pkg, options, registry, sources, dest, extract) => {
 			if (await restore()) return;
 			await extract();
 			try {
-				await save(entry, pkg, dest, options);
+				const size = await save(entry, pkg, dest, options);
+				index.touch(options, id, archive, size);
 			} catch (err) {
 				options.console?.info?.("[store] skipped cache write: %s", err.code);
 			}

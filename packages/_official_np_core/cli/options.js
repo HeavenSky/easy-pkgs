@@ -7,6 +7,38 @@ const negative = ["cache", "save"];
 const basic = { boolean: ["version", "help"], alias: { v: "version", h: "help" } };
 const globalAlias = { ...basic.alias, g: "global" };
 const cacheModes = ["archive", "expanded"];
+const targetOptions = [
+	"--registry=",
+	"--cache-mode=",
+	"--offline",
+	"--prefer-offline",
+	"--refresh-cache",
+	"--ignore-scripts",
+	"--detail",
+	"--dry-run",
+	"--json",
+];
+const planOptions = [
+	"--only=",
+	"--include=",
+	"--omit=",
+	"--exclude=",
+	"--production",
+	"--prod",
+	"--ignore-scripts",
+	"--prefer-offline",
+	"--refresh-cache",
+	"--lockfile",
+	"--no-lockfile",
+	"--no-cache",
+	"--detail",
+	"--cache-mode=",
+	"--registry=",
+	"--frozen-lockfile",
+	"--offline",
+	"--dry-run",
+	"--json",
+];
 
 function cacheMode(value, config) {
 	const [source, mode] = [
@@ -103,3 +135,5 @@ module.exports = ({ workspaces }) => {
 };
 
 module.exports.cacheMode = cacheMode;
+module.exports.targetOptions = targetOptions;
+module.exports.planOptions = planOptions;

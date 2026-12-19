@@ -1,6 +1,7 @@
 // 静态命令、选项和枚举编译进脚本. 只有包名位置才启动隐藏查询.
 "use strict";
 
+const { targetOptions, planOptions } = require("./options");
 const shells = ["bash", "zsh", "fish", "powershell", "elvish"];
 const providers = {
 	install: "install",
@@ -16,6 +17,24 @@ const providers = {
 	config: "config",
 	cache: "cache",
 };
+
+function planFlags(options) {
+	return [
+		...planOptions,
+		...(options.install.alias.ws ? ["--ws", "--workspaces", "--workspace="] : []),
+	];
+}
+
+function variants(name, options) {
+	return {
+		base: flags(name, options),
+		preview:
+			name === "install"
+				? ["-h", "--help", ...planFlags(options), "--from-package-lock="]
+				: ["--package=", ...targetOptions],
+		target: ["--package=", ...targetOptions.filter(flag => flag !== "--json")],
+	};
+}
 
 function flags(name, options) {
 	const { install, ignored, negative, tristate, basic, review } = options;
@@ -39,7 +58,8 @@ function flags(name, options) {
 		const hints = ["-h", "--help", "--json"];
 		if (["cache", "migrate"].includes(name)) hints.push("--dry-run");
 		if (["view", "ping"].includes(name)) hints.push("--registry=");
-		if (["view", "deps"].includes(name)) hints.push("--offline");
+		if (name === "view") hints.push("--offline");
+		if (name === "deps") return ["-h", "--help", ...planFlags(options)];
 		return hints;
 	}
 	const omit = new Set([...ignored, "dangerously-allow-all-scripts", "pin", "loglevel"]);
@@ -87,7 +107,7 @@ function flags(name, options) {
 
 function render(shell, bin, list, options) {
 	if (shell !== "bash" && shell !== "zsh")
-		return require("./shells")(shell, bin, list, flags, providers, options, shells);
+		return require("./shells")(shell, bin, list, flags, providers, options, shells, variants);
 	const bash = shell === "bash";
 	const short = bin.slice(0, -2);
 	const fn = "_easy_" + short;
@@ -95,8 +115,14 @@ function render(shell, bin, list, options) {
 	const commands = list.flatMap(names).join(" ");
 	const cases = list
 		.map(cmd => {
-			const allowed = flags(cmd.name, options).join(" ");
-			return `        ${names(cmd).join("|")}) opts=(${allowed}); mode=${providers[cmd.name] || "none"} ;;`;
+			const { base, preview, target } = variants(cmd.name, options);
+			const dynamic =
+				cmd.name === "install"
+					? `[[ "$used" == *" --dry-run "* ]] && opts=(${preview.join(" ")});`
+					: cmd.name === "update"
+						? `if [[ "$used" == *" --dry-run "* ]]; then opts=(${preview.join(" ")}); elif [[ "$used" == *" --package "* ]]; then opts=(${target.join(" ")}); fi;`
+						: "";
+			return `        ${names(cmd).join("|")}) opts=(${base.join(" ")}); ${dynamic} mode=${providers[cmd.name] || "none"} ;;`;
 		})
 		.join("\n");
 	const shortFlags = flags("install", options).join(" ");

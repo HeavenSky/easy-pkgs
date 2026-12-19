@@ -2,7 +2,6 @@
 const path = require("node:path");
 const { readFileSync } = require("node:fs");
 const chalk = require("chalk");
-const yaml = require("js-yaml");
 const globalConfig = require("./config");
 
 // rc('npm') 只去掉环境变量的 npm_ 前缀, npm_config_shamefully_hoist 以 config_shamefully_hoist 出现; 环境变量优先于 .npmrc
@@ -36,7 +35,8 @@ exports.pnpm = (root, logger = console) => {
 	let fromYaml = {};
 	const file = path.join(root, "pnpm-workspace.yaml");
 	try {
-		fromYaml = yaml.load(readFileSync(file, "utf8")) || {};
+		const source = readFileSync(file, "utf8");
+		fromYaml = require("js-yaml").load(source) || {};
 	} catch (err) {
 		if (err.code !== "ENOENT")
 			logger.warn(chalk.yellow("np WARN ignoring %s: %s"), file, err.message);

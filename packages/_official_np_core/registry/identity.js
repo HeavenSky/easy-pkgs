@@ -2,6 +2,10 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
+const path = require("node:path");
+
+exports.manifestFile = (cache, name, url) =>
+	path.join(cache, "np-manifests", name, createHash("md5").update(url).digest("hex") + ".json");
 
 exports.scopeOf = name => {
 	if (name[0] === "@") return name.slice(0, name.indexOf("/"));

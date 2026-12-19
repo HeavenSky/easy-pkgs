@@ -1,4 +1,4 @@
-// np.db 只保存选版字段和原 JSON 中的字节范围. 老版本仍可读取同一份元数据.
+// 公共源派生索引. 文件是内容依据, 单写进程合并版本、归档、原始树与测速更新.
 "use strict";
 
 const fs = require("node:fs");
@@ -9,10 +9,15 @@ const { promisify } = require("node:util");
 const { cachePackument } = require("../lock/lock_url");
 
 const jobs = Symbol("manifest index");
+const usage = Symbol("content usage");
+const renewed = Symbol("revalidated manifests");
+const snapshot = Symbol("manifest snapshot");
 const rank = Symbol("version hints");
 const MIN_BYTES = 128 * 1024;
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_BATCH = 128;
+const MAX_SLOTS = 512;
+const TOUCH_MS = 3600000;
 const APP_ID = 0x4e504931;
 const INBOX = ".np-index-v1";
 const key = data => createHash("sha256").update(data).digest("hex");
@@ -22,10 +27,18 @@ const eligible = bytes => bytes >= MIN_BYTES && bytes <= MAX_BYTES;
 const schema = `CREATE TABLE manifests (id TEXT PRIMARY KEY, digest TEXT NOT NULL, expires INTEGER, tags TEXT, count INTEGER);
 	CREATE TABLE versions (id TEXT, version TEXT, start INTEGER, bytes INTEGER, node TEXT, deprecated INTEGER, PRIMARY KEY(id, version));`;
 const DATABASE = "np.db";
+const cacheTables = `CREATE TABLE IF NOT EXISTS artifacts (
+	slot TEXT PRIMARY KEY, archive_bytes INTEGER NOT NULL, tree_bytes INTEGER,
+	archive_used INTEGER NOT NULL, tree_used INTEGER
+);
+CREATE TABLE IF NOT EXISTS probes (
+	source TEXT PRIMARY KEY, measured INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,
+	ranking TEXT NOT NULL, binary_first INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS validators (id TEXT PRIMARY KEY, etag TEXT NOT NULL);`;
 
 exports.hints = data => data[rank] || data.versions;
 exports.reset = data => delete data[rank];
-exports.isIndexed = data => !!data?.[rank];
 
 function allowed(options, url, get, mirror) {
 	return (
@@ -49,14 +62,10 @@ exports.read = (file, bytes, options, url, get, mirror, revalidate) => {
 		const id = key(path.relative(root, file));
 		db.exec("BEGIN");
 		const meta = db.prepare("SELECT * FROM manifests WHERE id=?").get(id);
-		if (
-			!meta ||
-			meta.count < 1 ||
-			meta.count > 20000 ||
-			(!allowExpired && !(meta.expires > Date.now())) ||
-			meta.digest !== key(bytes)
-		)
-			return;
+		if (!meta || meta.count < 1 || meta.count > 20000 || meta.digest !== key(bytes)) return;
+		const stale = !allowExpired && (revalidate || !(meta.expires > Date.now()));
+		const etag = stale && db.prepare("SELECT etag FROM validators WHERE id=?").get(id)?.etag;
+		if (stale && !validEtag(etag)) return;
 		const records = db.prepare("SELECT * FROM versions WHERE id=? ORDER BY rowid").all(id);
 		if (records.length !== meta.count || !records.length) return;
 		const hints = Object.create(null);
@@ -85,7 +94,12 @@ exports.read = (file, bytes, options, url, get, mirror, revalidate) => {
 		}
 		const tags = JSON.parse(meta.tags);
 		if (!tags || typeof tags !== "object" || Array.isArray(tags)) return;
-		return { expired: meta.expires, manifests: { versions, "dist-tags": tags, [rank]: hints } };
+		return {
+			expired: meta.expires,
+			etag,
+			[snapshot]: { id, digest: meta.digest },
+			manifests: { versions, "dist-tags": tags, [rank]: hints },
+		};
 	} catch {
 		return;
 	} finally {
@@ -101,6 +115,55 @@ exports.read = (file, bytes, options, url, get, mirror, revalidate) => {
 		} catch {}
 	}
 };
+
+function validEtag(tag) {
+	return typeof tag === "string" && /^(?:W\/)?"[a-f\d-]{1,128}"$/i.test(tag);
+}
+
+// 304 只延长相同内容的有效期. 用旧响应覆盖另一进程的新文件会丢失新版本.
+exports.renew = (options, cache, expires) => {
+	if (!cache[snapshot] || !options.cache) return false;
+	const batch = options.cache[renewed] || (options.cache[renewed] = []);
+	if (batch.length < MAX_BATCH) batch.push({ ...cache[snapshot], expires });
+	return true;
+};
+
+exports.touch = (options, slot, archive, treeBytes) => {
+	if (!options.cache) return;
+	const slots = options.cache[usage] || (options.cache[usage] = new Map());
+	if (slots.size >= MAX_SLOTS && !slots.has(slot)) return;
+	try {
+		const stat = fs.lstatSync(archive);
+		if (stat.isFile() && stat.nlink === 1)
+			slots.set(slot, [slot, stat.size, treeBytes ?? slots.get(slot)?.[2] ?? null]);
+	} catch {
+		// 其他进程可能已替换缓存. 不根据统计记录决定是否信任文件.
+	}
+};
+
+function pendingSlots(root, slots, now) {
+	if (!slots?.size) return [];
+	const pending = [...slots.values()];
+	let db;
+	try {
+		db = sqlite.acquire(root, DATABASE, APP_ID, schema, false, true);
+		if (!db) return pending;
+		const read = db.prepare("SELECT * FROM artifacts WHERE slot=?");
+		return pending.filter(([slot, size, tree]) => {
+			const row = read.get(slot);
+			return (
+				!row ||
+				row.archive_bytes !== size ||
+				row.archive_used < now - TOUCH_MS ||
+				(tree !== null && (row.tree_bytes !== tree || row.tree_used < now - TOUCH_MS))
+			);
+		});
+	} catch {
+		return pending;
+	} finally {
+		db?.close();
+	}
+}
 
 exports.write = async (file, data, options, url, get, mirror) => {
 	const bytes = Buffer.from(JSON.stringify(data));
@@ -122,22 +185,32 @@ exports.write = async (file, data, options, url, get, mirror) => {
 	if (batch.size < MAX_BATCH) batch.add(path.relative(options.cacheDir, file));
 };
 
-// 只投递缓存相对键. 每个客户端只清理自己创建的请求, 同一批请求由抢到写锁的子进程统一处理.
+// 只接受相对键和有界的派生记录. 每个客户端只清理自己创建的请求.
 exports.flush = async options => {
-	const batch = options.cache?.[jobs];
-	if (!batch?.size || options.signal?.aborted) return;
+	const batch = options.cache?.[jobs] || new Set();
+	const slots = options.cache?.[usage];
+	const renewals = options.cache?.[renewed] || [];
+	const probe = options.mirror?.probe;
+	if (!options.cacheDir || !options.cache || options.signal?.aborted) return;
+	if (!batch.size && !slots?.size && !renewals.length && !probe) return;
 	delete options.cache[jobs];
+	delete options.cache[usage];
+	delete options.cache[renewed];
 	let request;
 	try {
 		const root = path.resolve(options.cacheDir);
 		if (!local(root)) return;
+		const now = Date.now();
+		const content = pendingSlots(root, slots, now);
+		if (!batch.size && !content.length && !renewals.length && !probe) return;
 		const inbox = path.join(root, INBOX);
 		await fs.promises.mkdir(inbox, { recursive: true, mode: 0o700 });
 		if (!own(inbox, true)) return;
 		const folder = path.join(inbox, randomUUID());
 		await fs.promises.mkdir(folder, { mode: 0o700 });
 		request = folder;
-		await fs.promises.writeFile(path.join(request, "keys"), JSON.stringify([...batch]), {
+		const message = { keys: [...batch], content, renewals, probe, now };
+		await fs.promises.writeFile(path.join(request, "keys"), JSON.stringify(message), {
 			flag: "wx",
 			mode: 0o600,
 		});
@@ -166,7 +239,8 @@ exports.flush = async options => {
 		}
 		const ack = await fs.promises.readFile(done, "utf8");
 		const { pid, indexed } = JSON.parse(ack);
-		options.console?.info?.("[cache] indexed %d of %d manifest(s)", indexed, batch.size);
+		if (batch.size)
+			options.console?.info?.("[cache] indexed %d of %d manifest(s)", indexed, batch.size);
 		return pid;
 	} catch {
 		options.console?.info?.("[cache] Index unavailable; using JSON manifests.");
@@ -196,7 +270,7 @@ function index(db, relative) {
 	const digest = key(bytes);
 	if (db.prepare("SELECT digest FROM manifests WHERE id=?").get(id)?.digest === digest)
 		return true;
-	const { expired, manifests } = JSON.parse(bytes);
+	const { expired, manifests, etag } = JSON.parse(bytes);
 	const tags = manifests["dist-tags"];
 	if (
 		!Number.isSafeInteger(expired) ||
@@ -235,6 +309,8 @@ function index(db, relative) {
 	db.exec("BEGIN IMMEDIATE");
 	try {
 		db.prepare("DELETE FROM versions WHERE id=?").run(id);
+		db.prepare("DELETE FROM validators WHERE id=?").run(id);
+		if (validEtag(etag)) db.prepare("INSERT INTO validators VALUES(?,?)").run(id, etag);
 		db.prepare("INSERT OR REPLACE INTO manifests VALUES(?,?,?,?,?)").run(
 			id,
 			digest,
@@ -252,6 +328,66 @@ function index(db, relative) {
 	}
 }
 
+function recordUsage(db, { content, renewals, probe, now }) {
+	if (!Number.isSafeInteger(now) || now < 0 || now > Date.now() + 60000) return;
+	const id = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+	const size = value => Number.isSafeInteger(value) && value >= 0;
+	db.exec("BEGIN IMMEDIATE");
+	try {
+		const put = db.prepare(`INSERT INTO artifacts VALUES(?,?,?,?,?)
+			ON CONFLICT(slot) DO UPDATE SET archive_bytes=excluded.archive_bytes,
+			archive_used=excluded.archive_used, tree_bytes=coalesce(excluded.tree_bytes, tree_bytes),
+			tree_used=coalesce(excluded.tree_used, tree_used)
+			WHERE excluded.archive_used >= archive_used`);
+		for (const item of content) {
+			if (!Array.isArray(item)) continue;
+			const [slot, bytes, tree] = item;
+			if (id(slot) && size(bytes) && (tree === null || size(tree)))
+				put.run(slot, bytes, tree, now, tree === null ? null : now);
+		}
+		for (const row of renewals) {
+			if (
+				!id(row?.id) ||
+				!id(row.digest) ||
+				!size(row.expires) ||
+				row.expires > now + 1800000
+			)
+				continue;
+			db.prepare("UPDATE manifests SET expires=max(expires,?) WHERE id=? AND digest=?").run(
+				row.expires,
+				row.id,
+				row.digest
+			);
+		}
+		if (
+			probe &&
+			id(probe.source) &&
+			size(probe.measured) &&
+			probe.measured <= now &&
+			size(probe.elapsed) &&
+			Array.isArray(probe.ranking) &&
+			probe.ranking.length <= 16 &&
+			probe.ranking.every(size) &&
+			size(probe.binary)
+		) {
+			db.prepare(`INSERT INTO probes VALUES(?,?,?,?,?)
+				ON CONFLICT(source) DO UPDATE SET measured=excluded.measured,
+				elapsed_ms=excluded.elapsed_ms, ranking=excluded.ranking, binary_first=excluded.binary_first
+				WHERE excluded.measured > measured`).run(
+				probe.source,
+				probe.measured,
+				probe.elapsed,
+				JSON.stringify(probe.ranking),
+				probe.binary
+			);
+		}
+		db.exec("COMMIT");
+	} catch (error) {
+		db.exec("ROLLBACK");
+		throw error;
+	}
+}
+
 function processRequest(db, entry) {
 	if (!/^[a-f0-9-]{36}$/.test(entry)) return;
 	const dir = path.join(INBOX, entry);
@@ -260,17 +396,27 @@ function processRequest(db, entry) {
 		!own(dir, true) ||
 		fs.existsSync(path.join(dir, "done")) ||
 		!own(ready, false) ||
-		fs.statSync(ready).size > 65536
+		fs.statSync(ready).size > 131072
 	)
 		return;
-	const keys = JSON.parse(fs.readFileSync(ready, "utf8"));
-	if (!Array.isArray(keys) || keys.length > MAX_BATCH) return;
+	const message = JSON.parse(fs.readFileSync(ready, "utf8"));
+	const { keys, content, renewals } = message;
+	if (
+		!Array.isArray(keys) ||
+		keys.length > MAX_BATCH ||
+		!Array.isArray(content) ||
+		content.length > MAX_SLOTS ||
+		!Array.isArray(renewals) ||
+		renewals.length > MAX_BATCH
+	)
+		return;
 	let indexed = 0;
 	for (const file of keys) {
 		try {
 			if (index(db, file)) indexed++;
 		} catch {}
 	}
+	if (content.length || renewals.length || message.probe) recordUsage(db, message);
 	const ack = path.join(dir, randomUUID());
 	fs.writeFileSync(ack, JSON.stringify({ pid: process.pid, indexed }), { flag: "wx" });
 	fs.renameSync(ack, path.join(dir, "done"));
@@ -292,6 +438,7 @@ async function serve() {
 			return;
 		db = sqlite.open(root, DATABASE, APP_ID, schema, true, true);
 		if (!db) return;
+		db.exec(cacheTables);
 		const deadline = Date.now() + 5000;
 		do {
 			let served = false;

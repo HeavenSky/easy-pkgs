@@ -1,27 +1,25 @@
 // 两包共用请求、按来源认证和重定向策略.
 "use strict";
-const urllib = require("urllib");
 const chalk = require("chalk");
 const destroy = require("destroy");
 const { pipeline } = require("node:stream");
 const { promisify } = require("node:util");
-const CacheableLookup = require("cacheable-lookup");
 const schedule = require("./schedule");
 
 module.exports = ({ debug, utils, npConfig, npmrcGet, proxy, pkg, label, retryCached }) => {
 	// 只暴露是否会携带身份, 不将凭据交给缓存或调度器.
 	get.authenticated = (url, options) => Boolean(registryAuth(url, options));
 
-	const USER_AGENT = pkg.name + "/" + pkg.version + " " + urllib.USER_AGENT;
+	let urllib;
 	const MAX_RETRY = 5;
-	const cacheable = new CacheableLookup();
 	// strict-ssl / cafile 由 CLI 在首个请求前写入 proxy 配置, 客户端要在那之后创建
 	let httpclient;
 	function getHttpClient() {
 		if (!httpclient) {
+			const CacheableLookup = require("cacheable-lookup");
 			const tls = proxy.tlsOptions();
 			httpclient = new urllib.HttpClient({
-				lookup: cacheable.lookup,
+				lookup: new CacheableLookup().lookup,
 				...(tls && { connect: tls }),
 			});
 		}
@@ -37,7 +35,9 @@ module.exports = ({ debug, utils, npConfig, npmrcGet, proxy, pkg, label, retryCa
 			return await getFromMirrors(options, globalOptions);
 		}
 		options.headers = options.headers || {};
-		options.headers["User-Agent"] = USER_AGENT;
+		// 只读本地归档的安装不需要加载整个 HTTP 客户端.
+		if (!urllib) urllib = require("urllib");
+		options.headers["User-Agent"] = pkg.name + "/" + pkg.version + " " + urllib.USER_AGENT;
 		if (globalOptions?.referer) {
 			options.headers.Referer = globalOptions.referer;
 		}

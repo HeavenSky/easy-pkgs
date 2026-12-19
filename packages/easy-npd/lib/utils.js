@@ -18,7 +18,6 @@ const fse = require("fs-extra");
 const destroy = require("destroy");
 const normalizeBin = require("npm-normalize-package-bin");
 const { assertManifest, redactQuery } = require("./lock_url");
-const packlist = require("npm-packlist");
 const installState = require("./install_state");
 const origin = require("./_core/store/origin");
 const utility = require("utility");
@@ -733,6 +732,7 @@ exports.parsePackageStorePath = dir => {
 };
 
 exports.unpack = (readstream, target, pkg, ...transforms) => {
+	const options = transforms[transforms.length - 1]?.onExtractBytes ? transforms.pop() : {};
 	return new Promise((resolve, reject) => {
 		const name = pkg.name || pkg.displayName || "unknown package";
 		let hasData = false;
@@ -746,6 +746,15 @@ exports.unpack = (readstream, target, pkg, ...transforms) => {
 			},
 		});
 		const extracter = tar.extract({
+			...(options.onExtractBytes && {
+				transform: () =>
+					new Transform({
+						transform(chunk, encoding, callback) {
+							options.onExtractBytes(chunk.length);
+							callback(null, chunk);
+						},
+					}),
+			}),
 			cwd: target,
 			strip: 1,
 			onentry(entry) {
@@ -771,7 +780,7 @@ exports.unpack = (readstream, target, pkg, ...transforms) => {
 
 // 按 npm pack 的规则(files, .npmignore/.gitignore, 必含与必排文件)把要发布的文件复制到 dest, 不执行包内任何脚本
 exports.copyPackFiles = async (dir, dest) => {
-	const files = await packlist({ path: dir });
+	const files = await require("npm-packlist")({ path: dir });
 	for (const file of files) {
 		const target = path.join(dest, file);
 		await exports.mkdirp(path.dirname(target));

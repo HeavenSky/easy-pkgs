@@ -30,6 +30,8 @@ module.exports = createCli({
 		utils: require("../utils"),
 		lock: require("../np_lock"),
 		get: require("../get"),
+		mirror: require("../mirror"),
+		scripts: require("../allow_scripts"),
 	}),
 	handlers: {
 		install: (args, selection) => require("./install")(args, selection),

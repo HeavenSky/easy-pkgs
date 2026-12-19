@@ -103,13 +103,12 @@ async function download(pkg, options, suffix) {
 }
 
 async function reuseArchive(pkg, options, ungzipDir, archive) {
+	if (!(await utils.exists(path.join(ungzipDir, "package.json")))) return;
 	const installed = await installState.get(ungzipDir);
-	if (
-		installed?.done &&
-		installed.archive === archive &&
-		(await utils.exists(path.join(ungzipDir, "package.json")))
-	) {
-		const stage = await utils.getResumeStage(ungzipDir, options);
+	if (installed?.done && installed.archive === archive) {
+		const stage = options.rebuild
+			? await utils.getResumeStage(ungzipDir, options)
+			: installed.stage;
 		await mergePackageMeta(pkg, ungzipDir, options);
 		return { exists: true, dir: ungzipDir, stage };
 	}
@@ -158,7 +157,7 @@ async function extractArchive(pkg, options, ungzipDir, archive, registry, stagin
 			const extract = async () => {
 				await fs.mkdir(unpacked);
 				stream = await getTarballStream(url, pkg, options, !!mirrorUrls);
-				const size = await checkShasumAndUngzip(unpacked, stream, pkg);
+				const size = await checkShasumAndUngzip(unpacked, stream, pkg, options);
 				if (!stream.tarballFile) options.totalTarballSize += size;
 			};
 			if (utils.isSudo() || get.authenticated(pkg.dist.tarball, options)) await extract();
@@ -228,7 +227,8 @@ async function extractArchive(pkg, options, ungzipDir, archive, registry, stagin
 	}
 }
 
-async function checkShasumAndUngzip(dir, stream, pkg) {
+async function checkShasumAndUngzip(dir, stream, pkg, options) {
+	const transfer = schedule.transfer(options);
 	const expected = getExpectedDigest(pkg.dist);
 	const hash = crypto.createHash(expected.algorithm);
 	let size = 0;
@@ -236,6 +236,7 @@ async function checkShasumAndUngzip(dir, stream, pkg) {
 		transform(chunk, encoding, callback) {
 			hash.update(chunk);
 			size += chunk.length;
+			transfer.add(chunk.length);
 			callback(null, chunk);
 		},
 	});
@@ -245,7 +246,11 @@ async function checkShasumAndUngzip(dir, stream, pkg) {
 			input.destroy(new Error("Incomplete tarball stream"));
 	});
 	try {
-		const extracting = utils.unpack(input, dir);
+		const extracting = utils.unpack(
+			input,
+			dir,
+			options.offline ? {} : { onExtractBytes: transfer.add }
+		);
 		stream.pipe(input);
 		await extracting;
 		const digest = hash.digest(expected.encoding);
@@ -259,6 +264,7 @@ async function checkShasumAndUngzip(dir, stream, pkg) {
 		}
 		return size;
 	} finally {
+		transfer.release();
 		if (!stream.readableEnded) stream.destroy();
 	}
 }

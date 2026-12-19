@@ -33,7 +33,7 @@ Fish、PowerShell 和 Elvish 也可以生成脚本。先检查输出，再按需
 
 在项目目录中运行下列命令。查询可以加 `--json`，标准输出只返回一个带 `schemaVersion` 的文档。
 
-1. 用 `npd-x list` 对照实际版本与锁定版本，`npd-x why lodash` 查看引入链、版本依据和冲突。用 `npd-x install --only=prod --dry-run` 预览生产依赖。预览和安装共用字段筛选、覆盖规则及显式 npm 锁解析器。预览不联网、不装包、不执行脚本；缺少的证据、最终布局和脚本审批仍需安装时确认。
+1. 用 `npd-x list` 对照实际版本与锁定版本，`npd-x why lodash` 查看引入链、版本依据和冲突。用 `npd-x install --only=prod --dry-run` 预览生产依赖。预览和安装共用字段筛选、覆盖规则及显式 npm 锁解析器。预览不联网、不装包、不执行脚本；本地证据不足时，报告将下载、缓存复用、锁变化、脚本审批和最终布局标为未知；这些结果仍需解析或安装时确认。
 2. 用 `npd-x update --package=lodash --dry-run` 预览，去掉 `--dry-run` 后仅在声明范围内更新这个直接依赖。可重复传 `--package`，仅支持无歧义的 registry 依赖。原有不带 `--package` 的 `update` 仍会清理并重装。
 3. 用 `npd-x doctor` 检查锁冲突、损坏的链接、未完成的安装和跨卷复制。如果提示 `.np-lock-write`，请先等其他安装结束再重试。只有确认写入已中断且没有安装进程时，才检查并移除残留的写锁目录。用 `npd-x migrate --dry-run` 逐项检查 npm 锁中的直接依赖和 pnpm 配置，不转换或删除文件。用 `npd-x config list` 或 `npd-x config get registry` 查看非敏感配置。源地址只显示协议、主机和端口。
 4. 用 `npd-x cache status` 查看各层大小、隔离和暂存文件占用。分配的磁盘块可能共享，不能当作可回收空间。`npd-x cache verify` 校验归档摘要并逐文件对比共享原始树，可能耗时较长，不验证来源真实性。`npd-x cache clean --dry-run` 只预览，不删除缓存。
@@ -58,20 +58,23 @@ Fish、PowerShell 和 Elvish 也可以生成脚本。先检查输出，再按需
 
 ## 按任务找命令
 
-| 命令                    | 别名            | 作用                                                         |
-| ----------------------- | --------------- | ------------------------------------------------------------ |
-| `npd` / `npd-x install` | `i`、`add`      | 安装依赖，见[安装包](install-packages.md)                    |
-| `npd-x uninstall`       | `remove`、`rm`  | 卸载包，并清掉没人用的提升链接和没有链接指向的版本目录       |
-| `npd-x update`          | `up`、`upgrade` | 删除 `node_modules` 后重装，忽略 `np-lock.json` 锁定的版本   |
-| `npd-x link`            | `ln`            | 链接本地目录；不带参数时把当前包安装并链接到全局             |
-| `npd-x fetch`           | 无              | 只下载并解压包，不装依赖，不执行脚本；不支持 git 包          |
-| `npd-x rebuild`         | 无              | 重跑已安装依赖的 preinstall / install / postinstall          |
-| `npd-x approve-scripts` | `approve`       | 把依赖写进 `package.json` 的 `allowScripts`，放行其安装脚本  |
-| `npd-x deny-scripts`    | `deny`          | 在 `allowScripts` 中写入拒绝条目，并删除同一包已有的放行条目 |
-| `npd-x prune`           | 无              | 回收无人引用的版本，也可按所选依赖字段清理                   |
-| `npd-x completions`     | 无              | 为 Bash 或 Zsh 生成补全脚本                                  |
-| `npd-x help <command>`  | 无              | 显示子命令的帮助，同 `npd-x <command> -h`                    |
+| 命令                                                      | 别名            | 作用                                                                  |
+| --------------------------------------------------------- | --------------- | --------------------------------------------------------------------- |
+| `npd` / `npd-x install`                                   | `i`、`add`      | 安装依赖，见[安装包](install-packages.md)                             |
+| `npd-x uninstall`                                         | `remove`、`rm`  | 卸载包，并清掉没人用的提升链接和没有链接指向的版本目录                |
+| `npd-x update`                                            | `up`、`upgrade` | 定向更新已声明依赖；不指定 `--package` 时删除 `node_modules` 并重装   |
+| `npd-x link`                                              | `ln`            | 链接本地目录；不带参数时把当前包安装并链接到全局                      |
+| `npd-x fetch`                                             | 无              | 只下载并解压包，不装依赖，不执行脚本；不支持 git 包                   |
+| `npd-x rebuild`                                           | 无              | 重跑已安装依赖的 preinstall / install / postinstall                   |
+| `npd-x approve-scripts`                                   | `approve`       | 把依赖写进 `package.json` 的 `allowScripts`，放行其安装脚本           |
+| `npd-x deny-scripts`                                      | `deny`          | 在 `allowScripts` 中写入拒绝条目，并删除同一包已有的放行条目          |
+| `npd-x prune`                                             | 无              | 回收无人引用的版本，也可按所选依赖字段清理                            |
+| `npd-x completions`                                       | 无              | 为 Bash、Zsh、Fish、PowerShell 或 Elvish 生成补全脚本                 |
+| `npd-x list` / `why <package>` / `deps`                   | 无              | 检查已安装依赖、引入链或本地依赖计划；`deps --only=prod` 筛选生产依赖 |
+| `npd-x view <spec>` / `ping`                              | 无              | 查询包版本或检测源；`view --offline` 仅读本地元数据                   |
+| `npd-x doctor` / `config` / `cache` / `migrate --dry-run` | 无              | 检查项目、配置、缓存或迁移候选，不修改安装                            |
+| `npd-x help <command>`                                    | 无              | 显示子命令的帮助，同 `npd-x <command> -h`                             |
 
-- 全部命令都支持 `-v, --version` 与 `-h, --help`；`npd-x -h` 列出全部子命令。
+- 用 `-h, --help` 查看命令帮助，`npd-x -h` 列出全部子命令。`npd -v` 和 `npd-x -v` 显示各自版本；`list` 等只读查询命令不接受 `-v`。
 - 安装以外各命令的参数见[管理已安装的包](manage-packages.md)。
 - npd 不支持 npm workspaces：根 `package.json` 有 `workspaces` 时告警，并只安装根目录的依赖；需要 workspaces 时用 [easy-np](../../../easy-np/zh/README.md)。

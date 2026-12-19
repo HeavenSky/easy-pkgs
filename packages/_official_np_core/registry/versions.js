@@ -42,16 +42,20 @@ exports.fastSemverSatisfies = (version, range) => {
 };
 
 // https://github.com/npm/node-semver/blob/09c69e23cdf6c69c51f83635482fff89ab2574e3/ranges/max-satisfying.js#L4
-function fastSemverMaxSatisfying(versions, range) {
+function fastSemverMaxSatisfying(versions, range, rank) {
 	const semverRange = getCacheSemverRange(range);
 	if (!semverRange) return null;
 	let max = null;
 	let maxSV = null;
+	let best = Infinity;
 	for (const version of versions) {
 		const semVersion = semver.parse(version, { loose: true });
 		if (!semVersion) continue;
 		if (semverRange.test(semVersion)) {
-			if (!max || maxSV.compare(semVersion) === -1) {
+			if (best === 0 && maxSV.compare(semVersion) >= 0) continue;
+			const level = rank(version);
+			if (level < best || (level === best && maxSV.compare(semVersion) < 0)) {
+				best = level;
 				max = version;
 				maxSV = semVersion;
 			}
@@ -76,18 +80,7 @@ exports.findMaxSatisfyingVersion = (spec, distTags, allVersions, options = {}) =
 			(node && !exports.fastSemverSatisfies(nodeVersion, node) ? 1 : 0)
 		);
 	};
-	const maxSatisfying = range => {
-		const max = fastSemverMaxSatisfying(allVersions, range);
-		if (!max || rank(max) === 0) return max;
-		for (let level = 0; level < rank(max); level++) {
-			const candidate = fastSemverMaxSatisfying(
-				allVersions.filter(version => rank(version) === level),
-				range
-			);
-			if (candidate) return candidate;
-		}
-		return max;
-	};
+	const maxSatisfying = range => fastSemverMaxSatisfying(allVersions, range, rank);
 
 	// try tag first
 	let realPkgVersion = distTags[spec];

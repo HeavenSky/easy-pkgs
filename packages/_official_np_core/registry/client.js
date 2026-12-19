@@ -1,7 +1,7 @@
 // 两种布局共用 registry 选版、清单缓存、签名刷新和压缩包下载, 解包与实例发布由布局负责.
 "use strict";
 
-const { randomUUID, createHash } = require("node:crypto");
+const { randomUUID } = require("node:crypto");
 const { createWriteStream, createReadStream } = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -12,7 +12,7 @@ const dayjs = require("dayjs");
 const { family: getLibcFamily } = require("detect-libc");
 const lockUrl = require("../lock/lock_url");
 const getExpectedDigest = require("./digest");
-const { scopeOf } = require("./identity");
+const { scopeOf, manifestFile } = require("./identity");
 const selectMetadata = require("./metadata");
 const manifestIndex = require("./manifest_index");
 const prefetch = require("./prefetch");
@@ -150,17 +150,13 @@ module.exports = ({ source, get, utils, mirrors, debug, label }) => {
 		if (!globalOptions.cacheDir) {
 			return info;
 		}
-		const hash = createHash("md5").update(info.pkgUrl).digest("hex");
-		// hash 区分同名包在不同 registry 的 manifest, 按包名分目录便于定位与清理
-		const parentDir = path.join(globalOptions.cacheDir, "np-manifests", fullname);
-		// { etag, age, headers, manifests }
-		info.cacheFile = path.join(parentDir, `${hash}.json`);
+		info.cacheFile = manifestFile(globalOptions.cacheDir, fullname, info.pkgUrl);
 		// --refresh-cache 与回官方源重拉时不读旧缓存, 拉取后覆盖写入
 		const exists =
 			(globalOptions.offline || (!globalOptions.refreshCache && !officialOnly)) &&
 			(await utils.exists(info.cacheFile));
 		if (!exists) {
-			await utils.mkdirp(parentDir);
+			await utils.mkdirp(path.dirname(info.cacheFile));
 			return info;
 		}
 		const cacheContent = await fs.readFile(info.cacheFile);
@@ -221,10 +217,9 @@ module.exports = ({ source, get, utils, mirrors, debug, label }) => {
 		}
 		const preferCache = globalOptions.preferOffline && !fetchOptions.revalidate;
 		if (
-			manifestIndex.isIndexed(info.cache.manifests) ||
 			globalOptions.offline ||
 			preferCache ||
-			info.cache.expired > Date.now()
+			(!fetchOptions.revalidate && info.cache.expired > Date.now())
 		) {
 			globalOptions.totalCacheJSONCount += 1;
 			return info.cache.manifests;
@@ -286,11 +281,21 @@ module.exports = ({ source, get, utils, mirrors, debug, label }) => {
 		const expired = Date.now() + maxAge * 1000;
 		// etag match
 		if (result.status === 304) {
-			cache.expired = expired;
-			delete cache.headers;
-			cache.manifests = lockUrl.cachePackument(cache.manifests);
-			if (cache.manifests)
-				await manifestIndex.write(cacheFile, cache, globalOptions, pkgUrl, get, mirrors);
+			if (!cache?.manifests || !etag) throw new Error("Unexpected registry 304 response");
+			if (!manifestIndex.renew(globalOptions, cache, expired)) {
+				cache.expired = expired;
+				delete cache.headers;
+				cache.manifests = lockUrl.cachePackument(cache.manifests);
+				if (cache.manifests)
+					await manifestIndex.write(
+						cacheFile,
+						cache,
+						globalOptions,
+						pkgUrl,
+						get,
+						mirrors
+					);
+			}
 			globalOptions.totalEtagHitCount += 1;
 			globalOptions.totalCacheJSONCount += 1;
 			return cache.manifests;

@@ -71,6 +71,13 @@ def check(shell, cwd, port):
                 ("-x ins\t", "install"),
                 ("-x help reb\t", "help rebuild"),
                 ("-x cache ver\t", "cache verify"),
+                ("-x deps --only=pr\t", "deps --only=prod"),
+                ("-x install --j\t", "install --j"),
+                ("-x install --dry-run --js\t", "install --dry-run --json"),
+                ("-x update --js\t", "update --js"),
+                ("-x update --package=insect --wo\t", "update --package=insect --wo"),
+                ("-x update --package=insect --off\t", "update --package=insect --offline"),
+                ("-x update --package=insect --dry-run --js\t", "update --package=insect --dry-run --json"),
                 ("-x update --package=ins\t", "update --package=insect"),
                 ("-x completions ba\t", "completions bash"),
                 ("-x add --write=de\t", "add --write=dev"),
@@ -114,13 +121,24 @@ def check_extra(shell, cwd, port):
             [short + "-x", "completions", shell], cwd=cwd, env=env, text=True, timeout=5
         ))
         cases.extend([(short + "-x ins", "install"), (short + " ins", "insect"),
+                      (short + "-x deps --only=pr", "--only=prod"),
+                      (short + "-x install --dry-run --js", "--json"),
+                      (short + "-x update --package=insect --off", "--offline"),
+                      (short + "-x update --package=insect --dry-run --js", "--json"),
                       (short + "-x rm @org/", "@org/pkg"), (short + " --write=de", "--write=dev")])
+    negative = [(short + "-x install --js", "--json") for short in ENTRIES]
+    negative += [(short + "-x update --package=insect --wo", "--workspace=") for short in ENTRIES]
+    negative += [(short + "-x update --package=insect --js", "--json") for short in ENTRIES]
     script = "\n".join(scripts)
     if shell == "elvish":
         for i, (line, word) in enumerate(cases):
             cmd, *args = line.split()
             quoted = " ".join("'" + token + "'" for token in args)
             script += f"$edit:completion:arg-completer[{cmd}] {cmd} {quoted} | each {{|x| if (eq $x '{word}') {{ echo OK{i} }} }}\n"
+        for i, (line, word) in enumerate(negative):
+            cmd, *args = line.split()
+            quoted = " ".join("'" + token + "'" for token in args)
+            script += f"$edit:completion:arg-completer[{cmd}] {cmd} {quoted} | each {{|x| if (eq $x '{word}') {{ echo BAD{i} }} }}\n"
         file = cwd / "check.elv"
         file.write_text(script + "echo END\nexit\n")
         pid, fd = pty.fork()
@@ -135,6 +153,7 @@ def check_extra(shell, cwd, port):
                     break
                 buf += os.read(fd, 4096)
             assert all(f"OK{i}".encode() in buf for i in range(len(cases))), buf[-600:]
+            assert not any(f"BAD{i}".encode() in buf for i in range(len(negative))), buf[-600:]
         finally:
             os.close(fd)
             os.waitpid(pid, 0)
@@ -144,6 +163,13 @@ def check_extra(shell, cwd, port):
                 script += f"contains -- '{word}' (complete -C '{line}'); or exit 1\n"
             else:
                 script += f"if ((TabExpansion2 '{line}' {len(line)}).CompletionMatches.ListItemText -notcontains '{word}') {{ throw 'Failed: {line}' }}\n"
+        for line, word in negative:
+            if shell == "fish":
+                script += f"contains -- '{word}' (complete -C '{line}'); and exit 1\n"
+            else:
+                script += f"if ((TabExpansion2 '{line}' {len(line)}).CompletionMatches.ListItemText -contains '{word}') {{ throw 'Unexpected: {line}' }}\n"
+        if shell == "fish":
+            script += "exit 0\n"
         if shell == "powershell":
             script += "$OutputEncoding = [Text.Encoding]::Unicode\n"
             script += "if ((TabExpansion2 'np ins' 6).CompletionMatches.ListItemText -notcontains 'insect') { throw 'Failed: np ins (UTF-16)' }\n"

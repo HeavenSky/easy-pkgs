@@ -5,6 +5,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const npa = require("./npa");
 const { assertDeclaration } = require("../lock/lock_url");
+const { targetOptions } = require("../cli/options");
 
 const owns = (obj, key) => obj && Object.prototype.hasOwnProperty.call(obj, key);
 
@@ -144,8 +145,10 @@ exports.selection = (command, args, workspaces) => {
 		targets.length &&
 		rest.some(
 			arg =>
-				!/^--(?:registry=[^\s]+|cache-mode=[^\s]+|offline|prefer-offline|refresh-cache|ignore-scripts|detail|dry-run|json)$/.test(
-					arg
+				!targetOptions.some(option =>
+					option.endsWith("=")
+						? arg.startsWith(option) && /^[^\s]+$/.test(arg.slice(option.length))
+						: arg === option
 				)
 		)
 	) {

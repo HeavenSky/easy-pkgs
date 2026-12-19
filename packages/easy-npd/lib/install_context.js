@@ -104,8 +104,8 @@ exports.createStaging = async options => {
 		: path.join(utils.getPackagesDir(options.storeDir), ".content");
 	const dir = path.join(root, hash(randomUUID()));
 	for (let attempt = 0; ; attempt++) {
-		const createdRoot = await fs.mkdir(root, { recursive: true, mode: 0o700 });
 		try {
+			const createdRoot = await fs.mkdir(root, { recursive: true, mode: 0o700 });
 			if (!(await fs.lstat(root)).isDirectory())
 				throw utils.userError("Invalid npd staging directory");
 			await fs.mkdir(dir, { mode: 0o700 });

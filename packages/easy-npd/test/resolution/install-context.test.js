@@ -207,6 +207,26 @@ describe("依赖安装实例", () => {
 		assert.equal((await installState.origin(old)).archive, origin.archive);
 	});
 
+	it("另一项目并发回收暂存根时，重试创建并完成安装", async () => {
+		await publish("sample", "1.0.0");
+		await project({ dependencies: { sample: "1.0.0" } });
+		const mkdir = fs.mkdir;
+		let attempts = 0;
+		mm(fs, "mkdir", async (dir, options) => {
+			if (path.basename(dir) === "np-content" && ++attempts === 1) {
+				throw Object.assign(new Error("mkdir np-content"), { code: "ENOENT" });
+			}
+			return mkdir(dir, options);
+		});
+		try {
+			await install();
+		} finally {
+			mm.restore();
+		}
+		assert.equal(attempts, 2);
+		assert.equal((await json(installed("sample"))).version, "1.0.0");
+	});
+
 	it("在独立暂存根解包长 scoped 路径，并在最终实例中运行脚本", async () => {
 		const name = "@win-path-regression/long-scoped-package";
 		const cacheDir = path.join(root, "a".repeat(45));

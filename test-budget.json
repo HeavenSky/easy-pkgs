@@ -13,7 +13,7 @@
 	"allow": {
 		"packages/easy-np/test/fixtures/registry-snapshot.json": 1030144,
 		"packages/easy-npd/test/fixtures/registry-snapshot.json": 977920,
-		"packages/easy-graph/test/dataSource.test.ts": 425984
+		"packages/easy-graph/test/dataSource.test.ts": 389120
 	},
 	"reasons": {
 		"packages/easy-np/test/fixtures/registry-snapshot.json": "录制的公共源版本冻结表, 无法由脚本推导或按版本下载; 已改为每包一行, 版本列表按 major.minor 分组编码",

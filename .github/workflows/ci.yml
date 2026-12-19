@@ -76,6 +76,8 @@ jobs:
         timeout-minutes: 30
         strategy:
             fail-fast: false
+            # 短任务分批运行, 给安装器分片留出并发名额.
+            max-parallel: 2
             matrix:
                 package: ${{ fromJSON(needs.discover.outputs.generic) }}
         defaults: &package-dir
@@ -141,6 +143,7 @@ jobs:
         timeout-minutes: 20
         strategy:
             fail-fast: false
+            max-parallel: 2
             matrix:
                 versions: ["6 8 10", "12 14 16", "18 20 22"]
         steps:
@@ -210,7 +213,7 @@ jobs:
 
     # Windows 创建依赖树和清理文件耗时最长. 按同一份有序清单轮流分配文件, 每个分片独享工作目录.
     test-windows:
-        # 先让耗时更长的 Linux 全量测试进入队列, 避免十个分片抢完并发名额.
+        # 先让耗时更长的 Linux 全量测试进入队列.
         needs: discover
         runs-on: windows-latest
         timeout-minutes: 45
@@ -220,9 +223,6 @@ jobs:
                 package: *installers
                 node-version: [22.x, 24.x]
                 shard: [1, 2, 3]
-                exclude:
-                    - package: easy-npd
-                      shard: 3
         defaults: *package-dir
         steps:
             - uses: actions/checkout@v7
@@ -234,14 +234,13 @@ jobs:
             - shell: bash
               env:
                   SHARD: ${{ matrix.shard }}
-                  SHARDS: ${{ matrix.package == 'easy-np' && 3 || 2 }}
                   NODE_OPTIONS: --max_old_space_size=6144
               run: |
                   export LC_ALL=C
                   shopt -s failglob
                   files=(test/*/*.test.js)
                   selected=()
-                  for ((i=SHARD-1; i<${#files[@]}; i+=SHARDS)); do
+                  for ((i=SHARD-1; i<${#files[@]}; i+=3)); do
                     selected+=("${files[i]}")
                   done
                   node node_modules/mocha/bin/mocha.js "${selected[@]}"

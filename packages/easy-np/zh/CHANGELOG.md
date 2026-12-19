@@ -6,6 +6,24 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 
 0.0.0 列出相对 npminstall 8.0.1 的全部改动，之后每个版本列出相对上一版的改动。
 
+## 0.0.13 (2026-12-19)
+
+### 破坏性变更
+
+- 安装进度和包来源改存到 `node_modules/.np/state.db`，不再写入依赖包的清单。升级前请先完成中断的安装。旧进度不会自动迁移，切换版本时可能重新安装依赖。见[失败后续装](./docs/resume.md)。
+- Node.js 没有内置 SQLite 时，请保留 npm 可选依赖，以安装适合当前平台的 `libsql` 驱动。离线使用前，请先联网安装一次，更新仅有旧 SHA-1 文件名的缓存归档。见[运行环境要求](./docs/node-versions.md)。
+
+### 新增
+
+- 为 `np` 和 `np-x` 生成 Bash、Zsh、Fish、PowerShell 和 Elvish 的[命令补全脚本](./docs/install.md#开启-bash-或-zsh-补全)。
+- 使用 `np-x why`、`doctor`、`install --dry-run` 和 `update --package=<name> --dry-run` [检查依赖并预览变更](./docs/install.md#先检查再改动项目)。加 `--json` 可获取结构化结果。
+- 用 `np-x update --package=<name>` 在声明范围内更新指定的直接 registry 依赖。用 `np-x install --workspace=<name>` 按名称或简单通配模式选择成员。安装时保留 `catalog:` 引用。
+- 用 `--cache-mode=expanded` 开启[解压缓存共享](./docs/registry.md#复用已经解压的文件)。两个安装器复用符合条件的公共源归档解压结果，不共享项目改动或脚本产物。默认的 `archive` 模式保留归档和元数据，不持久保存解压目录。
+
+### 变更
+
+- 安装时可复用锁定且未变的依赖分支，并预取必需的公共源依赖。其他进程并发修改锁文件时，安装器会停止写入，避免覆盖对方的改动。
+
 ## 0.0.12 (2026-12-18)
 
 ### 修复

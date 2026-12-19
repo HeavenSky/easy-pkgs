@@ -2,6 +2,16 @@
 
 [English](../CHANGELOG.md) · **简体中文**
 
+## 0.0.10 (2026-12-19)
+
+### 破坏性变更
+
+- `createMock()` 返回的应用从 Express 5 改为 Express 4。直接挂在这个应用上的异步中间件需要把 Promise 拒绝时的错误传给 `next(err)`。宿主项目仍可使用 [Express 4 或 5](./docs/connect.md#安装)。
+
+### 新增
+
+- 服务端新增对 Node.js 16.x（至少 16.17）的支持，继续支持 Node.js 18 及以上版本。
+
 ## 0.0.9 (2026-11-30)
 
 ### 修复

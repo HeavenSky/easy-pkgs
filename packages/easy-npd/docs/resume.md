@@ -8,8 +8,9 @@ A failed or interrupted install does not need a clean `node_modules`: rerun the 
 
 1. Run `npd`. Expected: when packages fail (download, sub-dependency or script), the others still install, and npd ends with `<n> package(s) failed, run npd again to continue from where they stopped:` lists the failed packages and exits with code 1.
 2. Fix the cause shown for each package, for example the network or a missing build tool.
-3. Rerun the same install command, for example `npd`. Expected: each package continues from the stage it stopped at; nothing is extracted again and scripts that succeeded do not run again. The continued packages are summarized in one line, `[npd:resume] continued <n> package(s) left unfinished by the previous run`; add `--detail` to list each of them.
+3. Rerun the same install command, for example `npd`. The installer reuses intact packages and skips dependency script stages recorded as complete. Look for `[npd:resume] continued <n> package(s) left unfinished by the previous run`; add `--detail` to list each package.
 
+- If a process stops after a script takes effect but before the installer records completion, that script may run again. Check any external changes before retrying.
 - When a dependency failed, the root package's own lifecycle scripts are skipped and run after the next successful install.
 - When an optional dependency or one of its sub-dependencies fails, npd skips it as npm does and does not count it as a failure (when a script of one of its sub-dependencies fails, the already linked optional dependency is removed again); npd lists them with an `npd-x rebuild <pkg>` command to rerun their scripts.
 - Ctrl-C (SIGINT) or SIGTERM stops running git processes (SIGTERM, then a forced kill after 1 second) and exits with 130 / 143; the next run continues the same way.

@@ -6,6 +6,13 @@ easy-comb 基于 [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js) 4.3
 
 0.0.1 列出相对 csscomb 4.3.0 的全部变化，之后的版本只列出相对上一版的变化。
 
+## 0.0.7 (2026-12-19)
+
+### 新增
+
+- CommonJS 项目可以用 `require("easy-comb").default` 同步加载格式化器。CommonJS 和 ESM 入口都提供 TypeScript 类型声明。见 [Node.js API](./docs/node-api.md#引入包)。
+- 命令行工具和库现在支持 Node.js 14.x（至少 14.19.3）以及 Node.js 16 及以上版本。
+
 ## 0.0.6 (2026-11-30)
 
 ### 变更

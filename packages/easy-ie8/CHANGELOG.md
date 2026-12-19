@@ -2,6 +2,13 @@
 
 **English** · [简体中文](./zh/CHANGELOG.md)
 
+## 0.0.2 (2026-12-19)
+
+### Added
+
+- The CLI and converter now run on Node.js 14.19.3 and later in the 14.x line, or Node.js 16 and newer.
+- You can load the converter synchronously with `require("easy-ie8")`. Existing [ESM named imports](./docs/guide.md#convert-from-nodejs) still work.
+
 ## 0.0.1 (2026-12-17)
 
 ### Changed

@@ -8,8 +8,9 @@
 
 1. 运行 `npd`。预期：有包失败（下载、子依赖或脚本）时其余包照常安装，结束时输出 `<n> package(s) failed, run npd again to continue from where they stopped:`，随后列出失败的包，退出码为 1。
 2. 按每个包后面给出的原因处理，例如网络问题或缺少编译工具。
-3. 再次运行同一条安装命令，例如 `npd`。预期：各包从停下的阶段继续；不重新解压，已成功的脚本不再执行。继续安装的包汇总成一行 `[npd:resume] continued <n> package(s) left unfinished by the previous run`；加 `--detail` 可逐个列出。
+3. 再次运行同一条安装命令，例如 `npd`。安装器会复用完整的包，跳过已记录为完成的依赖脚本阶段。看到 `[npd:resume] continued <n> package(s) left unfinished by the previous run` 表示已续装；加 `--detail` 可逐个列出包名。
 
+- 如果脚本已生效，但进程在记录完成状态前中断，该脚本可能再次运行。重试前请先核对脚本对外部系统的改动。
 - 有依赖失败时跳过根包自身的生命周期脚本，等下次安装成功后再执行。
 - 可选依赖或它的子依赖失败时，与 npm 一样只跳过它，不计入失败（它的子依赖的脚本失败时，已链接的可选依赖会被撤掉）；npd 会列出它们，并给出重跑脚本的 `npd-x rebuild <pkg>` 命令。
 - 按 Ctrl-C（SIGINT）或收到 SIGTERM 时，结束正在运行的 git 进程（先 SIGTERM，1 秒后强制结束），以 130 / 143 退出；下次运行同样接着装。

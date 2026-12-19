@@ -6,6 +6,13 @@ easy-comb is based on [csscomb/csscomb.js](https://github.com/csscomb/csscomb.js
 
 0.0.1 lists all changes relative to csscomb 4.3.0; later versions list only the changes since the previous version.
 
+## 0.0.7 (2026-12-19)
+
+### Added
+
+- CommonJS callers can load the formatter synchronously with `require("easy-comb").default`. Both CommonJS and ESM entry points include TypeScript declarations. See the [Node.js API](./docs/node-api.md#import-the-package).
+- The CLI and library now run on Node.js 14.19.3 and later in the 14.x line, or Node.js 16 and newer.
+
 ## 0.0.6 (2026-11-30)
 
 ### Changed

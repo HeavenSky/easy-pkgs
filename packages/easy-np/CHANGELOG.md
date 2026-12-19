@@ -6,6 +6,24 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 0.0.0 lists every change relative to npminstall 8.0.1; later versions list the changes relative to the previous version.
 
+## 0.0.13 (2026-12-19)
+
+### Breaking changes
+
+- Installation progress and package origins now live in `node_modules/.np/state.db`, not in dependency manifests. Finish interrupted installs before upgrading. Older progress records are not migrated, so switching versions may reinstall packages. See [resuming an install](./docs/resume.md).
+- Where Node.js lacks built-in SQLite, keep npm optional dependencies enabled for the platform-specific `libsql` driver. Before going offline, run an online install to refresh archives that only have legacy SHA-1 cache names. See [runtime requirements](./docs/node-versions.md).
+
+### Added
+
+- Generate [shell completions](./docs/install.md#enable-bash-or-zsh-completion) for `np` and `np-x` in Bash, Zsh, Fish, PowerShell and Elvish.
+- [Inspect dependencies and preview changes](./docs/install.md#inspect-a-project-before-changing-it) with `np-x why`, `doctor`, `install --dry-run` and `update --package=<name> --dry-run`. Use `--json` for structured results.
+- Update a direct registry dependency within its declared range with `np-x update --package=<name>`. Select members with `np-x install --workspace=<name>` or a simple pattern. Installs preserve `catalog:` references.
+- Opt into [shared extraction](./docs/registry.md#reuse-extracted-files) with `--cache-mode=expanded`. Both installers reuse eligible public archives without sharing project edits or script output. The default `archive` mode keeps tarballs and metadata without storing extracted trees.
+
+### Changed
+
+- Installations can reuse unchanged locked branches and prefetch required public dependencies. Concurrent lockfile changes stop the write instead of silently overwriting another installer's work.
+
 ## 0.0.12 (2026-12-18)
 
 ### Fixed

@@ -2,6 +2,16 @@
 
 **English** · [简体中文](./zh/CHANGELOG.md)
 
+## 0.0.10 (2026-12-19)
+
+### Breaking changes
+
+- `createMock()` now returns an Express 4 app instead of Express 5. In async middleware you attach directly to that app, forward rejected promises to `next(err)`. You can still [mount it on an Express 4 or 5 host](./docs/connect.md#install).
+
+### Added
+
+- The server now also runs on Node.js 16.17 and later in the 16.x line. Node.js 18 and newer remain supported.
+
 ## 0.0.9 (2026-11-30)
 
 ### Fixed

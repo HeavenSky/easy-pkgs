@@ -1,6 +1,6 @@
 {
 	"name": "easy-ie8",
-	"version": "0.0.1",
+	"version": "0.0.2",
 	"description": "Fix ES3 syntax errors in ES5 scripts for IE8 without editing generated code by hand.",
 	"keywords": [
 		"es3",

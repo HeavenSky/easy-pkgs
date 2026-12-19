@@ -5,6 +5,7 @@ const path = require("path");
 const assert = require("assert");
 const fs = require("fs/promises");
 const helper = require("../support/helper");
+const installPeerTree = require("../../../../test/support/install-peer-tree.cjs");
 const { existsSync } = require("../../lib/utils");
 
 describe("test/deps/peer.test.js", () => {
@@ -27,11 +28,7 @@ describe("test/deps/peer.test.js", () => {
 		// will fail on Windows, ignore it
 		if (process.platform !== "win32") {
 			it("should use ancestor's dependency for peerDependencies", async () => {
-				await coffee
-					.fork(helper.npminstall, [], { cwd: tmp })
-					.debug()
-					.expect("code", 0)
-					.end();
+				await installPeerTree(helper, tmp);
 				let pkg = await getPkg(
 					"node_modules/antd-tools/node_modules/tslint/node_modules/typescript/package.json"
 				);

@@ -534,6 +534,10 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 			{ cwd, env: { ...env, np_cache_mode: mode }, timeout: 20000 }
 		);
 		const profile = JSON.parse(stderr.match(/^NP_BENCH (.+)$/m)[1]);
+		if (profile.stages.stateCommit) {
+			assert.ok(profile.stages.stateOpen.count >= 1);
+			assert.equal(profile.stages.stateBegin.count, profile.stages.stateCommit.count);
+		}
 		if (expectHit && fs.statfsSync(tmp).type === 0x9123683e) {
 			assert.ok(profile.copies.clone > 0, "Btrfs should use a real reflink");
 		}
@@ -1049,6 +1053,15 @@ test("对照受控服务端选版: 仅满足 semver 不能替代本地策略", {
 	assert.equal(remote.version, "1.1.0");
 	for (const bin of ["np", "npd"]) {
 		const choose = require("../packages/easy-" + bin + "/lib/utils").findMaxSatisfyingVersion;
+		const inspected = [];
+		const hints = new Proxy(versions, {
+			get(target, key) {
+				inspected.push(key);
+				return target[key];
+			},
+		});
+		assert.equal(choose(range, {}, Object.keys(versions), { versions: hints }), "1.1.0");
+		assert.deepEqual(inspected, ["1.1.0"]);
 		for (const [reason, tags, latest, expected] of sample) {
 			const input = { ...versions, "1.1.0": latest };
 			const chosen = choose(range, tags, Object.keys(input), {

@@ -47,18 +47,29 @@ function fastSemverMaxSatisfying(versions, range, rank) {
 	if (!semverRange) return null;
 	let max = null;
 	let maxSV = null;
-	let best = Infinity;
+	const matches = [];
 	for (const version of versions) {
 		const semVersion = semver.parse(version, { loose: true });
-		if (!semVersion) continue;
-		if (semverRange.test(semVersion)) {
-			if (best === 0 && maxSV.compare(semVersion) >= 0) continue;
-			const level = rank(version);
-			if (level < best || (level === best && maxSV.compare(semVersion) < 0)) {
-				best = level;
-				max = version;
-				maxSV = semVersion;
-			}
+		if (!semVersion || !semverRange.test(semVersion)) continue;
+		matches.push(version, semVersion);
+		if (!maxSV || maxSV.compare(semVersion) < 0) {
+			max = version;
+			maxSV = semVersion;
+		}
+	}
+	// 先检查最高版本. 对升序大清单逐项检查 engines 会拖慢无需回退的普通请求.
+	if (!max) return null;
+	let best = rank(max);
+	if (!best) return max;
+	for (let i = 0; i < matches.length; i += 2) {
+		const version = matches[i];
+		const parsed = matches[i + 1];
+		if (best === 0 && maxSV.compare(parsed) >= 0) continue;
+		const level = rank(version);
+		if (level < best || (level === best && maxSV.compare(parsed) < 0)) {
+			best = level;
+			max = version;
+			maxSV = parsed;
 		}
 	}
 	return max;

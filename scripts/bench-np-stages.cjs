@@ -4,6 +4,36 @@ const lib = path.resolve(path.dirname(process.argv[1]), "../lib");
 const stages = {};
 const copies = {};
 const copyFile = path.join(lib, "_core/store/copy.js");
+const databaseFile = path.join(lib, "_core/store/sqlite.js");
+// 只统计同步阻塞主线程的开库与事务, 它们已包含在 install 中, 不与并行阶段相加.
+if (require("node:fs").existsSync(databaseFile)) {
+	const sqlite = require(databaseFile);
+	const open = sqlite.open;
+	sqlite.open = (...args) => {
+		if (args[1] !== "state.db") return open(...args);
+		const db = timed("stateOpen", () => open(...args));
+		if (db) {
+			const exec = db.exec;
+			db.exec = sql => {
+				if (sql === "COMMIT") return timed("stateCommit", () => exec(sql));
+				if (sql === "BEGIN IMMEDIATE") return timed("stateBegin", () => exec(sql));
+				return exec(sql);
+			};
+		}
+		return db;
+	};
+}
+
+function timed(name, work) {
+	const start = performance.now();
+	try {
+		return work();
+	} finally {
+		const row = (stages[name] ??= { count: 0, ms: 0 });
+		row.count++;
+		row.ms += performance.now() - start;
+	}
+}
 if (require("node:fs").existsSync(copyFile)) {
 	const tree = require(copyFile);
 	const copy = tree.copy;

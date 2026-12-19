@@ -27,11 +27,11 @@ describe("test/deps/separate-types.test.js", () => {
 				/clientDependencies, buildDependencies, isomorphicDependencies in package\.json are not installed, pass --include=client,build,isomorphic/
 			)
 			.end();
-		await checkPkg("koa", "1.0.0");
-		await checkPkg("mocha", "3.0.0");
-		await checkPkg("react", undefined);
-		await checkPkg("webpack", undefined);
-		await checkPkg("utility", undefined);
+		await checkPkg("ms", "2.1.3");
+		await checkPkg("wrappy", "1.0.2");
+		await checkPkg("is-number", undefined);
+		await checkPkg("bytes", undefined);
+		await checkPkg("co", undefined);
 	});
 
 	it("should install the listed types with --include", async () => {
@@ -41,11 +41,11 @@ describe("test/deps/separate-types.test.js", () => {
 			.expect("code", 0)
 			.notExpect("stderr", /--include/)
 			.end();
-		await checkPkg("koa", "1.0.0");
-		await checkPkg("mocha", "3.0.0");
-		await checkPkg("react", "15.0.0");
-		await checkPkg("webpack", "3.0.0");
-		await checkPkg("utility", "1.0.0");
+		await checkPkg("ms", "2.1.3");
+		await checkPkg("wrappy", "1.0.2");
+		await checkPkg("is-number", "7.0.0");
+		await checkPkg("bytes", "3.1.2");
+		await checkPkg("co", "4.6.0");
 	});
 
 	it("should install the listed types with --prod", async () => {
@@ -53,24 +53,24 @@ describe("test/deps/separate-types.test.js", () => {
 			.fork(helper.npminstall, ["--prod", "--include=isomorphic"], { cwd })
 			.expect("code", 0)
 			.end();
-		await checkPkg("koa", "1.0.0");
-		await checkPkg("mocha", undefined);
-		await checkPkg("react", undefined);
-		await checkPkg("webpack", undefined);
-		await checkPkg("utility", "1.0.0");
+		await checkPkg("ms", "2.1.3");
+		await checkPkg("wrappy", undefined);
+		await checkPkg("is-number", undefined);
+		await checkPkg("bytes", undefined);
+		await checkPkg("co", "4.6.0");
 	});
 
 	it("should omit and include types like npm", async () => {
 		await coffee.fork(helper.npminstall, ["--omit=dev"], { cwd }).expect("code", 0).end();
-		await checkPkg("koa", "1.0.0");
-		await checkPkg("mocha", undefined);
+		await checkPkg("ms", "2.1.3");
+		await checkPkg("wrappy", undefined);
 
 		await cleanup();
 		await coffee
 			.fork(helper.npminstall, ["--production", "--include=dev"], { cwd })
 			.expect("code", 0)
 			.end();
-		await checkPkg("mocha", "3.0.0");
+		await checkPkg("wrappy", "1.0.2");
 
 		await coffee
 			.fork(helper.npminstall, ["--omit=foo"], { cwd })
@@ -84,19 +84,19 @@ describe("test/deps/separate-types.test.js", () => {
 			.fork(helper.npminstall, ["--only=client,build,isomorphic"], { cwd })
 			.expect("code", 0)
 			.end();
-		await checkPkg("koa", undefined);
-		await checkPkg("mocha", undefined);
-		await checkPkg("react", "15.0.0");
-		await checkPkg("webpack", "3.0.0");
-		await checkPkg("utility", "1.0.0");
+		await checkPkg("ms", undefined);
+		await checkPkg("wrappy", undefined);
+		await checkPkg("is-number", "7.0.0");
+		await checkPkg("bytes", "3.1.2");
+		await checkPkg("co", "4.6.0");
 
 		await cleanup();
 		await coffee
 			.fork(helper.npminstall, ["--prod", "--exclude=prod", "--include=dev"], { cwd })
 			.expect("code", 0)
 			.end();
-		await checkPkg("koa", undefined);
-		await checkPkg("mocha", "3.0.0");
+		await checkPkg("ms", undefined);
+		await checkPkg("wrappy", "1.0.2");
 	});
 
 	it("should reject removed and invalid options", async () => {

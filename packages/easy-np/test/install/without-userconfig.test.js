@@ -10,7 +10,7 @@ describe("test/install/without-userconfig.test.js", () => {
 
 	it("should run np install successfully without .nprc userconfig", async () => {
 		await coffee
-			.fork(helper.npminstall, ["webpack-parallel-uglify-plugin@1.0.0"], {
+			.fork(helper.npminstall, ["debug@4.3.4"], {
 				cwd,
 				env: Object.assign({}, process.env, { USERPROFILE: cwd, HOME: cwd }),
 			})

@@ -6,13 +6,10 @@
   },
   "dependencies": {
     "debug": "~2.2.0",
-    "mz": "latest",
-    "koa": "^1.1.2",
-    "express": "4",
-    "@rstacruz/tap-spec": ">=4.1.1"
+    "bytes": "3",
+    "@babel/helper-validator-identifier": "7.18.6"
   },
   "devDependencies": {
-    "co": "^4.6.0",
-    "rimraf": "2"
+    "co": "^4.6.0"
   }
 }

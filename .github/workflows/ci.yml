@@ -12,7 +12,7 @@ permissions:
 
 # release.yml 等待同一提交的 CI, 仅取消被新提交取代的 PR 检查.
 concurrency:
-    group: ci-${{ github.ref }}
+    group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -24,27 +24,15 @@ jobs:
         steps:
             - uses: actions/checkout@v7
             - id: list
-              run: node scripts/ci-packages.mjs >> "$GITHUB_OUTPUT"
+              run: node scripts/check/ci-packages.mjs >> "$GITHUB_OUTPUT"
 
     test-budget:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 24.x
-            - run: npm run budget
-            - run: npm run test:scripts
-
-    lint:
-        runs-on: ubuntu-latest
-        timeout-minutes: 10
-        steps:
-            - uses: actions/checkout@v7
-            - uses: ./.github/actions/npm-ci
-            - run: npm run lint:check
-            - run: npm run fmt:check
+            - uses: ./.github/actions/pnpm-install
+            - run: pnpm run check:repo
 
     installer-contracts:
         runs-on: ${{ matrix.os }}
@@ -55,28 +43,22 @@ jobs:
                 os: [ubuntu-latest, macos-latest]
         steps:
             - uses: actions/checkout@v7
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 24.x
+            - uses: ./.github/actions/pnpm-install
             - uses: actions/setup-python@v7
               with:
                   python-version: "3.11"
             - if: runner.os == 'Linux'
               run: sudo apt-get update && sudo apt-get install -y zsh fish elvish
-            - run: npm run install:all -- easy-np easy-npd
-            - run: npm run build -- easy-np easy-npd
-            - run: node --test scripts/check-np-project.mjs scripts/check-np-interrupt.mjs
-            - run: python3 scripts/check-np-shells.py
-            - run: node scripts/check-np-pack.mjs
+            - run: pnpm --filter easy-np --filter easy-npd run build
+            - run: node --test scripts/check/check-np-project.mjs scripts/check/check-np-interrupt.mjs
+            - run: python3 scripts/check/check-np-shells.py
+            - run: node scripts/check/check-np-pack.mjs
             - if: runner.os == 'macOS'
               uses: actions/setup-node@v7
               with:
                   node-version: "16.20.2"
             - if: runner.os == 'macOS'
-              run: |
-                  for package in easy-np easy-npd; do
-                    (cd "packages/$package" && node ../../scripts/check-np-sqlite.cjs)
-                  done
+              run: bash scripts/check/installer-sqlite.sh
 
     generic:
         needs: discover
@@ -89,57 +71,59 @@ jobs:
             max-parallel: 2
             matrix:
                 package: ${{ fromJSON(needs.discover.outputs.generic) }}
-        defaults: &package-dir
+        defaults:
             run:
-                working-directory: packages/${{ matrix.package }}
+                working-directory: ${{ matrix.package.path }}
         steps:
             - uses: actions/checkout@v7
-            - uses: ./.github/actions/npm-ci
-              with:
-                  directory: packages/${{ matrix.package }}
-            - run: npm run typecheck --if-present
-            - run: npm test
-            - run: npm run build --if-present
+            - uses: ./.github/actions/pnpm-install
+            - run: pnpm run --if-present typecheck
+            - if: matrix.package.required
+              run: pnpm test
+            - if: ${{ !matrix.package.required }}
+              run: pnpm run --if-present test
+            - run: pnpm run --if-present build
+            - run: pnpm run --if-present check
             # 复用 Node 24 生成的产物. setup-node 只切换运行时, 不在旧版 Node 下重新安装开发依赖.
-            - if: matrix.package == 'easy-ie8'
+            - if: matrix.package.name == 'easy-ie8'
               run: npm run test:compat
-            - if: matrix.package == 'easy-ie8' || matrix.package == 'easy-comb'
+            - if: matrix.package.name == 'easy-ie8' || matrix.package.name == 'easy-comb'
               uses: actions/setup-node@v7
               with:
                   node-version: "14.19.3"
             - &compat-early
-              if: matrix.package == 'easy-ie8' || matrix.package == 'easy-comb'
+              if: matrix.package.name == 'easy-ie8' || matrix.package.name == 'easy-comb'
               run: npm run test:compat
-            - if: matrix.package == 'easy-ie8' || matrix.package == 'easy-comb'
+            - if: matrix.package.name == 'easy-ie8' || matrix.package.name == 'easy-comb'
               uses: actions/setup-node@v7
               with:
                   node-version: "16.0.0"
             - *compat-early
-            - if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+            - if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
               uses: actions/setup-node@v7
               with:
-                  node-version: ${{ matrix.package == 'easy-mok' && '16.17.0' || '16.17' }}
+                  node-version: ${{ matrix.package.name == 'easy-mok' && '16.17.0' || '16.17' }}
             - &compat-modern
-              if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+              if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
               run: npm run test:compat
-            - if: matrix.package == 'easy-comb'
+            - if: matrix.package.name == 'easy-comb'
               uses: actions/setup-node@v7
               with:
                   node-version: "16"
             - &compat-comb
-              if: matrix.package == 'easy-comb'
+              if: matrix.package.name == 'easy-comb'
               run: npm run test:compat
-            - if: matrix.package == 'easy-comb'
+            - if: matrix.package.name == 'easy-comb'
               uses: actions/setup-node@v7
               with:
                   node-version: "18.3"
             - *compat-comb
-            - if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+            - if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
               uses: actions/setup-node@v7
               with:
                   node-version: "18"
             - *compat-modern
-            - if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+            - if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
               uses: actions/setup-node@v7
               with:
                   node-version: "20"
@@ -159,11 +143,7 @@ jobs:
             - uses: actions/checkout@v7
             - env:
                   VERSIONS: ${{ matrix.versions }}
-              run: |
-                  for version in $VERSIONS; do
-                    docker run --rm -v "$PWD/packages/easy-gonz:/w:ro" -w /w "node:$version" \
-                      sh -c 'node test/corpus.js && printf "a{b:c}" | node bin/gonzales.js -s css - > /dev/null'
-                  done
+              run: bash scripts/check/gonz-compat.sh
 
     # Node 14 自带的 npm 6 不支持 npx -y, 两个旧版本都全局安装 mocha 10.
     test-legacy-node:
@@ -174,7 +154,9 @@ jobs:
             matrix:
                 package: &installers [easy-np, easy-npd]
                 node-version: [14.19.3, 16.x]
-        defaults: *package-dir
+        defaults: &package-dir
+            run:
+                working-directory: packages/${{ matrix.package }}
         steps:
             - uses: actions/checkout@v7
             - &python
@@ -182,13 +164,15 @@ jobs:
               with:
                   python-version: "3.11"
             - &installer-node
-              uses: ./.github/actions/npm-ci
+              uses: ./.github/actions/pnpm-install
+            - &installer-build
+              run: pnpm run build
+            - &installer-runtime
+              uses: actions/setup-node@v7
               with:
-                  directory: packages/${{ matrix.package }}
                   node-version: ${{ matrix.node-version }}
             - run: npm i -g mocha@10
-            - run: npm run build
-            - run: node ../../scripts/check-np-sqlite.cjs
+            - run: node ../../scripts/check/check-np-sqlite.cjs
             - run: mocha "test/*/*.test.js"
               env: &test-env
                   NODE_OPTIONS: --max_old_space_size=6144
@@ -209,15 +193,15 @@ jobs:
             - uses: actions/checkout@v7
             - *python
             - *installer-node
+            - *installer-build
+            - *installer-runtime
             - if: ${{ !matrix.coverage }}
-              run: npm run build
-            - if: ${{ !matrix.coverage }}
-              run: node ../../scripts/check-np-sqlite.cjs
+              run: node ../../scripts/check/check-np-sqlite.cjs
             - if: matrix.coverage
               run: npm run test-cov
               env: *test-env
             - if: ${{ !matrix.coverage }}
-              run: npx mocha "test/*/*.test.js"
+              run: node node_modules/mocha/bin/mocha.js "test/*/*.test.js"
               env: *test-env
 
     # Windows 创建依赖树和清理文件耗时最长. 按同一份有序清单轮流分配文件, 每个分片独享工作目录.
@@ -237,19 +221,12 @@ jobs:
             - uses: actions/checkout@v7
             - *python
             - *installer-node
-            - run: npm run build
+            - *installer-build
+            - *installer-runtime
             - if: matrix.shard == 1
-              run: node ../../scripts/check-np-sqlite.cjs
+              run: node ../../scripts/check/check-np-sqlite.cjs
             - shell: bash
               env:
                   SHARD: ${{ matrix.shard }}
                   NODE_OPTIONS: --max_old_space_size=6144
-              run: |
-                  export LC_ALL=C
-                  shopt -s failglob
-                  files=(test/*/*.test.js)
-                  selected=()
-                  for ((i=SHARD-1; i<${#files[@]}; i+=3)); do
-                    selected+=("${files[i]}")
-                  done
-                  node node_modules/mocha/bin/mocha.js "${selected[@]}"
+              run: node ../../scripts/check/installer-shard.cjs

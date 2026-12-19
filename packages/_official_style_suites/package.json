@@ -1,5 +1,6 @@
 {
-	"name": "official-style-suites",
+	"name": "_official_style_suites",
+	"version": "0.0.0",
 	"private": true,
 	"description": "用各语法的官方测试集检验 easy-gonz 与 easy-comb; 依赖只供判定使用",
 	"type": "module",

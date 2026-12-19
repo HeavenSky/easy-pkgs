@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const coffee = require("coffee");
 const assertFile = require("assert-file");
 const helper = require("../support/helper");
-const installPeerTree = require("../../../../test/support/install-peer-tree.cjs");
+const installPeerTree = require("../../../_official_np_core/test/install-peer-tree.cjs");
 
 describe("test/deps/peer.test.js", () => {
 	async function getPkg(root, subPath) {

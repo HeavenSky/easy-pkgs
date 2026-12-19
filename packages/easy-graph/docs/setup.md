@@ -6,18 +6,18 @@ Use this guide to set up Easy Graph in VS Code 1.101 or later. For a Marketplace
 
 ## Install a local build
 
-To test unreleased changes, use Node.js 24 and npm in the repository's `packages/easy-graph` directory.
+To test unreleased changes, use Node.js 24 and pnpm in the repository's `packages/easy-graph` directory.
 
 1. Install the locked dependencies:
 
     ```sh
-    npm ci
+    pnpm install --frozen-lockfile
     ```
 
 2. Build the extension. The `artifact:` line gives the path to the VSIX file.
 
     ```sh
-    npm run package
+    pnpm run package
     ```
 
 3. In the Extensions view, choose **... → Install from VSIX...** and select that file. Look for Easy Graph in your installed extensions.

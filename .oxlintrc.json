@@ -1,10 +1,6 @@
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
-	"ignorePatterns": [
-		"**/*.min.*",
-		"packages/*/test/fixtures/**",
-		"packages/easy-comb/test/core/process-directory/fixture/**"
-	],
+	"ignorePatterns": ["packages/easy-np/test/fixtures/**", "packages/easy-npd/test/fixtures/**"],
 	"overrides": [
 		{
 			"files": ["packages/easy-graph/web/*.ts"],

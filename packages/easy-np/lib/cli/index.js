@@ -7,7 +7,7 @@ try {
 } catch (error) {
 	if (error.code === "MODULE_NOT_FOUND") {
 		console.error(
-			"Missing installer core. In a source checkout run npm run build -- easy-np from the repository root."
+			"Missing installer core. In a source checkout run pnpm --filter easy-np run build from the repository root."
 		);
 	}
 	throw error;

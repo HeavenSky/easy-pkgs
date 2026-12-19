@@ -39,12 +39,11 @@
 		"registry": "https://registry.npmjs.org/"
 	},
 	"scripts": {
-		"build": "node ../../scripts/build-np-core.cjs",
-		"pretest": "npm run build",
-		"pretest-cov": "npm run build",
-		"test": "mocha \"test/*/*.test.js\"",
-		"test-cov": "c8 --reporter=text --reporter=lcov mocha \"test/*/*.test.js\"",
-		"ci": "npm run test-cov"
+		"build": "node ../../scripts/build/np-core.cjs",
+		"test": "pnpm run build && mocha \"test/*/*.test.js\"",
+		"test-cov": "pnpm run build && c8 --reporter=text --reporter=lcov mocha \"test/*/*.test.js\"",
+		"ci": "pnpm run test-cov",
+		"prepack": "pnpm run build && node ../../scripts/build/shrinkwrap.mjs ."
 	},
 	"dependencies": {
 		"@zkochan/cmd-shim": "^6.0.0",

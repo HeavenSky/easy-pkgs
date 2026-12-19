@@ -6,18 +6,18 @@
 
 ## 安装本地构建的扩展
 
-想试用还没发布的改动，请在仓库的 `packages/easy-graph` 目录下使用 Node.js 24 和 npm。
+想试用还没发布的改动，请在仓库的 `packages/easy-graph` 目录下使用 Node.js 24 和 pnpm。
 
 1. 按锁文件安装依赖：
 
     ```sh
-    npm ci
+    pnpm install --frozen-lockfile
     ```
 
 2. 构建扩展，在输出的 `artifact:` 一行找到 VSIX 文件路径。
 
     ```sh
-    npm run package
+    pnpm run package
     ```
 
 3. 在扩展视图里打开“更多操作”菜单，选择从 VSIX 安装（**Install from VSIX...**），选中上一步生成的文件。安装后，在已安装的扩展中查找 Easy Graph。

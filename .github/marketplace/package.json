@@ -1,0 +1,8 @@
+{
+	"name": "extension-market-tools",
+	"private": true,
+	"dependencies": {
+		"@vscode/vsce": "4.1.1",
+		"ovsx": "1.5.0"
+	}
+}

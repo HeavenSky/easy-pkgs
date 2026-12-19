@@ -10,26 +10,26 @@
 在 `packages/easy-comb` 下运行：
 
 ```bash
-npm install
-npm test               # mocha
-npm run typecheck      # tsc
-npm run build          # 编译到 dist/
+pnpm install --frozen-lockfile
+pnpm test               # mocha
+pnpm run typecheck      # tsc
+pnpm run build          # 编译到 dist/
 ```
 
 ## 运行官方测试集
 
 WPT、css-parsing-tests、sass-spec、less.js 这几套官方测试集用来检验：格式化不崩溃，重复运行结果不变，编译产物不变。
 
-1. 在 `packages/_official_style_suites` 下安装这项检查所需的依赖：
+1. 在仓库根目录安装工作区依赖：
 
     ```bash
-    npm ci
+    pnpm install --frozen-lockfile
     ```
 
 2. 在 `packages/easy-comb` 下运行检查：
 
     ```bash
-    npm run test:official
+    pnpm run test:official
     ```
 
     首次运行会把各测试集按[固定版本](../../../_official_style_suites/suites.json)下载到仓库根目录的 `.cache/official/`。
@@ -40,7 +40,7 @@ WPT、css-parsing-tests、sass-spec、less.js 这几套官方测试集用来检�
 内置顺序 [src/config/sort-order.ts](../../src/config/sort-order.ts) 由 [scripts/sort-order.ts](../../scripts/sort-order.ts) 生成，不要手改。
 
 ```bash
-npm run sort-order                    # 升级数据源后重新生成
+pnpm run sort-order                    # 升级数据源后重新生成
 node scripts/sort-order.ts --check    # 检查已提交的列表是否最新
 ```
 
@@ -48,7 +48,7 @@ node scripts/sort-order.ts --check    # 检查已提交的列表是否最新
 
 ## 用上解析器的修复
 
-easy-comb 依赖已发布的 [easy-gonz](../../../easy-gonz/README.md) 包。要发布解析器的修复，先发布 easy-gonz 新版本，再提高 `package.json` 中 `easy-gonz` 的版本范围并执行 `npm install`。
+easy-comb 依赖已发布的 [easy-gonz](../../../easy-gonz/README.md) 包。要发布解析器的修复，先发布 easy-gonz 新版本，再提高 `package.json` 中 `easy-gonz` 的版本范围并执行 `pnpm install`。
 
 ## 致谢
 

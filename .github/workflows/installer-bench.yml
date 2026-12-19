@@ -6,9 +6,13 @@ on:
             - "packages/_official_np_core/**"
             - "packages/easy-np/**"
             - "packages/easy-npd/**"
-            - "scripts/bench-*.mjs"
-            - "scripts/bench-np-stages.cjs"
-            - "scripts/check-np-equivalence.mjs"
+            - "scripts/bench/**"
+            - "scripts/check/check-np-equivalence.mjs"
+            - "scripts/check/check-np-project.mjs"
+            - "scripts/build/np-core.cjs"
+            - "pnpm-lock.yaml"
+            - "pnpm-workspace.yaml"
+            - ".github/actions/pnpm-install/**"
             - ".github/workflows/installer-bench.yml"
     workflow_dispatch:
 
@@ -30,17 +34,14 @@ jobs:
             - uses: actions/checkout@v7
               with:
                   persist-credentials: false
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 24.x
-            - run: npm run install:all -- easy-np easy-npd
-            - run: npm run build -- easy-np easy-npd
+            - uses: ./.github/actions/pnpm-install
+            - run: pnpm --filter easy-np --filter easy-npd run build
             - name: 对照增量与完整安装
               run: |
                   mkdir results
-                  node scripts/check-np-equivalence.mjs > results/equivalence.json
+                  node scripts/check/check-np-equivalence.mjs > results/equivalence.json
             - name: 验证只解析、增量、故障恢复和跨项目复用
-              run: node scripts/bench-np-matrix.mjs > results/matrix.json
+              run: node scripts/bench/bench-np-matrix.mjs > results/matrix.json
             - uses: actions/upload-artifact@v7
               if: always()
               with:
@@ -67,49 +68,30 @@ jobs:
                   ref: fcceb37e866f6af1d3710b38cabca6818dcd4ac3
                   path: .bench-base
                   persist-credentials: false
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 24.x
+            - uses: ./.github/actions/pnpm-install
+            # 对照组检出的是迁移前的固定提交, 使用该提交自己的 npm 脚本.
             - run: npm run install:all -- easy-np easy-npd
               working-directory: .bench-base
-            - run: npm run install:all -- easy-np easy-npd
-            - run: npm run build -- easy-np easy-npd
+            - run: pnpm --filter easy-np --filter easy-npd run build
             - name: 记录运行环境和对照版本
               run: |
                   mkdir results
                   { git -C .bench-base rev-parse HEAD; git rev-parse HEAD; node -v; npm -v; uname -smr; df -h .; } > results/environment.txt
             - name: 交替测量冷装、仅锁、暖重建、原地重跑并验证双向离线互读
-              run: node scripts/bench-installers.mjs .bench-base . > results/paired.json
+              run: node scripts/bench/bench-installers.mjs .bench-base . > results/paired.json
             - name: 解压、普通复制和强制克隆对照
-              run: node scripts/bench-np-store.mjs > results/store.json
+              run: node scripts/bench/bench-np-store.mjs > results/store.json
             - name: Linux 跨卷复制验证
               if: runner.os == 'Linux'
               working-directory: /dev/shm
-              run: |
-                  node "$GITHUB_WORKSPACE/scripts/bench-np-store.mjs" > "$GITHUB_WORKSPACE/results/cross.json"
-                  node -e 'require("assert")(require(process.env.GITHUB_WORKSPACE+"/results/cross.json").crossVolume)'
+              run: node "$GITHUB_WORKSPACE/scripts/bench/bench-np-store.mjs" > "$GITHUB_WORKSPACE/results/cross.json"
             - name: 在独立 Btrfs 临时卷上验证真实安装使用 reflink
               if: runner.os == 'Linux'
-              run: |
-                  command -v mkfs.btrfs || (sudo apt-get update -qq && sudo apt-get install -y btrfs-progs)
-                  image=$(mktemp "$RUNNER_TEMP/np-clone.XXXXXXXX")
-                  volume=$(mktemp -d "$RUNNER_TEMP/np-volume.XXXXXXXX")
-                  truncate -s 3G "$image"
-                  mkfs.btrfs -q "$image"
-                  sudo mount -o loop,nodev,nosuid "$image" "$volume"
-                  trap 'sudo umount "$volume"' EXIT
-                  sudo chown "$(id -u):$(id -g)" "$volume"
-                  TMPDIR="$volume" node --test --test-name-pattern 原始树 scripts/check-np-project.mjs
-                  (cd "$volume"; TMPDIR="$volume" node "$GITHUB_WORKSPACE/scripts/bench-np-store.mjs") > results/reflink.json
-                  node -e 'const results=require("./results/reflink.json"); for(const size of ["many","large"]) require("assert")(results[size].medianMs.clone > 0)'
-                  TMPDIR="$volume" node scripts/bench-np-project.mjs > results/project-btrfs.json
-                  node -e 'const rows=require("./results/project-btrfs.json").profiles.filter(r=>r.mode==="expanded" && r.phase==="P4"); require("assert")(rows.length===2 && rows.every(r=>r.copies.clone>0))'
+              run: bash scripts/bench/reflink.sh
             - name: 固定项目生产依赖图, 七轮对比基线、共享解压树与默认压缩包模式
-              run: node scripts/bench-np-project.mjs > results/project.json
+              run: node scripts/bench/bench-np-project.mjs > results/project.json
             - name: 显示各组中位数、范围和克隆支持情况
-              run: |
-                  node -e 'for (const name of ["paired","project"]) console.table(require("./results/"+name+".json").summary)'
-                  node -e 'for (const s of ["many","large"]) {const row=require("./results/store.json")[s]; console.log(s,row.medianMs,row.cloneError||"clone supported")}'
+              run: node scripts/bench/report.mjs
             - uses: actions/upload-artifact@v7
               if: always()
               with:

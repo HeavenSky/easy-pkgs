@@ -71,7 +71,7 @@ export const createDebugApi = (ctx: DebugApiContext) => {
 		history,
 		rules: () => redactRules.get().fields,
 	});
-	const router = express.Router();
+	const router: express.Router = express.Router();
 	const changed = () => ctx.emit("debug");
 	const idParam = (req: Req, name = "id") => decodeId(req.params[name]);
 

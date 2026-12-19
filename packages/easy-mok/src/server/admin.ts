@@ -88,7 +88,7 @@ export interface AdminContext {
 export const createAdmin = (ctx: AdminContext) => {
 	const { registry, store, journal, events, fileStore } = ctx;
 	const debugDir = ctx.debugDir || path.join(ctx.folder, DEBUG_DIR);
-	const router = express.Router();
+	const router: express.Router = express.Router();
 	const changed = (scope: string) => events.emit("changed", { scope });
 
 	const routeOf = (id: string) => {

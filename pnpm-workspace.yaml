@@ -1,0 +1,11 @@
+packages:
+    - packages/*
+    - apps/*
+
+# 下划线开头的私有包只用显式别名, 避免移除时 pnpm 把旧提升链接当成非法依赖名.
+hoistWorkspacePackages: false
+
+allowBuilds:
+    "@parcel/watcher": true
+    "@vscode/vsce-sign": true
+    esbuild: true

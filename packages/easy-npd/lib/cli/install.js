@@ -462,13 +462,11 @@ async function main(
 				if (await utils.exists(nodeModulesDir)) {
 					const dirs = await fs.readdir(nodeModulesDir);
 					// ignore [ '.bin', 'node' ], it will install first by https://github.com/cnpm/nodeinstall
-					if (
-						!(
-							dirs.length === 2 &&
-							dirs.indexOf(".bin") >= 0 &&
-							dirs.indexOf("node") >= 0
-						)
-					) {
+					if (!(
+						dirs.length === 2 &&
+						dirs.indexOf(".bin") >= 0 &&
+						dirs.indexOf("node") >= 0
+					)) {
 						console.error(
 							chalk.yellow(
 								`npd WARN node_modules exists: ${nodeModulesDir}, contains ${dirs.length} dirs`

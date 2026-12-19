@@ -5,7 +5,7 @@ const path = require("path");
 const assert = require("assert");
 const fs = require("fs/promises");
 const helper = require("../support/helper");
-const installPeerTree = require("../../../../test/support/install-peer-tree.cjs");
+const installPeerTree = require("../../../_official_np_core/test/install-peer-tree.cjs");
 const { existsSync } = require("../../lib/utils");
 
 describe("test/deps/peer.test.js", () => {

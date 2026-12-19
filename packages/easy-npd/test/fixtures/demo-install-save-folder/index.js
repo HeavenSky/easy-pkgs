@@ -1,10 +1,5 @@
 'use strict';
 
-console.log(
-  require.resolve('express'),
-  !!require('express'),
-  require.resolve('koa'),
-  !!require('koa'),
-  require.resolve('@rstacruz/tap-spec'),
-  !!require('@rstacruz/tap-spec')
-);
+for (const name of ['debug', 'bytes', '@babel/helper-validator-identifier']) {
+  console.log(require.resolve(name), !!require(name));
+}

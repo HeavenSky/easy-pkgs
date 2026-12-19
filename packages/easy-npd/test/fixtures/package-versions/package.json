@@ -1,6 +1,6 @@
 {
   "name": "package-versions",
   "dependencies": {
-    "egg": "1"
+    "debug": "4"
   }
 }

@@ -24,8 +24,10 @@ describe("test/resolution/package-versions.test.js", () => {
 		const packageVersions = await helper.readJSON(
 			path.join(root, "node_modules/.package_versions.json")
 		);
-		assert(packageVersions.egg.length === 1);
-		const eggPackage = await helper.readJSON(path.join(root, "node_modules/egg/package.json"));
-		assert(eggPackage.version === packageVersions.egg[0]);
+		assert(packageVersions.debug.length === 1);
+		const debugPackage = await helper.readJSON(
+			path.join(root, "node_modules/debug/package.json")
+		);
+		assert(debugPackage.version === packageVersions.debug[0]);
 	});
 });

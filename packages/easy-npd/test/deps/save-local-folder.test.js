@@ -14,55 +14,21 @@ describe("test/deps/save-local-folder.test.js", () => {
 	beforeEach(cleanup);
 	afterEach(cleanup);
 
-	it("should save to dependencies by default", async () => {
-		await coffee.fork(helper.npminstall, [demo], { cwd: root }).expect("code", 0).end();
-
-		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert.equal(pkg.dependencies.demo, "^1.0.0");
-		assert(await exists(path.join(root, "node_modules/demo")));
-	});
-
-	it("should --write=dev install work", async () => {
-		await coffee
-			.fork(helper.npminstall, ["--write=dev", demo], { cwd: root })
-			.expect("code", 0)
-			.end();
-
-		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert.equal(pkg.devDependencies.demo, "^1.0.0");
-		assert(await exists(path.join(root, "node_modules/demo")));
-	});
-
-	it("should --write=client install work", async () => {
-		await coffee
-			.fork(helper.npminstall, ["--write=client", demo], { cwd: root })
-			.expect("code", 0)
-			.end();
-
-		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert.equal(pkg.clientDependencies.demo, "^1.0.0");
-		assert(await exists(path.join(root, "node_modules/demo")));
-	});
-
-	it("should --write=build --write-exact install work", async () => {
-		await coffee
-			.fork(helper.npminstall, ["--write=build", "--write-exact", demo], { cwd: root })
-			.expect("code", 0)
-			.end();
-
-		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert.equal(pkg.buildDependencies.demo, "1.0.0");
-		assert(await exists(path.join(root, "node_modules/demo")));
-	});
-
-	it("should --write=isomorphic install work", async () => {
-		await coffee
-			.fork(helper.npminstall, ["--write=isomorphic", demo], { cwd: root })
-			.expect("code", 0)
-			.end();
-
-		const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
-		assert.equal(pkg.isomorphicDependencies.demo, "^1.0.0");
-		assert(await exists(path.join(root, "node_modules/demo")));
-	});
+	for (const [field, args, version] of [
+		["dependencies", [], "^1.0.0"],
+		["devDependencies", ["--write=dev"], "^1.0.0"],
+		["clientDependencies", ["--write=client"], "^1.0.0"],
+		["buildDependencies", ["--write=build", "--write-exact"], "1.0.0"],
+		["isomorphicDependencies", ["--write=isomorphic"], "^1.0.0"],
+	]) {
+		it(`本地目录安装到 ${field} 并保存版本 ${version}`, async () => {
+			await coffee
+				.fork(helper.npminstall, [...args, demo], { cwd: root })
+				.expect("code", 0)
+				.end();
+			const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json")));
+			assert.strictEqual(pkg[field].demo, version);
+			assert(await exists(path.join(root, "node_modules/demo")));
+		});
+	}
 });

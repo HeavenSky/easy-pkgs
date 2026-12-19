@@ -296,6 +296,68 @@ test("并发安装按项目隔离, 同一库跨批复用连接, 最后一个使�
 	assert.throws(() => opened.mock.calls[2].result.exec("SELECT 1"));
 });
 
+test("慢提交只合并同一项目的物化写入, 提交失败时整批回滚", { timeout: 5000 }, async t => {
+	const { default: state } = await import("../packages/_official_np_core/store/state.js");
+	const { default: sql } = await import("../packages/_official_np_core/store/sqlite.js");
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-pressure-")));
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	const adapter = state.create(dir => ({ store: path.dirname(dir), key: path.basename(dir) }));
+	const a = path.join(root, "a", "one");
+	const other = path.join(root, "b", "other");
+	const two = path.join(root, "a", "two");
+	const open = sql.open;
+	const pause = new Int32Array(new SharedArrayBuffer(4));
+	let commits = 0;
+	let reject = false;
+	t.mock.method(sql, "open", (...args) => {
+		const db = open(...args);
+		const exec = db.exec;
+		db.exec = query => {
+			if (query === "COMMIT" && args[0] === path.dirname(a)) {
+				if (reject) throw new Error("模拟提交失败");
+				commits++;
+				Atomics.wait(pause, 0, 0, 3);
+			}
+			return exec(query);
+		};
+		return db;
+	});
+	await sql.withPool(async () => {
+		for (let i = 0; i < 3; i++) await adapter.reset(a);
+		const timers = [];
+		const later = globalThis.setTimeout;
+		t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => {
+			if (ms === 2) return timers.push(fn);
+			return later(fn, ms, ...args);
+		});
+		// 用确定的事件循环边界把两个请求分开, 不依赖测试机计时精度.
+		t.mock.method(fs.promises, "realpath", async name => name);
+		const tick = () => new Promise(resolve => setImmediate(resolve));
+		const first = adapter.update(a, { done: true });
+		await tick();
+		assert.equal(timers.length, 1);
+		await adapter.reset(other);
+		assert.equal((await adapter.get(a)).done, false);
+		const second = adapter.update(two, { done: true });
+		await tick();
+		assert.equal(timers.length, 1);
+		timers.shift()();
+		await Promise.all([first, second]);
+		assert.equal(commits, 4);
+		await adapter.update(a, { stage: "install" });
+		assert.equal(timers.length, 0);
+		reject = true;
+		const failed = [a, two].map(dir =>
+			assert.rejects(adapter.reset(dir), { code: "NP_STATE" })
+		);
+		await tick();
+		timers.shift()();
+		await Promise.all(failed);
+		assert.deepEqual(await adapter.get(a), { done: true, stage: "install" });
+		assert.equal((await adapter.get(two)).done, true);
+	});
+});
+
 test("已有非安装器数据库时, 明确失败且不覆盖原文件", async t => {
 	const { default: origin } = await import("../packages/_official_np_core/store/origin.js");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "np-origin-"));

@@ -210,8 +210,10 @@ exports.release = () => {
 	if (failure) throw failure;
 };
 
+exports.commitSamples = () => pool.scopes.getStore()?.commitSamples;
+
 exports.withPool = work =>
-	pool.scopes.run({ files: new Set() }, async () => {
+	pool.scopes.run({ files: new Set(), commitSamples: new Map() }, async () => {
 		try {
 			return await work();
 		} finally {

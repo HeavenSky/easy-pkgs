@@ -49,14 +49,26 @@ function failure(cause) {
 	return error;
 }
 
-function access(store, write, fn, recover = true) {
+const SLOW_COMMIT_NS = 1000000n;
+const BATCH_DELAY_MS = 2;
+const SLOW_SAMPLES = 3;
+
+function access(store, write, fn, recover = true, samples) {
 	let db;
 	try {
 		db = database(store, write, recover);
 		if (!db) return;
 		if (write) db.exec("BEGIN IMMEDIATE");
 		const result = fn(db);
-		if (write) db.exec("COMMIT");
+		if (write) {
+			const start = samples && process.hrtime.bigint();
+			db.exec("COMMIT");
+			if (samples) {
+				const slow = process.hrtime.bigint() - start >= SLOW_COMMIT_NS;
+				const score = (samples.get(store) || 0) + (slow ? 1 : -1);
+				samples.set(store, Math.max(0, Math.min(SLOW_SAMPLES * 2, score)));
+			}
+		}
 		return result;
 	} catch (err) {
 		if (write && db) {
@@ -73,24 +85,33 @@ function access(store, write, fn, recover = true) {
 
 const batches = new Map();
 
-// 写入只在 COMMIT 后确认. 一个事件循环里的同卷操作共用连接, 不跨脚本或网络等待持锁.
-function queue(store, write, apply) {
+// 只有物化写入可主动等待合批. 计时在 BEGIN 前结束, 不持锁等待, 提交前不确认.
+function queue(store, write, apply, materializing = false) {
 	const key = (write ? "w:" : "r:") + store;
 	let batch = batches.get(key);
 	if (!batch) {
 		batch = [];
 		batches.set(key, batch);
-		setImmediate(() => {
+		const samples = materializing && sqlite.commitSamples();
+		const flush = () => {
 			batches.delete(key);
 			try {
-				access(store, write, db => {
-					for (const job of batch) job.result = job.apply(db.prepare);
-				});
+				access(
+					store,
+					write,
+					db => {
+						for (const job of batch) job.result = job.apply(db.prepare);
+					},
+					true,
+					samples
+				);
 				for (const job of batch) job.resolve(job.result);
 			} catch (error) {
 				for (const job of batch) job.reject(error);
 			}
-		});
+		};
+		if (samples && samples.get(store) >= SLOW_SAMPLES) setTimeout(flush, BATCH_DELAY_MS);
+		else setImmediate(flush);
 	}
 	return new Promise((resolve, reject) => batch.push({ apply, resolve, reject }));
 }
@@ -150,9 +171,9 @@ exports.create = locate => {
 		});
 		return locate(real);
 	}
-	async function run(dir, write, fn) {
+	async function run(dir, write, fn, materializing = false) {
 		const item = await location(dir);
-		if (item) return queue(item.store, write, prepare => fn(prepare, item.key));
+		if (item) return queue(item.store, write, prepare => fn(prepare, item.key), materializing);
 	}
 	// 先解析完路径再统一入队, 避免 realpath 分批返回时把同一阶段拆成许多小事务.
 	async function stages(dirs, apply) {
@@ -172,10 +193,15 @@ exports.create = locate => {
 				if (record && origin.digest(record) === record.id) return record;
 			}),
 		update: (dir, patch) =>
-			run(dir, true, (prepare, key) => {
-				put(prepare, key, { ...read(prepare, key), ...patch });
-			}),
-		reset: dir => run(dir, true, (prepare, key) => put(prepare, key, { done: false })),
+			run(
+				dir,
+				true,
+				(prepare, key) => {
+					put(prepare, key, { ...read(prepare, key), ...patch });
+				},
+				patch.done === true
+			),
+		reset: dir => run(dir, true, (prepare, key) => put(prepare, key, { done: false }), true),
 		finishSkipped: (tasks, stage, skipped) =>
 			stages(
 				tasks.map(task => task.dir),

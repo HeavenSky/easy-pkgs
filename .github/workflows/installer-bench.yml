@@ -8,6 +8,7 @@ on:
             - "packages/easy-npd/**"
             - "scripts/bench-*.mjs"
             - "scripts/bench-np-stages.cjs"
+            - "scripts/check-np-equivalence.mjs"
             - ".github/workflows/installer-bench.yml"
     workflow_dispatch:
 
@@ -15,6 +16,38 @@ permissions:
     contents: read
 
 jobs:
+    matrix:
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, macos-latest, windows-latest]
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.x
+            - run: npm run install:all -- easy-np easy-npd
+            - run: npm run build -- easy-np easy-npd
+            - name: 对照增量与完整安装
+              run: |
+                  mkdir results
+                  node scripts/check-np-equivalence.mjs > results/equivalence.json
+            - name: 验证只解析、增量、故障恢复和跨项目复用
+              run: node scripts/bench-np-matrix.mjs > results/matrix.json
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: installer-matrix-${{ matrix.os }}
+                  path: results/
+                  retention-days: 14
+
     compare:
         runs-on: ${{ matrix.os }}
         timeout-minutes: 45

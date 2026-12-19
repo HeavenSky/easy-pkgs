@@ -29,6 +29,21 @@ function measure(target, key, stage) {
 	target[key] = Object.assign(timed, original);
 }
 
+if (process.env.NP_BENCH_ALLOWED) {
+	const select = require.resolve(path.join(lib, "_core/registry/metadata"));
+	require(select);
+	measure(require.cache[select], "exports", "selectMetadata");
+	const file = require.resolve(path.join(lib, "get"));
+	const original = require(file);
+	const allowed = new Set(JSON.parse(process.env.NP_BENCH_ALLOWED));
+	require.cache[file].exports = Object.assign((url, ...args) => {
+		if (!allowed.has(new URL(url).origin)) throw new Error("基准禁止非 fixture 网络请求");
+		if (process.env.NP_BENCH_FAILURE && String(url).includes("/-/"))
+			args[0] = { ...args[0], retry: 0 };
+		return original(url, ...args);
+	}, original);
+}
+
 const utils = require(path.join(lib, "utils"));
 const lock = require(path.join(lib, "np_lock"));
 measure(utils, "unpack", "unpack");
@@ -37,6 +52,15 @@ measure(lock, "write", "lockWrite");
 const download = require.resolve(path.join(lib, "download/npm"));
 require(download);
 measure(require.cache[download], "exports", "registry");
+if (process.env.NP_BENCH_PUBLIC) {
+	const raw = require(path.join(lib, "_core/store/raw"));
+	const eligible = raw.eligible;
+	raw.eligible = (pkg, options, registry, sources) =>
+		eligible(pkg, options, registry, {
+			...sources,
+			fixture: { prefixes: [process.env.NP_BENCH_PUBLIC] },
+		});
+}
 measure(require(lib), "installLocal", "install");
 process.on("exit", () => {
 	const { userCPUTime, systemCPUTime, maxRSS } = process.resourceUsage();
@@ -44,3 +68,23 @@ process.on("exit", () => {
 		"NP_BENCH " + JSON.stringify({ stages, copies, userCPUTime, systemCPUTime, maxRSS })
 	);
 });
+
+// 等价性检查只在独立子进程中旁路增量, 不修改安装器源码.
+if (process.env.NP_EQUIVALENCE) {
+	const file = require.resolve(path.join(lib, "_core/plan/incremental"));
+	const original = require(file);
+	require.cache[file].exports = async (...args) => {
+		const result =
+			process.env.NP_EQUIVALENCE === "full"
+				? { skip: new Set(), save: () => {} }
+				: await original(...args);
+		console.error(
+			"NP_EQUIVALENCE " +
+				JSON.stringify({
+					skip: result.skip.size,
+					full: process.env.NP_EQUIVALENCE === "full",
+				})
+		);
+		return result;
+	};
+}

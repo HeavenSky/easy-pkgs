@@ -89,68 +89,69 @@ jobs:
             - run: npm run typecheck --if-present
             - run: npm test
             - run: npm run build --if-present
-
-    # Node 24 安装和构建, 目标版本只运行各包的 test:compat.
-    easy-ie8-compat:
-        runs-on: ubuntu-latest
-        timeout-minutes: 10
-        strategy:
-            fail-fast: false
-            matrix:
-                node-version: ["14.19.3", "16.0.0", 24]
-        env:
-            PACKAGE: easy-ie8
-        defaults: &compat-dir
-            run:
-                working-directory: packages/${{ env.PACKAGE }}
-        steps: &compat
-            - uses: actions/checkout@v7
-            - uses: ./.github/actions/npm-ci
+            # 复用 Node 24 生成的产物. setup-node 只切换运行时, 不在旧版 Node 下重新安装开发依赖.
+            - if: matrix.package == 'easy-ie8'
+              run: npm run test:compat
+            - if: matrix.package == 'easy-ie8' || matrix.package == 'easy-comb'
+              uses: actions/setup-node@v7
               with:
-                  directory: packages/${{ env.PACKAGE }}
-            - run: npm run build --if-present
-            - uses: actions/setup-node@v7
+                  node-version: "14.19.3"
+            - &compat-early
+              if: matrix.package == 'easy-ie8' || matrix.package == 'easy-comb'
+              run: npm run test:compat
+            - if: matrix.package == 'easy-ie8' || matrix.package == 'easy-comb'
+              uses: actions/setup-node@v7
               with:
-                  node-version: ${{ matrix.node-version }}
-            - run: npm run test:compat
+                  node-version: "16.0.0"
+            - *compat-early
+            - if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: ${{ matrix.package == 'easy-mok' && '16.17.0' || '16.17' }}
+            - &compat-modern
+              if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+              run: npm run test:compat
+            - if: matrix.package == 'easy-comb'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: "16"
+            - &compat-comb
+              if: matrix.package == 'easy-comb'
+              run: npm run test:compat
+            - if: matrix.package == 'easy-comb'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: "18.3"
+            - *compat-comb
+            - if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: "18"
+            - *compat-modern
+            - if: matrix.package == 'easy-comb' || matrix.package == 'easy-mok'
+              uses: actions/setup-node@v7
+              with:
+                  node-version: "20"
+            - *compat-modern
 
-    easy-comb-compat:
-        runs-on: ubuntu-latest
-        timeout-minutes: 20
-        strategy:
-            fail-fast: false
-            matrix:
-                node-version: ["14.19.3", "16.0.0", "16.17", 16, "18.3", 18, 20]
-        env:
-            PACKAGE: easy-comb
-        defaults: *compat-dir
-        steps: *compat
-
-    easy-mok-compat:
-        runs-on: ubuntu-latest
-        timeout-minutes: 20
-        strategy:
-            fail-fast: false
-            matrix:
-                node-version: ["16.17.0", 18, 20]
-        env:
-            PACKAGE: easy-mok
-        defaults: *compat-dir
-        steps: *compat
-
-    # Node 6 起跑无依赖语料和 CLI, 不依赖 node:test.
+    # 同一 runner 复用镜像层, 仍在每个 Node 版本的独立容器里验证语料和 CLI.
     easy-gonz-compat:
+        needs: discover
         runs-on: ubuntu-latest
         timeout-minutes: 20
         strategy:
             fail-fast: false
             matrix:
-                node-version: [6, 8, 10, 12, 14, 16, 18, 20, 22]
+                versions: ["6 8 10", "12 14 16", "18 20 22"]
         steps:
             - uses: actions/checkout@v7
-            - run: >-
-                  docker run --rm -v "$PWD/packages/easy-gonz:/w:ro" -w /w node:${{ matrix.node-version }}
-                  sh -c 'node test/corpus.js && printf "a{b:c}" | node bin/gonzales.js -s css - > /dev/null'
+            - env:
+                  VERSIONS: ${{ matrix.versions }}
+              run: |
+                  for version in $VERSIONS; do
+                    docker run --rm -v "$PWD/packages/easy-gonz:/w:ro" -w /w "node:$version" \
+                      sh -c 'node test/corpus.js && printf "a{b:c}" | node bin/gonzales.js -s css - > /dev/null'
+                  done
 
     # Node 14 自带的 npm 6 不支持 npx -y, 两个旧版本都全局安装 mocha 10.
     test-legacy-node:

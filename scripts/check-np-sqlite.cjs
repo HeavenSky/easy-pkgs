@@ -23,18 +23,26 @@ async function check() {
 	const file = path.join(store, "state.db");
 	// 模拟首次建库发布后, 另一进程在两次检查之间撤下它的临时名.
 	const temp = file + ".publishing";
+	const identity = fs.lstatSync(file);
 	fs.linkSync(file, temp);
 	const stat = fs.lstatSync;
 	let observed = false;
 	fs.lstatSync = (name, ...args) => {
 		const result = stat(name, ...args);
-		if (!observed && name === file && result.nlink === 2) {
+		// Windows 下 realpath 与临时目录可能使用不同的盘符大小写.
+		if (
+			!observed &&
+			result?.nlink === 2 &&
+			result.dev === identity.dev &&
+			result.ino === identity.ino
+		) {
 			observed = true;
 			fs.unlinkSync(temp);
 		}
 		return result;
 	};
 	try {
+		assert.equal(stat(temp).nlink, 2);
 		await install.update(dir, { stage: "install" });
 		assert.ok(observed);
 	} finally {

@@ -21,6 +21,29 @@ async function check() {
 	fs.mkdirSync(dir, { recursive: true });
 	await install.update(dir, { done: true, stage: "install" });
 	const file = path.join(store, "state.db");
+	// 模拟首次建库发布后, 另一进程在两次检查之间撤下它的临时名.
+	const temp = file + ".publishing";
+	fs.linkSync(file, temp);
+	const stat = fs.lstatSync;
+	let observed = false;
+	fs.lstatSync = (name, ...args) => {
+		const result = stat(name, ...args);
+		if (!observed && name === file && result.nlink === 2) {
+			observed = true;
+			fs.unlinkSync(temp);
+		}
+		return result;
+	};
+	try {
+		await install.update(dir, { stage: "install" });
+		assert.ok(observed);
+	} finally {
+		fs.lstatSync = stat;
+	}
+	fs.linkSync(file, temp);
+	await assert.rejects(install.update(dir, { stage: "postinstall" }), { code: "NP_STATE" });
+	fs.unlinkSync(temp);
+	assert.equal((await install.get(dir)).stage, "install");
 	const child = spawnSync(
 		process.execPath,
 		[

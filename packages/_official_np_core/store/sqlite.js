@@ -121,8 +121,20 @@ function inspect(root, file, wal) {
 		const stat = fs.lstatSync(file + suffix, { throwIfNoEntry: false });
 		if (stat && !valid(stat, false)) return;
 	}
-	const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+	let stat = fs.lstatSync(file, { throwIfNoEntry: false });
 	if (!stat) return null;
+	// 首个写者用 link 发布后到 unlink 临时名之间, 同一文件短暂有两个名字.
+	// 只重读元信息, 不重放事务, 也不允许持久硬链接通过校验.
+	if (stat.isFile() && stat.nlink === 2) {
+		const pause = new Int32Array(new SharedArrayBuffer(4));
+		for (const ms of [1, 2, 4, 8, 16, 32]) {
+			Atomics.wait(pause, 0, 0, ms);
+			const next = fs.lstatSync(file, { throwIfNoEntry: false });
+			if (!next || next.ino !== stat.ino || next.dev !== stat.dev) return;
+			stat = next;
+			if (stat.nlink !== 2) break;
+		}
+	}
 	if (valid(stat, false)) return stat;
 }
 
@@ -133,8 +145,8 @@ function open(root, name, appId, schema, writable, wal = false) {
 	if (!stat) {
 		if (!writable) return;
 		create(file, appId, schema, wal);
-		stat = fs.lstatSync(file);
-		if (!valid(stat, false)) return;
+		stat = inspect(root, file, wal);
+		if (!stat) return;
 	}
 	const db = connect(file, !writable);
 	try {

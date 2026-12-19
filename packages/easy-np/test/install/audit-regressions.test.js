@@ -431,6 +431,7 @@ describe("安装与回收回归", () => {
 				await execNode(
 					process.execPath,
 					[
+						"--unhandled-rejections=strict",
 						"-e",
 						"require(process.argv[1]).update(process.argv[2], { done: true, stage: 'postinstall' })",
 						statePath,

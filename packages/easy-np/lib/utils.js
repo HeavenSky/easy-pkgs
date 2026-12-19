@@ -221,6 +221,7 @@ function setNpmPackageEnv(env, key, value) {
  * Runs an npm script.
  */
 exports.runScript = async (pkgDir, script, globalOptions, runInForeground = false, timeout = 0) => {
+	require("./_core/store/sqlite").release();
 	// merge config.env <= process.env <= options.env
 	const env = {};
 

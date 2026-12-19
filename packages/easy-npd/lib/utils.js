@@ -253,6 +253,7 @@ exports.runsInForeground = (pkgDir, options) =>
 	/[+.]file\.[0-9a-f]{8}@/.test(pkgDir);
 
 exports.runScript = async (pkgDir, script, options) => {
+	require("./_core/store/sqlite").release();
 	// merge config.env <= process.env <= options.env
 	const env = {};
 

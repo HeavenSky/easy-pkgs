@@ -679,6 +679,7 @@ test(
 			path.resolve(import.meta.dirname, "../packages", name, "lib")
 		);
 		const names = ["index-a", "index-b"];
+		const writers = [];
 		for (const name of names) {
 			registry.packages[name] = {};
 			for (const version of ["1.0.0", "1.2.0", "1.3.0"]) {
@@ -707,6 +708,13 @@ test(
 			const lib = process.argv[1];
 			const registry = process.argv[2];
 			const mirror = require(lib+"/mirror");
+			const index = require(lib+"/_core/registry/manifest_index");
+			const flush = index.flush;
+			index.flush = async options => {
+				const pid = await flush(options);
+				if (pid) console.log("index-writer:", pid);
+				return pid;
+			};
 			// 仅在此测试进程把回环地址识别为允许建立索引的匿名公共源.
 			mirror.sourceOf = url => url.startsWith(registry) ? "fixture" : null;
 			require(lib)({root:process.cwd(),cacheDir:process.argv[3],registry,
@@ -728,10 +736,32 @@ test(
 				read(path.join(cwd, "node_modules", name, "package.json")).version,
 				"1.2.0"
 			);
+			const pid = result.stdout.match(/index-writer: (\d+)/)?.[1];
+			if (pid) writers.push(pid);
 			return (result.stdout + result.stderr).includes("[cache] hit manifest index:");
 		}
-		await Promise.all(names.map((name, i) => install(i, name, false)));
 		const supported = !!process.versions.sqlite && !!process.getBuiltinModule;
+		// 等两个独立进程都投递完再放行, 不能靠进程启动速度碰巧重叠.
+		const inbox = path.join(cache, ".np-index-v1");
+		fs.mkdirSync(inbox, { recursive: true, mode: 0o700 });
+		const raw = createRequire(import.meta.url)(libs[0] + "/_core/store/raw");
+		const release = await raw.claim(path.join(inbox, "start.lock"));
+		const installs = names.map((name, i) => install(i, name, false));
+		try {
+			const deadline = Date.now() + 4000;
+			while (supported && Date.now() < deadline) {
+				const ready = fs
+					.readdirSync(inbox)
+					.filter(id => fs.existsSync(path.join(inbox, id, "ready")));
+				if (ready.length === names.length) break;
+				await new Promise(resolve => setTimeout(resolve, 20));
+			}
+		} finally {
+			release();
+		}
+		await Promise.all(installs);
+		assert.equal(writers.length, supported ? names.length : 0);
+		assert.equal(new Set(writers).size, supported ? 1 : 0);
 		assert.equal(fs.existsSync(file), supported);
 		for (const [i, name] of names.entries())
 			assert.equal(await install(1 - i, name, true), supported);

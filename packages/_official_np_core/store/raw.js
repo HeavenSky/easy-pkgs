@@ -104,10 +104,11 @@ function hit(entry, pkg, miss) {
 
 exports.inspect = hit;
 
-async function claim(lock) {
+async function claim(lock, completed) {
 	const owner = path.join(lock, process.pid + "-" + randomUUID());
 	const deadline = Date.now() + 5000;
 	for (;;) {
+		if (completed?.()) return;
 		try {
 			fs.mkdirSync(lock, { mode: 0o700 });
 			fs.writeFileSync(owner, "", { flag: "wx" });

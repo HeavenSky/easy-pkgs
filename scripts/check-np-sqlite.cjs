@@ -11,7 +11,8 @@ const { createRequire } = require("module");
 const load = createRequire(path.resolve("package.json"));
 const install = load("./lib/install_state");
 const index = load("./lib/_core/registry/manifest_index");
-const { portable } = load("./lib/_core/store/sqlite");
+const sqlite = load("./lib/_core/store/sqlite");
+const { portable } = sqlite;
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-sql-")));
 
 async function check() {
@@ -35,17 +36,19 @@ async function check() {
 	);
 	assert.ifError(child.error);
 	assert.match(child.stdout, /pending/);
-	assert.equal((await install.get(dir)).stage, "install");
-	await install.update(dir, { stage: "postinstall" });
-	const db = portable(file, false);
-	try {
-		assert.equal(db.prepare("SELECT stage FROM instances").get().stage, "postinstall");
-		assert.equal(db.prepare("PRAGMA disk.integrity_check").get().integrity_check, "ok");
-		db.exec("UPDATE instances SET stage=NULL");
-	} finally {
-		db.close();
-	}
-	assert.equal((await install.get(dir)).stage, undefined);
+	await sqlite.withPool(async () => {
+		assert.equal((await install.get(dir)).stage, "install");
+		await install.update(dir, { stage: "postinstall" });
+		const db = portable(file, false);
+		try {
+			assert.equal(db.prepare("SELECT stage FROM instances").get().stage, "postinstall");
+			assert.equal(db.prepare("PRAGMA disk.integrity_check").get().integrity_check, "ok");
+			db.exec("UPDATE instances SET stage=NULL");
+		} finally {
+			db.close();
+		}
+		assert.equal((await install.get(dir)).stage, undefined);
+	});
 	const reader = portable(file, true);
 	try {
 		assert.throws(() => reader.exec("DELETE FROM instances"), /readonly/i);
@@ -69,8 +72,27 @@ async function check() {
 	];
 	await index.write(json, { manifests, expired: Date.now() }, ...args);
 	assert.ok(await index.flush(options));
-	const cached = index.read(json, fs.readFileSync(json), ...args);
-	assert.equal(cached.manifests.versions[pkg.version].description, pkg.description);
+	const open = sqlite.open;
+	let readers = 0;
+	sqlite.open = (...params) => {
+		if (params[1] === "np.db") {
+			assert.equal(params[4], false);
+			readers++;
+		}
+		return open(...params);
+	};
+	try {
+		await sqlite.withPool(async () => {
+			const bytes = fs.readFileSync(json);
+			const stale = Buffer.concat([bytes, Buffer.from(" ")]);
+			assert.equal(index.read(json, stale, ...args), undefined);
+			const cached = index.read(json, bytes, ...args);
+			assert.equal(cached.manifests.versions[pkg.version].description, pkg.description);
+			assert.equal(readers, 1);
+		});
+	} finally {
+		sqlite.open = open;
+	}
 	assert.ok(fs.statSync(path.join(tmp, "np.db")).size);
 	const driver = process.getBuiltinModule?.("node:sqlite") ? "node:sqlite" : "libsql";
 	console.log(process.platform, process.version, driver, "state.db / np.db OK");

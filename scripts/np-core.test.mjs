@@ -201,6 +201,41 @@ test("争抢写锁时前一个持有者刚好释放, 当前进程能重新取得
 	assert.ok(!fs.existsSync(lock));
 });
 
+test("并发安装按项目隔离, 同一库跨批复用连接, 最后一个使用者退出才关闭", async t => {
+	const { default: state } = await import("../packages/_official_np_core/store/state.js");
+	const { default: sql } = await import("../packages/_official_np_core/store/sqlite.js");
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "np-pool-")));
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	const adapter = state.create(dir => ({ store: path.dirname(dir), key: path.basename(dir) }));
+	const a = path.join(root, "a", "sample");
+	const b = path.join(root, "b", "sample");
+	const opened = t.mock.method(sql, "open");
+	await sql.withPool(async () => {
+		await adapter.update(a, { done: true, stage: "deps" });
+		const close = t.mock.method(opened.mock.calls[0].result, "close");
+		await sql.withPool(async () => {
+			await adapter.update(a, { stage: "postinstall" });
+			await adapter.update(b, { stage: "install" });
+			assert.equal((await adapter.get(b)).stage, "install");
+		});
+		assert.equal(close.mock.callCount(), 0);
+		assert.deepEqual(await adapter.get(a), { done: true, stage: "postinstall" });
+		assert.equal(opened.mock.callCount(), 2);
+	});
+	for (const { result } of opened.mock.calls) {
+		assert.throws(() => result.exec("SELECT 1"));
+	}
+	await assert.rejects(
+		sql.withPool(async () => {
+			await adapter.get(a);
+			throw new Error("cancelled");
+		}),
+		/cancelled/
+	);
+	assert.equal(opened.mock.callCount(), 3);
+	assert.throws(() => opened.mock.calls[2].result.exec("SELECT 1"));
+});
+
 test("已有非安装器数据库时, 明确失败且不覆盖原文件", async t => {
 	const { default: origin } = await import("../packages/_official_np_core/store/origin.js");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "np-origin-"));

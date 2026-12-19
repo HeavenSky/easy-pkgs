@@ -31,7 +31,8 @@ function database(store, write, recover) {
 	else if (!fs.existsSync(path.join(store, "state.db"))) return;
 	// 崩溃或磁盘满后恢复热日志需要写权限. doctor 等只读查询不能发起恢复.
 	const journal = recover && fs.existsSync(path.join(store, "state.db-journal"));
-	const db = sqlite.open(store, "state.db", 0x4e505332, schema, write || journal);
+	const open = recover ? sqlite.acquire : sqlite.open;
+	const db = open(store, "state.db", 0x4e505332, schema, write || journal);
 	if (!db) throw new Error("Unexpected or unsafe state.db");
 	return db;
 }
@@ -63,6 +64,7 @@ function access(store, write, fn, recover = true) {
 				db.exec("ROLLBACK");
 			} catch {}
 		}
+		db?.discard?.();
 		throw failure(err);
 	} finally {
 		db?.close();
@@ -82,12 +84,7 @@ function queue(store, write, apply) {
 			batches.delete(key);
 			try {
 				access(store, write, db => {
-					const statements = new Map();
-					const prepare = sql => {
-						if (!statements.has(sql)) statements.set(sql, db.prepare(sql));
-						return statements.get(sql);
-					};
-					for (const job of batch) job.result = job.apply(prepare);
+					for (const job of batch) job.result = job.apply(db.prepare);
 				});
 				for (const job of batch) job.resolve(job.result);
 			} catch (error) {
@@ -157,6 +154,15 @@ exports.create = locate => {
 		const item = await location(dir);
 		if (item) return queue(item.store, write, prepare => fn(prepare, item.key));
 	}
+	// 先解析完路径再统一入队, 避免 realpath 分批返回时把同一阶段拆成许多小事务.
+	async function stages(dirs, apply) {
+		const items = await Promise.all([...dirs].map(location));
+		await Promise.all(
+			items.map((item, i) =>
+				item ? queue(item.store, true, prepare => apply(prepare, item.key, i)) : null
+			)
+		);
+	}
 	return {
 		get: dir => run(dir, false, read),
 		origin: dir =>
@@ -170,16 +176,25 @@ exports.create = locate => {
 				put(prepare, key, { ...read(prepare, key), ...patch });
 			}),
 		reset: dir => run(dir, true, (prepare, key) => put(prepare, key, { done: false })),
-		clearStages: dirs =>
-			Promise.all(
-				[...dirs].map(dir =>
-					run(dir, true, (prepare, key) => {
-						prepare(
-							"UPDATE instances SET stage=NULL WHERE id=? AND stage IS NOT NULL"
-						).run(key);
-					})
-				)
+		finishSkipped: (tasks, stage, skipped) =>
+			stages(
+				tasks.map(task => task.dir),
+				(prepare, key, i) => {
+					prepare(`INSERT INTO instances (id, stage, scripts) VALUES (?, ?, ?)
+						ON CONFLICT(id) DO UPDATE SET stage=excluded.stage,
+						scripts=coalesce(excluded.scripts, instances.scripts)`).run(
+						key,
+						stage,
+						skipped[i] ?? null
+					);
+				}
 			),
+		clearStages: dirs =>
+			stages(dirs, (prepare, key) => {
+				prepare("UPDATE instances SET stage=NULL WHERE id=? AND stage IS NOT NULL").run(
+					key
+				);
+			}),
 		keys: store =>
 			access(store, false, db =>
 				db

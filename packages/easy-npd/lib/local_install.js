@@ -100,7 +100,7 @@ module.exports = async (options, context = new Context()) => {
 	}
 
 	try {
-		await _install(options, context);
+		await require("./_core/store/sqlite").withPool(() => _install(options, context));
 	} catch (err) {
 		// 失败汇总由调用方输出, 这里只给一行结论
 		const message =
@@ -215,7 +215,11 @@ async function _install(options, context) {
 			await graph.save();
 		}
 	} finally {
-		await releaseStore?.();
+		try {
+			require("./_core/store/sqlite").release();
+		} finally {
+			await releaseStore?.();
+		}
 	}
 
 	// 根包的 preinstall / install / postinstall 与 npm 7+ 一致在依赖全部安装后运行, 之后是 prepublish / prepare(非 production)

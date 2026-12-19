@@ -21,7 +21,7 @@ const { local, own } = sqlite;
 const eligible = bytes => bytes >= MIN_BYTES && bytes <= MAX_BYTES;
 const schema = `CREATE TABLE manifests (id TEXT PRIMARY KEY, digest TEXT NOT NULL, expires INTEGER, tags TEXT, count INTEGER);
 	CREATE TABLE versions (id TEXT, version TEXT, start INTEGER, bytes INTEGER, node TEXT, deprecated INTEGER, PRIMARY KEY(id, version));`;
-const open = (root, writable) => sqlite.open(root, "np.db", APP_ID, schema, writable, true);
+const DATABASE = "np.db";
 
 exports.hints = data => data[rank] || data.versions;
 exports.reset = data => delete data[rank];
@@ -39,12 +39,12 @@ function allowed(options, url, get, mirror) {
 // 会话内只解码实际命中的版本. 文件被旧版改写时摘要失配, 直接用原读取路径.
 exports.read = (file, bytes, options, url, get, mirror, revalidate) => {
 	const root = options.cacheDir;
-	if (!eligible(bytes.length) || !fs.existsSync(path.join(root, "np.db"))) return;
+	if (!eligible(bytes.length) || !fs.existsSync(path.join(root, DATABASE))) return;
 	const allowExpired = options.offline || (options.preferOffline && !revalidate);
 	let db;
 	try {
 		if (!allowed(options, url, get, mirror)) return;
-		db = open(root, false);
+		db = sqlite.acquire(root, DATABASE, APP_ID, schema, false, true);
 		if (!db) return;
 		const id = key(path.relative(root, file));
 		db.exec("BEGIN");
@@ -89,6 +89,13 @@ exports.read = (file, bytes, options, url, get, mirror, revalidate) => {
 	} catch {
 		return;
 	} finally {
+		try {
+			db?.exec("ROLLBACK");
+		} catch {
+			try {
+				db?.discard?.();
+			} catch {}
+		}
 		try {
 			db?.close();
 		} catch {}
@@ -135,13 +142,29 @@ exports.flush = async options => {
 			mode: 0o600,
 		});
 		await fs.promises.rename(path.join(request, "keys"), path.join(request, "ready"));
-		await promisify(execFile)(process.execPath, [__filename], {
-			cwd: root,
-			timeout: 8000,
-			windowsHide: true,
-			env: { SystemRoot: process.env.SystemRoot, NP_INDEX_REQUEST: path.basename(request) },
-		});
-		const ack = await fs.promises.readFile(path.join(request, "done"), "utf8");
+		const done = path.join(request, "done");
+		// 先投递后选举. 已有写者可以接走后续批次, 不必每个项目都再启动一个 Node.
+		const release = await require("../store/raw").claim(path.join(inbox, "start.lock"), () =>
+			fs.existsSync(done)
+		);
+		if (release) {
+			try {
+				if (!fs.existsSync(done)) {
+					await promisify(execFile)(process.execPath, [__filename], {
+						cwd: root,
+						timeout: 8000,
+						windowsHide: true,
+						env: {
+							SystemRoot: process.env.SystemRoot,
+							NP_INDEX_REQUEST: path.basename(request),
+						},
+					});
+				}
+			} finally {
+				release();
+			}
+		}
+		const ack = await fs.promises.readFile(done, "utf8");
 		const { pid, indexed } = JSON.parse(ack);
 		options.console?.info?.("[cache] indexed %d of %d manifest(s)", indexed, batch.size);
 		return pid;
@@ -229,6 +252,31 @@ function index(db, relative) {
 	}
 }
 
+function processRequest(db, entry) {
+	if (!/^[a-f0-9-]{36}$/.test(entry)) return;
+	const dir = path.join(INBOX, entry);
+	const ready = path.join(dir, "ready");
+	if (
+		!own(dir, true) ||
+		fs.existsSync(path.join(dir, "done")) ||
+		!own(ready, false) ||
+		fs.statSync(ready).size > 65536
+	)
+		return;
+	const keys = JSON.parse(fs.readFileSync(ready, "utf8"));
+	if (!Array.isArray(keys) || keys.length > MAX_BATCH) return;
+	let indexed = 0;
+	for (const file of keys) {
+		try {
+			if (index(db, file)) indexed++;
+		} catch {}
+	}
+	const ack = path.join(dir, randomUUID());
+	fs.writeFileSync(ack, JSON.stringify({ pid: process.pid, indexed }), { flag: "wx" });
+	fs.renameSync(ack, path.join(dir, "done"));
+	return true;
+}
+
 async function serve() {
 	const root = process.cwd();
 	const token = process.env.NP_INDEX_REQUEST;
@@ -242,36 +290,18 @@ async function serve() {
 			fs.existsSync(path.join(INBOX, token, "done"))
 		)
 			return;
-		db = open(root, true);
+		db = sqlite.open(root, DATABASE, APP_ID, schema, true, true);
 		if (!db) return;
-		const entries = new Set([token, ...fs.readdirSync(INBOX).slice(0, 256)]);
-		for (const entry of entries) {
-			if (!/^[a-f0-9-]{36}$/.test(entry)) continue;
-			const dir = path.join(INBOX, entry);
-			const ready = path.join(dir, "ready");
-			try {
-				if (
-					!own(dir, true) ||
-					fs.existsSync(path.join(dir, "done")) ||
-					!own(ready, false) ||
-					fs.statSync(ready).size > 65536
-				)
-					continue;
-				const keys = JSON.parse(fs.readFileSync(ready, "utf8"));
-				if (!Array.isArray(keys) || keys.length > MAX_BATCH) continue;
-				let indexed = 0;
-				for (const file of keys) {
-					try {
-						if (index(db, file)) indexed++;
-					} catch {}
-				}
-				fs.writeFileSync(
-					path.join(dir, "done"),
-					JSON.stringify({ pid: process.pid, indexed }),
-					{ flag: "wx" }
-				);
-			} catch {}
-		}
+		const deadline = Date.now() + 5000;
+		do {
+			let served = false;
+			for (const entry of new Set([token, ...fs.readdirSync(INBOX).slice(0, 256)])) {
+				try {
+					if (processRequest(db, entry)) served = true;
+				} catch {}
+			}
+			if (!served) break;
+		} while (Date.now() < deadline);
 	} finally {
 		try {
 			db?.close();

@@ -95,6 +95,13 @@ exports.bindState = (api, installState) => {
 		await installState.update(pkgRoot, patch);
 	};
 
+	// 全部跳过时没有脚本间的执行顺序约束, 但仍需保留审批状态和失败后的恢复点.
+	api.finishSkipped = async (tasks, options, skippedScripts) => {
+		const skipped = skippedScripts ? await Promise.all(tasks.map(skippedScripts)) : [];
+		await installState.finishSkipped(tasks, api.FINISH_INSTALL_STAGE, skipped);
+		for (const task of tasks) (options || task.options).stagedDirs.add(task.dir);
+	};
+
 	// 已解压的包要从哪个阶段继续; 无标记表示已完成, --rebuild 时先写回起始阶段再从头执行, 中断后仍能继续
 	api.getResumeStage = async (pkgRoot, options) => {
 		if (options.rebuild) {

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
+const { AsyncLocalStorage } = require("node:async_hooks");
 
 // libsql 的预编译语句可能在 close() 后继续持有文件, Windows 无法立即替换或删除.
 // 将本地文件挂接到空连接, 用 DETACH 明确释放句柄, 不需要等待垃圾回收.
@@ -41,12 +42,15 @@ function connect(file, readOnly, init) {
 	return Native ? new Native(file, { readOnly }) : portable(file, readOnly, init);
 }
 
-function own(file, directory) {
-	const stat = fs.lstatSync(file);
+function valid(stat, directory) {
 	return (
 		(directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1) &&
 		(!process.getuid || (stat.uid === process.getuid() && !(stat.mode & 0o022)))
 	);
+}
+
+function own(file, directory) {
+	return valid(fs.lstatSync(file), directory);
 }
 
 const volumes = new Map();
@@ -104,22 +108,27 @@ function create(file, appId, schema, wal) {
 	}
 }
 
-function open(root, name, appId, schema, writable, wal = false) {
+function inspect(root, file, wal) {
 	if (wal ? !local(root) : !own(root, true)) return;
-	const file = path.join(root, name);
 	for (const suffix of ["-wal", "-shm", "-journal"]) {
-		const sidecar = file + suffix;
-		try {
-			if (!own(sidecar, false)) return;
-		} catch (err) {
-			if (err.code !== "ENOENT") throw err;
-		}
+		const stat = fs.lstatSync(file + suffix, { throwIfNoEntry: false });
+		if (stat && !valid(stat, false)) return;
 	}
-	if (!fs.existsSync(file)) {
+	const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+	if (!stat) return null;
+	if (valid(stat, false)) return stat;
+}
+
+function open(root, name, appId, schema, writable, wal = false) {
+	const file = path.join(root, name);
+	let stat = inspect(root, file, wal);
+	if (stat === undefined) return;
+	if (!stat) {
 		if (!writable) return;
 		create(file, appId, schema, wal);
+		stat = fs.lstatSync(file);
+		if (!valid(stat, false)) return;
 	}
-	if (!own(file, false)) return;
 	const db = connect(file, !writable);
 	try {
 		db.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=3000");
@@ -131,12 +140,98 @@ function open(root, name, appId, schema, writable, wal = false) {
 			db.close();
 			return;
 		}
-		return db;
+		const statements = new Map();
+		return {
+			dev: stat.dev,
+			ino: stat.ino,
+			exec: sql => db.exec(sql),
+			prepare(sql) {
+				if (!statements.has(sql)) statements.set(sql, db.prepare(sql));
+				return statements.get(sql);
+			},
+			close() {
+				statements.clear();
+				db.close();
+			},
+		};
 	} catch (error) {
 		db.close();
 		throw error;
 	}
 }
+
+// 两个独立打包的安装器在同一进程内也可能并发运行. 只共享连接, 不共享事务或查询结果.
+const poolKey = Symbol.for("easy-pkgs.sqlite.pool.v1");
+const pool =
+	globalThis[poolKey] ||
+	(globalThis[poolKey] = { scopes: new AsyncLocalStorage(), files: new Map() });
+
+function discard(file, entry) {
+	if (pool.files.get(file) !== entry) return;
+	pool.files.delete(file);
+	entry.db.close();
+}
+
+exports.release = () => {
+	const scope = pool.scopes.getStore();
+	if (!scope || scope.closed) return;
+	scope.closed = true;
+	let failure;
+	for (const file of scope.files) {
+		const entry = pool.files.get(file);
+		if (entry && entry.users.delete(scope) && !entry.users.size) {
+			try {
+				discard(file, entry);
+			} catch (error) {
+				failure = error;
+			}
+		}
+	}
+	if (failure) throw failure;
+};
+
+exports.withPool = work =>
+	pool.scopes.run({ files: new Set() }, async () => {
+		try {
+			return await work();
+		} finally {
+			exports.release();
+		}
+	});
+
+exports.acquire = (root, name, appId, schema, writable, wal = false) => {
+	const scope = pool.scopes.getStore();
+	if (!scope || scope.closed) return exports.open(root, name, appId, schema, writable, wal);
+	const file = path.resolve(root, name);
+	let entry = pool.files.get(file);
+	if (entry) {
+		const stat = inspect(root, file, wal);
+		if (
+			!stat ||
+			stat.dev !== entry.db.dev ||
+			stat.ino !== entry.db.ino ||
+			(writable && !entry.writable)
+		) {
+			discard(file, entry);
+			entry = null;
+		}
+	}
+	if (!entry) {
+		const db = exports.open(root, name, appId, schema, writable, wal);
+		if (!db) return;
+		const handle = {
+			exec: db.exec,
+			prepare: db.prepare,
+			close() {},
+			discard: () => discard(file, entry),
+		};
+		entry = { db, writable, users: new Set(), handle };
+		pool.files.set(file, entry);
+	}
+	scope.files.add(file);
+	entry.users.add(scope);
+	return entry.handle;
+};
 
 exports.own = own;
 exports.local = local;

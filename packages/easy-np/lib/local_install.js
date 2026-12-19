@@ -97,13 +97,15 @@ module.exports = async (options, context = new Context()) => {
 	}
 
 	try {
-		const finish = await _install(options, context);
-		if (options.deferBuild) {
-			context.pendingBuilds.push({ options, finish });
-		} else {
-			await runDependencyScripts(options);
-			await finish();
-		}
+		await require("./_core/store/sqlite").withPool(async () => {
+			const finish = await _install(options, context);
+			if (options.deferBuild) {
+				context.pendingBuilds.push({ options, finish });
+			} else {
+				await runDependencyScripts(options);
+				await finish();
+			}
+		});
 	} catch (err) {
 		// 失败汇总由调用方输出, 这里只给一行结论
 		const message =

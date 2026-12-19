@@ -89,6 +89,7 @@ exports.runDependencyScripts = async options => {
 	const tasks = [...options.scriptTasks.values()];
 	options.scriptTasks.clear();
 	if (tasks.length === 0) return;
+	if (tasks.every(task => task.skip)) return utils.finishSkipped(tasks, options, skippedScripts);
 	const byDir = new Map(tasks.map(task => [task.dir, task]));
 	const waiting = new Map();
 	const dependents = new Map();
@@ -167,14 +168,15 @@ async function removeLatestLink(name, dir, options) {
 	if ((await fs.realpath(linkDir).catch(() => null)) === realDir) await utils.rimraf(linkDir);
 }
 
+async function skippedScripts(task) {
+	if (task.scriptsSkipped && (await allowScripts.pendingScripts(task.pkg, task.dir)).length)
+		return "skipped";
+}
+
 async function runDependencyScript(task, options, skippedOptionals) {
 	// 不执行脚本(--ignore-scripts, 未放行, 上次已完成自身步骤)的包只为保持依赖顺序而排队
 	if (task.skip) {
-		const scripts =
-			task.scriptsSkipped && (await allowScripts.pendingScripts(task.pkg, task.dir)).length
-				? "skipped"
-				: undefined;
-		await utils.finishPackageScripts(task.dir, scripts);
+		await utils.finishPackageScripts(task.dir, await skippedScripts(task));
 		options.stagedDirs.add(task.dir);
 		return;
 	}

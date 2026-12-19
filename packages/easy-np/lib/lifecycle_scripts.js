@@ -177,6 +177,7 @@ exports.runDependencyScripts = async installs => {
 	}
 	const tasks = [...byDir.values()];
 	if (tasks.length === 0) return;
+	if (tasks.every(task => task.skip)) return utils.finishSkipped(tasks);
 	const waiting = new Map();
 	const dependents = new Map();
 	for (const task of tasks) {

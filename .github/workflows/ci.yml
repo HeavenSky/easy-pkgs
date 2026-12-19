@@ -210,6 +210,8 @@ jobs:
 
     # Windows 创建依赖树和清理文件耗时最长. 按同一份有序清单轮流分配文件, 每个分片独享工作目录.
     test-windows:
+        # 先让耗时更长的 Linux 全量测试进入队列, 避免十个分片抢完并发名额.
+        needs: discover
         runs-on: windows-latest
         timeout-minutes: 45
         strategy:

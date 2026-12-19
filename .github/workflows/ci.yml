@@ -181,20 +181,15 @@ jobs:
                   NODE_OPTIONS: --max_old_space_size=6144
 
     test:
-        runs-on: ${{ matrix.os }}
+        runs-on: ubuntu-latest
         timeout-minutes: 45
         strategy:
             fail-fast: false
             matrix:
                 package: *installers
                 node-version: [18.x, 22.x, 24.x]
-                os: [ubuntu-latest, windows-latest]
-                exclude:
-                    - os: windows-latest
-                      node-version: 18.x
                 include:
-                    - os: ubuntu-latest
-                      node-version: 22.x
+                    - node-version: 22.x
                       coverage: true
         defaults: *package-dir
         steps:
@@ -211,3 +206,39 @@ jobs:
             - if: ${{ !matrix.coverage }}
               run: npx mocha "test/*/*.test.js"
               env: *test-env
+
+    # Windows 创建依赖树和清理文件耗时最长. 按同一份有序清单轮流分配文件, 每个分片独享工作目录.
+    test-windows:
+        runs-on: windows-latest
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                package: *installers
+                node-version: [22.x, 24.x]
+                shard: [1, 2, 3]
+                exclude:
+                    - package: easy-npd
+                      shard: 3
+        defaults: *package-dir
+        steps:
+            - uses: actions/checkout@v7
+            - *python
+            - *installer-node
+            - run: npm run build
+            - if: matrix.shard == 1
+              run: node ../../scripts/check-np-sqlite.cjs
+            - shell: bash
+              env:
+                  SHARD: ${{ matrix.shard }}
+                  SHARDS: ${{ matrix.package == 'easy-np' && 3 || 2 }}
+                  NODE_OPTIONS: --max_old_space_size=6144
+              run: |
+                  export LC_ALL=C
+                  shopt -s failglob
+                  files=(test/*/*.test.js)
+                  selected=()
+                  for ((i=SHARD-1; i<${#files[@]}; i+=SHARDS)); do
+                    selected+=("${files[i]}")
+                  done
+                  node node_modules/mocha/bin/mocha.js "${selected[@]}"

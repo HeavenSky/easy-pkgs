@@ -27,18 +27,51 @@ const eligible = bytes => bytes >= MIN_BYTES && bytes <= MAX_BYTES;
 const schema = `CREATE TABLE manifests (id TEXT PRIMARY KEY, digest TEXT NOT NULL, expires INTEGER, tags TEXT, count INTEGER);
 	CREATE TABLE versions (id TEXT, version TEXT, start INTEGER, bytes INTEGER, node TEXT, deprecated INTEGER, PRIMARY KEY(id, version));`;
 const DATABASE = "np.db";
-const cacheTables = `CREATE TABLE IF NOT EXISTS artifacts (
+const cacheTables = schema => `CREATE TABLE IF NOT EXISTS ${schema}.artifacts (
 	slot TEXT PRIMARY KEY, archive_bytes INTEGER NOT NULL, tree_bytes INTEGER,
 	archive_used INTEGER NOT NULL, tree_used INTEGER
 );
-CREATE TABLE IF NOT EXISTS probes (
+CREATE TABLE IF NOT EXISTS ${schema}.probes (
 	source TEXT PRIMARY KEY, measured INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,
 	ranking TEXT NOT NULL, binary_first INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS validators (id TEXT PRIMARY KEY, etag TEXT NOT NULL);`;
+CREATE TABLE IF NOT EXISTS ${schema}.validators (id TEXT PRIMARY KEY, etag TEXT NOT NULL);`;
 
 exports.hints = data => data[rank] || data.versions;
 exports.reset = data => delete data[rank];
+
+// 普通只读 WAL 连接也可能新建 -shm. 只在写者退出并完成检查点后读取诊断快照.
+exports.statistics = root => {
+	const file = path.join(root, DATABASE);
+	const busy = () =>
+		fs.existsSync(path.join(root, INBOX, "writer.lock")) ||
+		fs.existsSync(file + "-journal") ||
+		!!fs.lstatSync(file + "-wal", { throwIfNoEntry: false })?.size;
+	let db;
+	try {
+		if (!local(root) || !own(file, false) || busy()) return;
+		const before = fs.statSync(file);
+		db = sqlite.portable(file, true, false, true);
+		db.exec("PRAGMA trusted_schema=OFF");
+		if (db.prepare("PRAGMA disk.application_id").get().application_id !== APP_ID) return;
+		const { archives, trees, archiveUsed, treeUsed, lastProbeMs } = db
+			.prepare(`SELECT count(*) AS archives, count(tree_bytes) AS trees,
+			max(archive_used) AS archiveUsed, max(tree_used) AS treeUsed,
+			(SELECT max(measured) FROM disk.probes) AS lastProbeMs FROM disk.artifacts`)
+			.get();
+		const after = fs.statSync(file);
+		if (before.ino !== after.ino || before.ctimeMs !== after.ctimeMs || busy()) return;
+		const row = { archives, trees, archiveUsed, treeUsed, lastProbeMs };
+		if (Object.values(row).every(n => n === null || (Number.isSafeInteger(n) && n >= 0)))
+			return row;
+	} catch {
+		// 缺失、损坏或正在使用的索引不影响磁盘清单.
+	} finally {
+		try {
+			db?.close();
+		} catch {}
+	}
+};
 
 function allowed(options, url, get, mirror) {
 	return (
@@ -438,7 +471,7 @@ async function serve() {
 			return;
 		db = sqlite.open(root, DATABASE, APP_ID, schema, true, true);
 		if (!db) return;
-		db.exec(cacheTables);
+		db.exec(cacheTables(db.schema));
 		const deadline = Date.now() + 5000;
 		do {
 			let served = false;

@@ -576,6 +576,29 @@ test("两个安装器在独立项目共用原始树, 增量命中不改锁, 损�
 	assert.equal(createRequire(path.join(b, "app.js"))("alpha"), "alpha");
 	const slots = fs.readdirSync(store);
 	assert.equal(slots.length, 2);
+	const cacheSnapshot = () =>
+		fs
+			.readdirSync(cache)
+			.sort()
+			.map(name => {
+				const stat = fs.statSync(path.join(cache, name));
+				return [name, stat.size, stat.mtimeMs];
+			});
+	const beforeStatus = cacheSnapshot();
+	const status = await call(
+		process.execPath,
+		[
+			path.resolve(import.meta.dirname, "../packages/easy-np/bin/x.js"),
+			"cache",
+			"status",
+			"--json",
+		],
+		{ cwd: a, env, timeout: 15000 }
+	);
+	const indexed = JSON.parse(status.stdout).items.find(row => row.layer === "np.db");
+	assert.equal(indexed.indexedArchives, 2);
+	assert.equal(indexed.indexedTrees, 2);
+	assert.deepEqual(cacheSnapshot(), beforeStatus);
 	const db = new (requireSqlite())(path.join(cache, "np.db"), { readOnly: true });
 	try {
 		const records = db.prepare("SELECT * FROM artifacts").all();

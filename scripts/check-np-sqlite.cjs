@@ -70,8 +70,25 @@ async function check() {
 		{ authenticated: () => false },
 		{ sourceOf: () => "npm" },
 	];
-	await index.write(json, { manifests, expired: Date.now() }, ...args);
+	await index.write(json, { manifests, expired: Date.now(), etag: '"beef"' }, ...args);
+	const slot = "b".repeat(64);
+	const archive = path.join(tmp, "sample.tgz");
+	fs.writeFileSync(archive, "sample");
+	index.touch(options, slot, archive, 123);
 	assert.ok(await index.flush(options));
+	// 使用独立连接核对持久化结果, 防止附加库驱动把新表建在内存库中.
+	const persisted = portable(path.join(tmp, "np.db"), true);
+	try {
+		assert.equal(
+			persisted.prepare("SELECT tree_bytes FROM disk.artifacts WHERE slot=?").get(slot)
+				.tree_bytes,
+			123
+		);
+		assert.equal(persisted.prepare("SELECT etag FROM disk.validators").get().etag, '"beef"');
+		assert.equal(persisted.prepare("SELECT count(*) n FROM disk.probes").get().n, 0);
+	} finally {
+		persisted.close();
+	}
 	const open = sqlite.open;
 	let readers = 0;
 	sqlite.open = (...params) => {

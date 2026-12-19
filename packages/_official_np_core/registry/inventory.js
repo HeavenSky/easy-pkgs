@@ -217,6 +217,17 @@ exports.scan = async (root, check) => {
 			if (err.code !== "ENOENT") index.skipped++;
 		}
 	}
-	if (index.files || index.skipped) rows.push(index);
+	if (index.files || index.skipped) {
+		const stats = require("./manifest_index").statistics(root);
+		if (stats) {
+			index.indexedArchives = stats.archives;
+			index.indexedTrees = stats.trees;
+			index.lastProbeMs = stats.lastProbeMs;
+			const trees = rows.find(row => row.layer === "np-store");
+			if (stats.treeUsed) trees.lastUseMs = Math.max(stats.treeUsed, trees.lastUseMs || 0);
+			rows.find(row => row.layer === "np-tgz").lastUseMs = stats.archiveUsed;
+		}
+		rows.push(index);
+	}
 	return rows;
 };

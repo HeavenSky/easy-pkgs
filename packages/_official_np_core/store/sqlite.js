@@ -9,10 +9,11 @@ const { AsyncLocalStorage } = require("node:async_hooks");
 
 // libsql 的预编译语句可能在 close() 后继续持有文件, Windows 无法立即替换或删除.
 // 将本地文件挂接到空连接, 用 DETACH 明确释放句柄, 不需要等待垃圾回收.
-function portable(file, readOnly, init = false) {
+function portable(file, readOnly, init = false, snapshot = false) {
 	const Database = require("libsql");
 	const url = pathToFileURL(file);
 	url.searchParams.set("mode", readOnly ? "ro" : "rw");
+	if (readOnly && snapshot) url.searchParams.set("immutable", "1");
 	if (init) return new Database(url.href);
 	const db = new Database(":memory:", { timeout: 3000 });
 	try {
@@ -148,6 +149,7 @@ function open(root, name, appId, schema, writable, wal = false) {
 		}
 		const statements = new Map();
 		return {
+			schema: db.schema || "main",
 			dev: stat.dev,
 			ino: stat.ino,
 			exec: sql => db.exec(sql),

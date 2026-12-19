@@ -1,4 +1,4 @@
-import * as vscode from 'vscode';
+import * as vscode from "vscode";
 
 export class Disposable implements vscode.Disposable {
 	private disposables: vscode.Disposable[] = [];
@@ -9,10 +9,10 @@ export class Disposable implements vscode.Disposable {
 	 */
 	public dispose() {
 		this.disposed = true;
-		this.disposables.forEach((disposable) => {
+		this.disposables.forEach(disposable => {
 			try {
 				disposable.dispose();
-			} catch { }
+			} catch {}
 		});
 		this.disposables = [];
 	}
@@ -41,7 +41,5 @@ export class Disposable implements vscode.Disposable {
 }
 
 export function toDisposable(fn: () => void): vscode.Disposable {
-	return {
-		dispose: fn
-	};
+	return { dispose: fn };
 }

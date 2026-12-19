@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import * as vscode from 'vscode';
-import { Disposable, toDisposable } from '../src/utils/disposable';
+import { describe, expect, it, vi } from "vitest";
+import * as vscode from "vscode";
+import { Disposable, toDisposable } from "../src/utils/disposable";
 
 class DisposableTest extends Disposable {
 	constructor() {
@@ -20,8 +20,8 @@ class DisposableTest extends Disposable {
 	}
 }
 
-describe('Disposable', () => {
-	it('Should register a disposable', () => {
+describe("Disposable", () => {
+	it("Should register a disposable", () => {
 		// Setup
 		const disposableTest = new DisposableTest();
 		const disposable = { dispose: vi.fn() };
@@ -31,10 +31,10 @@ describe('Disposable', () => {
 
 		// Assert
 		expect(disposableTest.isDisposed()).toBe(false);
-		expect(disposableTest['disposables']).toStrictEqual([disposable]);
+		expect(disposableTest["disposables"]).toStrictEqual([disposable]);
 	});
 
-	it('Should register multiple disposables', () => {
+	it("Should register multiple disposables", () => {
 		// Setup
 		const disposableTest = new DisposableTest();
 		const disposable1 = { dispose: vi.fn() };
@@ -45,10 +45,10 @@ describe('Disposable', () => {
 
 		// Assert
 		expect(disposableTest.isDisposed()).toBe(false);
-		expect(disposableTest['disposables']).toStrictEqual([disposable1, disposable2]);
+		expect(disposableTest["disposables"]).toStrictEqual([disposable1, disposable2]);
 	});
 
-	it('Should dispose all registered disposables', () => {
+	it("Should dispose all registered disposables", () => {
 		// Setup
 		const disposableTest = new DisposableTest();
 		const disposable1 = { dispose: vi.fn() };
@@ -60,19 +60,19 @@ describe('Disposable', () => {
 
 		// Assert
 		expect(disposableTest.isDisposed()).toBe(true);
-		expect(disposableTest['disposables']).toStrictEqual([]);
+		expect(disposableTest["disposables"]).toStrictEqual([]);
 		expect(disposable1.dispose).toHaveBeenCalled();
 		expect(disposable2.dispose).toHaveBeenCalled();
 	});
 
-	it('Should dispose all registered disposables independently, catching any exceptions', () => {
+	it("Should dispose all registered disposables independently, catching any exceptions", () => {
 		// Setup
 		const disposableTest = new DisposableTest();
 		const disposable1 = { dispose: vi.fn() };
 		const disposable2 = {
 			dispose: vi.fn(() => {
 				throw new Error();
-			})
+			}),
 		};
 		const disposable3 = { dispose: vi.fn() };
 		disposableTest.registerDisposables(disposable1, disposable2, disposable3);
@@ -82,17 +82,17 @@ describe('Disposable', () => {
 
 		// Assert
 		expect(disposableTest.isDisposed()).toBe(true);
-		expect(disposableTest['disposables']).toStrictEqual([]);
+		expect(disposableTest["disposables"]).toStrictEqual([]);
 		expect(disposable1.dispose).toHaveBeenCalled();
 		expect(disposable2.dispose).toHaveBeenCalled();
 		expect(disposable3.dispose).toHaveBeenCalled();
 	});
 });
 
-describe('toDisposable', () => {
-	it('Should wrap a function with a disposable', () => {
+describe("toDisposable", () => {
+	it("Should wrap a function with a disposable", () => {
 		// Setup
-		const fn = () => { };
+		const fn = () => {};
 
 		// Run
 		const result = toDisposable(fn);

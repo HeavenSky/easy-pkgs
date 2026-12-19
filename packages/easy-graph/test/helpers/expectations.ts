@@ -1,5 +1,5 @@
-import { expect } from 'vitest';
-import { mocks } from '../mocks/vscode';
+import { expect } from "vitest";
+import { mocks } from "../mocks/vscode";
 
 export function expectExtensionSettingToHaveBeenCalled(section: string) {
 	expect(mocks.workspaceConfiguration.get).toBeCalledWith(section, expect.anything());

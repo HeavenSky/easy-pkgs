@@ -1,4 +1,4 @@
-import { afterEach, beforeEach } from 'vitest';
+import { afterEach, beforeEach } from "vitest";
 const RealDate = Date;
 const InitialNow = 1587559258;
 

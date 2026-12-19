@@ -1,24 +1,67 @@
-import { readFileSync } from 'fs';
-import * as path from 'path';
-import * as vscode from 'vscode';
-import { AvatarManager } from './avatarManager';
-import { getConfig } from './config';
-import { DataSource, GitConfigKey } from './dataSource';
-import { ExtensionState } from './extensionState';
-import { Logger } from './logger';
-import { RepoFileWatcher } from './repoFileWatcher';
-import { RepoManager } from './repoManager';
-import { ErrorInfo, GitConfigLocation, GitGraphViewInitialState, GitPushBranchMode, GitRepoSet, LoadGitGraphViewTo, RequestMessage, ResponseMessage } from './types';
-import { UNABLE_TO_FIND_GIT_MSG, UNCOMMITTED, applyPatch, archive, browseFilesAtCommit, copyFilePathToClipboard, copyToClipboard, createPullRequest, getNonce, getPathFromUri, openExtensionSettings, openExternalUrl, openFile, pathWithTrailingSlash, savePatch, showErrorMessage, viewAllChanges, viewCommitPatch, viewDiff, viewDiffWithWorkingFile, viewFileAtRevision, viewScm } from './utils';
-import { Disposable, toDisposable } from './utils/disposable';
+import { readFileSync } from "fs";
+import * as path from "path";
+import * as vscode from "vscode";
+import { AvatarManager } from "./avatarManager";
+import { getConfig } from "./config";
+import { DataSource, GitConfigKey } from "./dataSource";
+import { ExtensionState } from "./extensionState";
+import { Logger } from "./logger";
+import { RepoFileWatcher } from "./repoFileWatcher";
+import { RepoManager } from "./repoManager";
+import {
+	ErrorInfo,
+	GitConfigLocation,
+	GitGraphViewInitialState,
+	GitPushBranchMode,
+	GitRepoSet,
+	LoadGitGraphViewTo,
+	RequestMessage,
+	ResponseMessage,
+} from "./types";
+import {
+	UNABLE_TO_FIND_GIT_MSG,
+	UNCOMMITTED,
+	applyPatch,
+	archive,
+	browseFilesAtCommit,
+	copyFilePathToClipboard,
+	copyToClipboard,
+	createPullRequest,
+	getNonce,
+	getPathFromUri,
+	openExtensionSettings,
+	openExternalUrl,
+	openFile,
+	pathWithTrailingSlash,
+	savePatch,
+	showErrorMessage,
+	viewAllChanges,
+	viewCommitPatch,
+	viewDiff,
+	viewDiffWithWorkingFile,
+	viewFileAtRevision,
+	viewScm,
+} from "./utils";
+import { Disposable, toDisposable } from "./utils/disposable";
 
-const OPERATION_CHANGING_COMMANDS = new Set<RequestMessage['command']>([
-	'cherrypickCommit', 'cherrypickCommits', 'dropCommit', 'dropCommits', 'editCommitMessage',
-	'merge', 'operationAction', 'pullBranch', 'rebase', 'rebaseInteractive', 'rebaseOnto', 'revertCommit', 'revertCommits'
+const OPERATION_CHANGING_COMMANDS = new Set<RequestMessage["command"]>([
+	"cherrypickCommit",
+	"cherrypickCommits",
+	"dropCommit",
+	"dropCommits",
+	"editCommitMessage",
+	"merge",
+	"operationAction",
+	"pullBranch",
+	"rebase",
+	"rebaseInteractive",
+	"rebaseOnto",
+	"revertCommit",
+	"revertCommits",
 ]);
 
 function serializeScriptData(value: unknown): string {
-	return JSON.stringify(value)?.replace(/</g, '\\u003c') ?? 'undefined';
+	return JSON.stringify(value)?.replace(/</g, "\\u003c") ?? "undefined";
 }
 
 /** The contents of the built webview stylesheet, read once per extension host session (shared by all views). */
@@ -51,7 +94,10 @@ export abstract class BaseGitGraphView extends Disposable {
 	private viewGeneration = 0;
 	private activeRequests = 0;
 
-	private attached: { readonly webview: vscode.Webview, readonly messages: vscode.Disposable } | null = null;
+	private attached: {
+		readonly webview: vscode.Webview;
+		readonly messages: vscode.Disposable;
+	} | null = null;
 
 	private static readonly openViews = new Set<BaseGitGraphView>();
 
@@ -62,14 +108,14 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * Refresh all open Git Graph Views (editor and panel).
 	 */
 	public static refreshAll() {
-		BaseGitGraphView.openViews.forEach((view) => view.sendMessage({ command: 'refresh' }));
+		BaseGitGraphView.openViews.forEach(view => view.sendMessage({ command: "refresh" }));
 	}
 
 	/**
 	 * Reload all open Git Graph Views (editor and panel), so that they use the latest Global View State (e.g. after it was reset).
 	 */
 	public static reloadAll() {
-		BaseGitGraphView.openViews.forEach((view) => {
+		BaseGitGraphView.openViews.forEach(view => {
 			if (view.isVisible) view.update();
 		});
 	}
@@ -89,7 +135,15 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * @param logger The Git Graph Logger instance.
 	 * @param loadViewTo What to load the view to.
 	 */
-	protected constructor(extensionPath: string, dataSource: DataSource, extensionState: ExtensionState, avatarManager: AvatarManager, repoManager: RepoManager, logger: Logger, loadViewTo: LoadGitGraphViewTo) {
+	protected constructor(
+		extensionPath: string,
+		dataSource: DataSource,
+		extensionState: ExtensionState,
+		avatarManager: AvatarManager,
+		repoManager: RepoManager,
+		logger: Logger,
+		loadViewTo: LoadGitGraphViewTo
+	) {
 		super();
 		this.extensionPath = extensionPath;
 		this.avatarManager = avatarManager;
@@ -102,17 +156,20 @@ export abstract class BaseGitGraphView extends Disposable {
 		// Instantiate a RepoFileWatcher that watches for file changes in the repository currently open in the Git Graph View
 		this.repoFileWatcher = new RepoFileWatcher(logger, () => {
 			if (this.isVisible) {
-				this.sendMessage({ command: 'refresh' });
+				this.sendMessage({ command: "refresh" });
 			}
 		});
 
 		// These subscriptions don't depend on a specific webview, so they are made once for the lifetime of the view
 		this.registerDisposables(
 			// Subscribe to events triggered when a repository is added or deleted from Git Graph
-			this.repoManager.onDidChangeRepos((event) => {
+			this.repoManager.onDidChangeRepos(event => {
 				if (!this.isVisible) return;
 				const loadViewTo = event.loadRepo !== null ? { repo: event.loadRepo } : null;
-				if ((event.numRepos === 0 && this.isGraphViewLoaded) || (event.numRepos > 0 && !this.isGraphViewLoaded)) {
+				if (
+					(event.numRepos === 0 && this.isGraphViewLoaded) ||
+					(event.numRepos > 0 && !this.isGraphViewLoaded)
+				) {
 					this.loadViewTo = loadViewTo;
 					this.update();
 				} else {
@@ -126,15 +183,19 @@ export abstract class BaseGitGraphView extends Disposable {
 			}),
 			// The webview reads easy-graph.commitDetailsView.autoScroll when it's loaded, so a visible view is reloaded to
 			// apply a new value at once. A hidden view is reloaded when it's shown again (unless easy-graph.disableRefreshWhenShown is enabled).
-			vscode.workspace.onDidChangeConfiguration((event) => {
-				if (this.isVisible && event.affectsConfiguration('easy-graph.commitDetailsView.autoScroll')) this.update();
+			vscode.workspace.onDidChangeConfiguration(event => {
+				if (
+					this.isVisible &&
+					event.affectsConfiguration("easy-graph.commitDetailsView.autoScroll")
+				)
+					this.update();
 			}),
 			// Subscribe to events triggered when an avatar is available
-			this.avatarManager.onAvatar((event) => {
+			this.avatarManager.onAvatar(event => {
 				this.sendMessage({
-					command: 'fetchAvatar',
+					command: "fetchAvatar",
 					email: event.email,
-					image: event.image
+					image: event.image,
 				});
 			}),
 
@@ -159,7 +220,7 @@ export abstract class BaseGitGraphView extends Disposable {
 	 */
 	private get webview(): vscode.Webview {
 		if (this.attached === null) {
-			throw new Error('No webview is attached to the Easy Graph View.');
+			throw new Error("No webview is attached to the Easy Graph View.");
 		}
 		return this.attached.webview;
 	}
@@ -173,12 +234,15 @@ export abstract class BaseGitGraphView extends Disposable {
 		this.detachWebview();
 		this.attached = {
 			webview: webview,
-			messages: webview.onDidReceiveMessage((msg) => this.respondToMessage(msg))
+			messages: webview.onDidReceiveMessage(msg => this.respondToMessage(msg)),
 		};
 		this.isPanelVisible = visible;
 
 		// Log before rendering, as rendering consumes `loadViewTo`
-		this.logger.log('Created Easy Graph View' + (this.loadViewTo !== null ? ' (active repo: ' + this.loadViewTo.repo + ')' : ''));
+		this.logger.log(
+			"Created Easy Graph View" +
+				(this.loadViewTo !== null ? " (active repo: " + this.loadViewTo.repo + ")" : "")
+		);
 		this.update();
 	}
 
@@ -215,7 +279,7 @@ export abstract class BaseGitGraphView extends Disposable {
 				// The loaded webview is kept and its data is refreshed in place, avoiding a full reload (and the flash of
 				// unstyled, re-flowed content it causes) every time the view is shown. Configuration changes that are only
 				// read when the view is loaded are applied the next time it is reloaded instead.
-				this.sendMessage({ command: 'refresh' });
+				this.sendMessage({ command: "refresh" });
 			} else {
 				this.update();
 			}
@@ -233,18 +297,30 @@ export abstract class BaseGitGraphView extends Disposable {
 	 */
 	private fetchOnLoad(repo: string) {
 		const config = getConfig();
-		const now = (new Date()).getTime();
-		if (!config.fetchOnLoad || now - (BaseGitGraphView.autoFetchedAt[repo] || 0) < 300000) return;
+		const now = new Date().getTime();
+		if (!config.fetchOnLoad || now - (BaseGitGraphView.autoFetchedAt[repo] || 0) < 300000)
+			return;
 		BaseGitGraphView.autoFetchedAt[repo] = now;
-		this.logger.log('Fetching from remotes on load: ' + repo);
-		this.dataSource.fetch(repo, null, null, null).then((error) => {
-			if (error !== null) {
-				this.logger.logError('Unable to fetch from remotes on load (' + repo + '): ' + error);
-				showErrorMessage(vscode.l10n.t('Unable to fetch from the remotes of the repository "{0}": {1}', repo, error));
-			} else if (this.currentRepo === repo && this.isVisible) {
-				this.sendMessage({ command: 'refresh' });
-			}
-		}, () => { });
+		this.logger.log("Fetching from remotes on load: " + repo);
+		this.dataSource.fetch(repo, null, null, null).then(
+			error => {
+				if (error !== null) {
+					this.logger.logError(
+						"Unable to fetch from remotes on load (" + repo + "): " + error
+					);
+					showErrorMessage(
+						vscode.l10n.t(
+							'Unable to fetch from the remotes of the repository "{0}": {1}',
+							repo,
+							error
+						)
+					);
+				} else if (this.currentRepo === repo && this.isVisible) {
+					this.sendMessage({ command: "refresh" });
+				}
+			},
+			() => {}
+		);
 	}
 
 	/**
@@ -273,10 +349,20 @@ export abstract class BaseGitGraphView extends Disposable {
 			await this.handleMessage(msg, generation);
 		} finally {
 			if (--this.activeRequests === 0) this.repoFileWatcher.unmute();
-			if ('repo' in msg && this.currentRepo === msg.repo && OPERATION_CHANGING_COMMANDS.has(msg.command)) {
-				const operation = await Promise.resolve(this.dataSource.getOperationInProgress(msg.repo)).catch(() => null);
+			if (
+				"repo" in msg &&
+				this.currentRepo === msg.repo &&
+				OPERATION_CHANGING_COMMANDS.has(msg.command)
+			) {
+				const operation = await Promise.resolve(
+					this.dataSource.getOperationInProgress(msg.repo)
+				).catch(() => null);
 				if (generation === this.viewGeneration && this.currentRepo === msg.repo) {
-					this.sendMessage({ command: 'loadOperationInProgress', repo: msg.repo, operation: operation });
+					this.sendMessage({
+						command: "loadOperationInProgress",
+						repo: msg.repo,
+						operation: operation,
+					});
 				}
 			}
 		}
@@ -286,462 +372,766 @@ export abstract class BaseGitGraphView extends Disposable {
 		let errorInfos: ErrorInfo[];
 
 		switch (msg.command) {
-			case 'addRemote':
+			case "addRemote":
 				this.sendMessage({
-					command: 'addRemote',
-					error: await this.dataSource.addRemote(msg.repo, msg.name, msg.url, msg.pushUrl, msg.fetch)
+					command: "addRemote",
+					error: await this.dataSource.addRemote(
+						msg.repo,
+						msg.name,
+						msg.url,
+						msg.pushUrl,
+						msg.fetch
+					),
 				});
 				break;
-			case 'addTag':
-				errorInfos = [await this.dataSource.addTag(msg.repo, msg.tagName, msg.commitHash, msg.type, msg.message, msg.force)];
+			case "addTag":
+				errorInfos = [
+					await this.dataSource.addTag(
+						msg.repo,
+						msg.tagName,
+						msg.commitHash,
+						msg.type,
+						msg.message,
+						msg.force
+					),
+				];
 				if (errorInfos[0] === null && msg.pushToRemote !== null) {
-					errorInfos.push(...await this.dataSource.pushTag(msg.repo, msg.tagName, [msg.pushToRemote], msg.commitHash, msg.pushSkipRemoteCheck));
+					errorInfos.push(
+						...(await this.dataSource.pushTag(
+							msg.repo,
+							msg.tagName,
+							[msg.pushToRemote],
+							msg.commitHash,
+							msg.pushSkipRemoteCheck
+						))
+					);
 				}
 				this.sendMessage({
-					command: 'addTag',
+					command: "addTag",
 					repo: msg.repo,
 					tagName: msg.tagName,
 					pushToRemote: msg.pushToRemote,
 					commitHash: msg.commitHash,
-					errors: errorInfos
+					errors: errorInfos,
 				});
 				break;
-			case 'applyStash':
+			case "applyStash":
 				this.sendMessage({
-					command: 'applyStash',
-					error: await this.dataSource.applyStash(msg.repo, msg.stashHash, msg.reinstateIndex)
+					command: "applyStash",
+					error: await this.dataSource.applyStash(
+						msg.repo,
+						msg.stashHash,
+						msg.reinstateIndex
+					),
 				});
 				break;
-			case 'branchFromStash':
+			case "branchFromStash":
 				this.sendMessage({
-					command: 'branchFromStash',
-					error: await this.dataSource.branchFromStash(msg.repo, msg.selector, msg.branchName, msg.stashHash)
+					command: "branchFromStash",
+					error: await this.dataSource.branchFromStash(
+						msg.repo,
+						msg.selector,
+						msg.branchName,
+						msg.stashHash
+					),
 				});
 				break;
-			case 'checkoutBranch':
-				errorInfos = msg.stashFirst ? [await this.dataSource.pushStash(msg.repo, 'Stashed by Easy Graph before checking out ' + msg.branchName, true)] : [];
+			case "checkoutBranch":
+				errorInfos = msg.stashFirst
+					? [
+							await this.dataSource.pushStash(
+								msg.repo,
+								"Stashed by Easy Graph before checking out " + msg.branchName,
+								true
+							),
+						]
+					: [];
 				if (errorInfos.length === 0 || errorInfos[0] === null) {
-					errorInfos.push(await this.dataSource.checkoutBranch(msg.repo, msg.branchName, msg.remoteBranch));
+					errorInfos.push(
+						await this.dataSource.checkoutBranch(
+							msg.repo,
+							msg.branchName,
+							msg.remoteBranch
+						)
+					);
 					if (errorInfos[errorInfos.length - 1] === null && msg.pullAfterwards !== null) {
-						errorInfos.push(await this.dataSource.pullBranch(msg.repo, msg.pullAfterwards.branchName, msg.pullAfterwards.remote, msg.pullAfterwards.createNewCommit, msg.pullAfterwards.squash, msg.pullAfterwards.noVerify));
+						errorInfos.push(
+							await this.dataSource.pullBranch(
+								msg.repo,
+								msg.pullAfterwards.branchName,
+								msg.pullAfterwards.remote,
+								msg.pullAfterwards.createNewCommit,
+								msg.pullAfterwards.squash,
+								msg.pullAfterwards.noVerify
+							)
+						);
 					}
 				}
 				this.sendMessage({
-					command: 'checkoutBranch',
+					command: "checkoutBranch",
 					pullAfterwards: msg.pullAfterwards,
 					request: msg,
-					errors: errorInfos
+					errors: errorInfos,
 				});
 				break;
-			case 'checkoutCommit': {
-				const stashError = msg.stashFirst ? await this.dataSource.pushStash(msg.repo, 'Stashed by Easy Graph before checking out ' + msg.commitHash, true) : null;
+			case "checkoutCommit": {
+				const stashError = msg.stashFirst
+					? await this.dataSource.pushStash(
+							msg.repo,
+							"Stashed by Easy Graph before checking out " + msg.commitHash,
+							true
+						)
+					: null;
 				this.sendMessage({
-					command: 'checkoutCommit',
+					command: "checkoutCommit",
 					request: msg,
-					error: stashError !== null ? stashError : await this.dataSource.checkoutCommit(msg.repo, msg.commitHash)
+					error:
+						stashError !== null
+							? stashError
+							: await this.dataSource.checkoutCommit(msg.repo, msg.commitHash),
 				});
 				break;
 			}
-			case 'cherrypickCommit':
-				errorInfos = [await this.dataSource.cherrypickCommit(msg.repo, msg.commitHash, msg.parentIndex, msg.recordOrigin, msg.noCommit, !!msg.allowEmpty)];
+			case "cherrypickCommit":
+				errorInfos = [
+					await this.dataSource.cherrypickCommit(
+						msg.repo,
+						msg.commitHash,
+						msg.parentIndex,
+						msg.recordOrigin,
+						msg.noCommit,
+						!!msg.allowEmpty
+					),
+				];
 				if (errorInfos[0] === null && msg.noCommit) {
 					errorInfos.push(await viewScm());
 				}
-				this.sendMessage({ command: 'cherrypickCommit', errors: errorInfos });
+				this.sendMessage({ command: "cherrypickCommit", errors: errorInfos });
 				break;
-			case 'cleanUntrackedFiles':
+			case "cleanUntrackedFiles":
 				this.sendMessage({
-					command: 'cleanUntrackedFiles',
-					error: await this.dataSource.cleanUntrackedFiles(msg.repo, msg.directories)
+					command: "cleanUntrackedFiles",
+					error: await this.dataSource.cleanUntrackedFiles(msg.repo, msg.directories),
 				});
 				break;
-			case 'commitDetails':
+			case "commitDetails":
 				let data = await Promise.all([
 					msg.commitHash === UNCOMMITTED
 						? this.dataSource.getUncommittedDetails(msg.repo, msg.uncommittedGroup)
 						: msg.stash === null
-							? this.dataSource.getCommitDetails(msg.repo, msg.commitHash, msg.hasParents)
+							? this.dataSource.getCommitDetails(
+									msg.repo,
+									msg.commitHash,
+									msg.hasParents
+								)
 							: this.dataSource.getStashDetails(msg.repo, msg.commitHash, msg.stash),
-					msg.avatarEmail !== null ? this.avatarManager.getAvatarImage(msg.avatarEmail) : Promise.resolve(null)
+					msg.avatarEmail !== null
+						? this.avatarManager.getAvatarImage(msg.avatarEmail)
+						: Promise.resolve(null),
 				]);
 				if (generation !== this.viewGeneration) break;
 				this.sendMessage({
-					command: 'commitDetails',
+					command: "commitDetails",
 					repo: msg.repo,
 					requestId: msg.requestId,
 					uncommittedGroup: msg.uncommittedGroup,
 					...data[0],
 					avatar: data[1],
-					codeReview: msg.commitHash !== UNCOMMITTED ? this.extensionState.getCodeReview(msg.repo, msg.commitHash) : null,
-					refresh: msg.refresh
+					codeReview:
+						msg.commitHash !== UNCOMMITTED
+							? this.extensionState.getCodeReview(msg.repo, msg.commitHash)
+							: null,
+					refresh: msg.refresh,
 				});
 				break;
-			case 'compareCommits':
+			case "compareCommits":
 				this.sendMessage({
-					command: 'compareCommits',
+					command: "compareCommits",
 					commitHash: msg.commitHash,
 					compareWithHash: msg.compareWithHash,
-					...await this.dataSource.getCommitComparison(msg.repo, msg.fromHash, msg.toHash),
-					codeReview: msg.toHash !== UNCOMMITTED ? this.extensionState.getCodeReview(msg.repo, msg.fromHash + '-' + msg.toHash) : null,
-					refresh: msg.refresh
+					...(await this.dataSource.getCommitComparison(
+						msg.repo,
+						msg.fromHash,
+						msg.toHash
+					)),
+					codeReview:
+						msg.toHash !== UNCOMMITTED
+							? this.extensionState.getCodeReview(
+									msg.repo,
+									msg.fromHash + "-" + msg.toHash
+								)
+							: null,
+					refresh: msg.refresh,
 				});
 				break;
-			case 'copyFilePath':
+			case "copyFilePath":
 				this.sendMessage({
-					command: 'copyFilePath',
-					error: await copyFilePathToClipboard(msg.repo, msg.filePath, msg.absolute)
+					command: "copyFilePath",
+					error: await copyFilePathToClipboard(msg.repo, msg.filePath, msg.absolute),
 				});
 				break;
-			case 'cherrypickCommits':
-			case 'revertCommits':
+			case "cherrypickCommits":
+			case "revertCommits":
 				this.sendMessage({
 					command: msg.command,
-					error: await this.dataSource.applyCommits(msg.repo, msg.command === 'revertCommits', msg.commitHashes, !!msg.allowEmpty)
+					error: await this.dataSource.applyCommits(
+						msg.repo,
+						msg.command === "revertCommits",
+						msg.commitHashes,
+						!!msg.allowEmpty
+					),
 				});
 				break;
-			case 'loadCommitParents': {
+			case "loadCommitParents": {
 				const parents = await this.dataSource.getCommitParents(msg.repo, msg.commitHash);
 				if (generation !== this.viewGeneration) break;
-				this.sendMessage({ command: 'loadCommitParents', repo: msg.repo, commitHash: msg.commitHash, requestId: msg.requestId, parents: parents });
+				this.sendMessage({
+					command: "loadCommitParents",
+					repo: msg.repo,
+					commitHash: msg.commitHash,
+					requestId: msg.requestId,
+					parents: parents,
+				});
 				break;
 			}
-			case 'loadCommitNotes':
+			case "loadCommitNotes":
 				this.sendMessage({
-					command: 'loadCommitNotes',
+					command: "loadCommitNotes",
 					commitHash: msg.commitHash,
-					notes: await this.dataSource.getCommitNotes(msg.repo, msg.commitHash)
+					notes: await this.dataSource.getCommitNotes(msg.repo, msg.commitHash),
 				});
 				break;
-			case 'setCommitNotes':
+			case "setCommitNotes":
 				this.sendMessage({
-					command: 'setCommitNotes',
+					command: "setCommitNotes",
 					commitHash: msg.commitHash,
-					error: await this.dataSource.setCommitNotes(msg.repo, msg.commitHash, msg.notes)
+					error: await this.dataSource.setCommitNotes(
+						msg.repo,
+						msg.commitHash,
+						msg.notes
+					),
 				});
 				break;
-			case 'loadBranchesContainingCommit':
+			case "loadBranchesContainingCommit":
 				this.sendMessage({
-					command: 'loadBranchesContainingCommit',
+					command: "loadBranchesContainingCommit",
 					commitHash: msg.commitHash,
-					...await this.dataSource.getBranchesContainingCommit(msg.repo, msg.commitHash)
+					...(await this.dataSource.getBranchesContainingCommit(
+						msg.repo,
+						msg.commitHash
+					)),
 				});
 				break;
-			case 'createFixupCommit':
+			case "createFixupCommit":
 				this.sendMessage({
-					command: 'createFixupCommit',
-					error: await this.dataSource.createFixupCommit(msg.repo, msg.commitHash, msg.squash)
+					command: "createFixupCommit",
+					error: await this.dataSource.createFixupCommit(
+						msg.repo,
+						msg.commitHash,
+						msg.squash
+					),
 				});
 				break;
-			case 'loadOperationInProgress':
+			case "loadOperationInProgress":
 				this.sendMessage({
-					command: 'loadOperationInProgress',
+					command: "loadOperationInProgress",
 					repo: msg.repo,
-					operation: await this.dataSource.getOperationInProgress(msg.repo).catch(() => null)
+					operation: await this.dataSource
+						.getOperationInProgress(msg.repo)
+						.catch(() => null),
 				});
 				break;
-			case 'operationAction':
+			case "operationAction":
 				this.sendMessage({
-					command: 'operationAction',
+					command: "operationAction",
 					operation: msg.operation,
 					action: msg.action,
-					error: await this.dataSource.operationAction(msg.repo, msg.operation, msg.action)
+					error: await this.dataSource.operationAction(
+						msg.repo,
+						msg.operation,
+						msg.action
+					),
 				});
 				break;
-			case 'copyCommitLink': {
+			case "copyCommitLink": {
 				const result = await this.dataSource.getCommitWebUrl(msg.repo, msg.commitHash);
 				this.sendMessage({
-					command: 'copyToClipboard',
-					type: 'Commit Link',
-					error: result.url !== null ? await copyToClipboard(result.url) : result.error
+					command: "copyToClipboard",
+					type: "Commit Link",
+					error: result.url !== null ? await copyToClipboard(result.url) : result.error,
 				});
 				break;
 			}
-			case 'openCommitLink': {
+			case "openCommitLink": {
 				const result = await this.dataSource.getCommitWebUrl(msg.repo, msg.commitHash);
 				this.sendMessage({
-					command: 'openExternalUrl',
-					error: result.url !== null ? await openExternalUrl(result.url, 'Commit Link') : result.error
+					command: "openExternalUrl",
+					error:
+						result.url !== null
+							? await openExternalUrl(result.url, "Commit Link")
+							: result.error,
 				});
 				break;
 			}
-			case 'viewCommitPatch':
+			case "viewCommitPatch":
 				this.sendMessage({
-					command: 'viewCommitPatch',
-					error: await viewCommitPatch(msg.repo, msg.commitHash)
+					command: "viewCommitPatch",
+					error: await viewCommitPatch(msg.repo, msg.commitHash),
 				});
 				break;
-			case 'browseFilesAtCommit':
+			case "browseFilesAtCommit":
 				this.sendMessage({
-					command: 'browseFilesAtCommit',
-					error: await browseFilesAtCommit(msg.repo, msg.commitHash, this.dataSource)
+					command: "browseFilesAtCommit",
+					error: await browseFilesAtCommit(msg.repo, msg.commitHash, this.dataSource),
 				});
 				break;
-			case 'copyCommitPatch': {
+			case "copyCommitPatch": {
 				const result = await this.dataSource.getCommitPatch(msg.repo, msg.commitHash);
 				this.sendMessage({
-					command: 'copyToClipboard',
-					type: 'Commit Patch',
-					error: result.patch !== null ? await copyToClipboard(result.patch) : result.error
+					command: "copyToClipboard",
+					type: "Commit Patch",
+					error:
+						result.patch !== null ? await copyToClipboard(result.patch) : result.error,
 				});
 				break;
 			}
-			case 'copyCommitSubjectsBetween': {
-				const result = await this.dataSource.getCommitSubjectsBetween(msg.repo, msg.fromHash, msg.toHash);
+			case "copyCommitSubjectsBetween": {
+				const result = await this.dataSource.getCommitSubjectsBetween(
+					msg.repo,
+					msg.fromHash,
+					msg.toHash
+				);
 				this.sendMessage({
-					command: 'copyToClipboard',
-					type: 'Commit Subjects',
-					error: result.subjects !== null ? await copyToClipboard(result.subjects) : result.error
+					command: "copyToClipboard",
+					type: "Commit Subjects",
+					error:
+						result.subjects !== null
+							? await copyToClipboard(result.subjects)
+							: result.error,
 				});
 				break;
 			}
-			case 'getMergeBase':
+			case "getMergeBase":
 				this.sendMessage({
-					command: 'getMergeBase',
-					...await this.dataSource.getMergeBase(msg.repo, msg.commitHashes)
+					command: "getMergeBase",
+					...(await this.dataSource.getMergeBase(msg.repo, msg.commitHashes)),
 				});
 				break;
-			case 'getCommitMessage': {
+			case "getCommitMessage": {
 				const message = await this.dataSource.getCommitMessage(msg.repo, msg.commitHash);
 				this.sendMessage({
-					command: 'getCommitMessage',
+					command: "getCommitMessage",
 					commitHash: msg.commitHash,
 					purpose: msg.purpose,
 					message: message,
-					error: message === null ? 'Unable to load the message of commit ' + msg.commitHash + '.' : null
+					error:
+						message === null
+							? "Unable to load the message of commit " + msg.commitHash + "."
+							: null,
 				});
 				break;
 			}
-			case 'copyToClipboard':
+			case "copyToClipboard":
 				this.sendMessage({
-					command: 'copyToClipboard',
+					command: "copyToClipboard",
 					type: msg.type,
-					error: await copyToClipboard(msg.data)
+					error: await copyToClipboard(msg.data),
 				});
 				break;
-			case 'createArchive':
+			case "createArchive":
 				this.sendMessage({
-					command: 'createArchive',
-					error: await archive(msg.repo, msg.ref, this.dataSource)
+					command: "createArchive",
+					error: await archive(msg.repo, msg.ref, this.dataSource),
 				});
 				break;
-			case 'savePatch':
+			case "savePatch":
 				this.sendMessage({
-					command: 'savePatch',
-					error: await savePatch(msg.repo, msg.commitHashes, this.dataSource)
+					command: "savePatch",
+					error: await savePatch(msg.repo, msg.commitHashes, this.dataSource),
 				});
 				break;
-			case 'applyPatch':
+			case "applyPatch":
 				this.sendMessage({
-					command: 'applyPatch',
-					error: await applyPatch(msg.repo, msg.mode, msg.threeWay, this.dataSource)
+					command: "applyPatch",
+					error: await applyPatch(msg.repo, msg.mode, msg.threeWay, this.dataSource),
 				});
 				break;
-			case 'createBranch':
+			case "createBranch":
 				this.sendMessage({
-					command: 'createBranch',
-					errors: await this.dataSource.createBranch(msg.repo, msg.branchName, msg.commitHash, msg.checkout, msg.force)
+					command: "createBranch",
+					errors: await this.dataSource.createBranch(
+						msg.repo,
+						msg.branchName,
+						msg.commitHash,
+						msg.checkout,
+						msg.force
+					),
 				});
 				break;
-			case 'createPullRequest':
-				errorInfos = [msg.push ? await this.dataSource.pushBranch(msg.repo, msg.sourceBranch, msg.sourceRemote, true, GitPushBranchMode.Normal, false) : null];
+			case "createPullRequest":
+				errorInfos = [
+					msg.push
+						? await this.dataSource.pushBranch(
+								msg.repo,
+								msg.sourceBranch,
+								msg.sourceRemote,
+								true,
+								GitPushBranchMode.Normal,
+								false
+							)
+						: null,
+				];
 				if (errorInfos[0] === null) {
-					errorInfos.push(await createPullRequest(msg.config, msg.sourceOwner, msg.sourceRepo, msg.sourceBranch));
+					errorInfos.push(
+						await createPullRequest(
+							msg.config,
+							msg.sourceOwner,
+							msg.sourceRepo,
+							msg.sourceBranch
+						)
+					);
 				}
 				this.sendMessage({
-					command: 'createPullRequest',
+					command: "createPullRequest",
 					push: msg.push,
-					errors: errorInfos
+					errors: errorInfos,
 				});
 				break;
-			case 'deleteBranch':
-				errorInfos = [await this.dataSource.deleteBranch(msg.repo, msg.branchName, msg.forceDelete)];
+			case "deleteBranch":
+				errorInfos = [
+					await this.dataSource.deleteBranch(msg.repo, msg.branchName, msg.forceDelete),
+				];
 				if (errorInfos[0] === null) {
 					for (let i = 0; i < msg.deleteOnRemotes.length; i++) {
 						const remote = msg.deleteOnRemotes[i];
-						errorInfos.push(await this.dataSource.checkRemoteTrackingBranch(msg.repo, 'refs/remotes/' + remote + '/' + msg.branchName, remote, msg.branchName)
-							?? await this.dataSource.deleteRemoteBranch(msg.repo, msg.branchName, remote));
+						errorInfos.push(
+							(await this.dataSource.checkRemoteTrackingBranch(
+								msg.repo,
+								"refs/remotes/" + remote + "/" + msg.branchName,
+								remote,
+								msg.branchName
+							)) ??
+								(await this.dataSource.deleteRemoteBranch(
+									msg.repo,
+									msg.branchName,
+									remote
+								))
+						);
 					}
 				}
 				this.sendMessage({
-					command: 'deleteBranch',
+					command: "deleteBranch",
 					repo: msg.repo,
 					branchName: msg.branchName,
 					deleteOnRemotes: msg.deleteOnRemotes,
-					errors: errorInfos
+					errors: errorInfos,
 				});
 				break;
-			case 'deleteBranches':
+			case "deleteBranches":
 				errorInfos = [];
 				for (const branchName of msg.branchNames) {
-					const error = await this.dataSource.deleteBranch(msg.repo, branchName, msg.forceDelete);
-					errorInfos.push(error !== null ? 'Branch "' + branchName + '": ' + error : null);
+					const error = await this.dataSource.deleteBranch(
+						msg.repo,
+						branchName,
+						msg.forceDelete
+					);
+					errorInfos.push(
+						error !== null ? 'Branch "' + branchName + '": ' + error : null
+					);
 					if (error === null && Array.isArray(msg.deleteOnRemotes[branchName])) {
 						for (const remote of msg.deleteOnRemotes[branchName]) {
-							const remoteError = await this.dataSource.checkRemoteTrackingBranch(msg.repo, 'refs/remotes/' + remote + '/' + branchName, remote, branchName)
-								?? await this.dataSource.deleteRemoteBranch(msg.repo, branchName, remote);
-							errorInfos.push(remoteError !== null ? 'Branch "' + remote + '/' + branchName + '": ' + remoteError : null);
+							const remoteError =
+								(await this.dataSource.checkRemoteTrackingBranch(
+									msg.repo,
+									"refs/remotes/" + remote + "/" + branchName,
+									remote,
+									branchName
+								)) ??
+								(await this.dataSource.deleteRemoteBranch(
+									msg.repo,
+									branchName,
+									remote
+								));
+							errorInfos.push(
+								remoteError !== null
+									? 'Branch "' + remote + "/" + branchName + '": ' + remoteError
+									: null
+							);
 						}
 					}
 				}
+				this.sendMessage({ command: "deleteBranches", errors: errorInfos });
+				break;
+			case "deleteRemote":
 				this.sendMessage({
-					command: 'deleteBranches',
-					errors: errorInfos
+					command: "deleteRemote",
+					error: await this.dataSource.deleteRemote(msg.repo, msg.name),
 				});
 				break;
-			case 'deleteRemote':
+			case "deleteRemoteBranch":
 				this.sendMessage({
-					command: 'deleteRemote',
-					error: await this.dataSource.deleteRemote(msg.repo, msg.name)
+					command: "deleteRemoteBranch",
+					error:
+						(await this.dataSource.checkRemoteTrackingBranch(
+							msg.repo,
+							msg.trackingRef,
+							msg.remote,
+							msg.branchName
+						)) ??
+						(await this.dataSource.deleteRemoteBranch(
+							msg.repo,
+							msg.branchName,
+							msg.remote
+						)),
 				});
 				break;
-			case 'deleteRemoteBranch':
+			case "deleteTag":
 				this.sendMessage({
-					command: 'deleteRemoteBranch',
-					error: await this.dataSource.checkRemoteTrackingBranch(msg.repo, msg.trackingRef, msg.remote, msg.branchName)
-						?? await this.dataSource.deleteRemoteBranch(msg.repo, msg.branchName, msg.remote)
+					command: "deleteTag",
+					error: await this.dataSource.deleteTag(
+						msg.repo,
+						msg.tagName,
+						msg.deleteOnRemote
+					),
 				});
 				break;
-			case 'deleteTag':
-				this.sendMessage({
-					command: 'deleteTag',
-					error: await this.dataSource.deleteTag(msg.repo, msg.tagName, msg.deleteOnRemote)
-				});
-				break;
-			case 'deleteUserDetails':
+			case "deleteUserDetails":
 				errorInfos = [];
 				if (msg.name) {
-					errorInfos.push(await this.dataSource.unsetConfigValue(msg.repo, GitConfigKey.UserName, msg.location));
+					errorInfos.push(
+						await this.dataSource.unsetConfigValue(
+							msg.repo,
+							GitConfigKey.UserName,
+							msg.location
+						)
+					);
 				}
 				if (msg.email) {
-					errorInfos.push(await this.dataSource.unsetConfigValue(msg.repo, GitConfigKey.UserEmail, msg.location));
+					errorInfos.push(
+						await this.dataSource.unsetConfigValue(
+							msg.repo,
+							GitConfigKey.UserEmail,
+							msg.location
+						)
+					);
 				}
+				this.sendMessage({ command: "deleteUserDetails", errors: errorInfos });
+				break;
+			case "dropCommit":
 				this.sendMessage({
-					command: 'deleteUserDetails',
-					errors: errorInfos
+					command: "dropCommit",
+					error: await this.dataSource.dropCommit(msg.repo, msg.commitHash),
 				});
 				break;
-			case 'dropCommit':
+			case "dropCommits":
 				this.sendMessage({
-					command: 'dropCommit',
-					error: await this.dataSource.dropCommit(msg.repo, msg.commitHash)
+					command: "dropCommits",
+					error: await this.dataSource.dropCommits(msg.repo, msg.commits),
 				});
 				break;
-			case 'dropCommits':
+			case "dropStash":
 				this.sendMessage({
-					command: 'dropCommits',
-					error: await this.dataSource.dropCommits(msg.repo, msg.commits)
+					command: "dropStash",
+					error: await this.dataSource.dropStash(msg.repo, msg.selector, msg.stashHash),
 				});
 				break;
-			case 'dropStash':
+			case "squashCommits":
 				this.sendMessage({
-					command: 'dropStash',
-					error: await this.dataSource.dropStash(msg.repo, msg.selector, msg.stashHash)
+					command: "squashCommits",
+					error: await this.dataSource.squashCommits(
+						msg.repo,
+						msg.commits,
+						msg.commitMessage,
+						msg.noVerify
+					),
 				});
 				break;
-			case 'squashCommits':
+			case "editRemote":
 				this.sendMessage({
-					command: 'squashCommits',
-					error: await this.dataSource.squashCommits(msg.repo, msg.commits, msg.commitMessage, msg.noVerify)
+					command: "editRemote",
+					error: await this.dataSource.editRemote(
+						msg.repo,
+						msg.nameOld,
+						msg.nameNew,
+						msg.urlOld,
+						msg.urlNew,
+						msg.pushUrlOld,
+						msg.pushUrlNew
+					),
 				});
 				break;
-			case 'editRemote':
-				this.sendMessage({
-					command: 'editRemote',
-					error: await this.dataSource.editRemote(msg.repo, msg.nameOld, msg.nameNew, msg.urlOld, msg.urlNew, msg.pushUrlOld, msg.pushUrlNew)
-				});
-				break;
-			case 'editUserDetails':
+			case "editUserDetails":
 				errorInfos = [
-					await this.dataSource.setConfigValue(msg.repo, GitConfigKey.UserName, msg.name, msg.location),
-					await this.dataSource.setConfigValue(msg.repo, GitConfigKey.UserEmail, msg.email, msg.location)
+					await this.dataSource.setConfigValue(
+						msg.repo,
+						GitConfigKey.UserName,
+						msg.name,
+						msg.location
+					),
+					await this.dataSource.setConfigValue(
+						msg.repo,
+						GitConfigKey.UserEmail,
+						msg.email,
+						msg.location
+					),
 				];
 				if (errorInfos[0] === null && errorInfos[1] === null) {
 					if (msg.deleteLocalName) {
-						errorInfos.push(await this.dataSource.unsetConfigValue(msg.repo, GitConfigKey.UserName, GitConfigLocation.Local));
+						errorInfos.push(
+							await this.dataSource.unsetConfigValue(
+								msg.repo,
+								GitConfigKey.UserName,
+								GitConfigLocation.Local
+							)
+						);
 					}
 					if (msg.deleteLocalEmail) {
-						errorInfos.push(await this.dataSource.unsetConfigValue(msg.repo, GitConfigKey.UserEmail, GitConfigLocation.Local));
+						errorInfos.push(
+							await this.dataSource.unsetConfigValue(
+								msg.repo,
+								GitConfigKey.UserEmail,
+								GitConfigLocation.Local
+							)
+						);
 					}
 				}
-				this.sendMessage({
-					command: 'editUserDetails',
-					errors: errorInfos
-				});
+				this.sendMessage({ command: "editUserDetails", errors: errorInfos });
 				break;
-			case 'endCodeReview':
+			case "endCodeReview":
 				this.extensionState.endCodeReview(msg.repo, msg.id);
 				break;
-			case 'exportRepoConfig':
+			case "exportRepoConfig":
 				this.sendMessage({
-					command: 'exportRepoConfig',
-					error: await this.repoManager.exportRepoConfig(msg.repo)
+					command: "exportRepoConfig",
+					error: await this.repoManager.exportRepoConfig(msg.repo),
 				});
 				break;
-			case 'fetch':
+			case "fetch":
 				this.sendMessage({
-					command: 'fetch',
-					error: await this.dataSource.fetch(msg.repo, msg.name, msg.prune, msg.pruneTags, msg.noTags === true)
+					command: "fetch",
+					error: await this.dataSource.fetch(
+						msg.repo,
+						msg.name,
+						msg.prune,
+						msg.pruneTags,
+						msg.noTags === true
+					),
 				});
 				break;
-			case 'fetchAvatar':
+			case "fetchAvatar":
 				this.avatarManager.fetchAvatarImage(msg.email, msg.repo, msg.remote, msg.commits);
 				break;
-			case 'fetchIntoLocalBranch':
+			case "fetchIntoLocalBranch":
 				this.sendMessage({
-					command: 'fetchIntoLocalBranch',
-					error: await this.dataSource.checkRemoteTrackingBranch(msg.repo, msg.trackingRef, msg.remote, msg.remoteBranch)
-						?? await this.dataSource.fetchIntoLocalBranch(msg.repo, msg.remote, msg.remoteBranch, msg.localBranch, msg.force)
+					command: "fetchIntoLocalBranch",
+					error:
+						(await this.dataSource.checkRemoteTrackingBranch(
+							msg.repo,
+							msg.trackingRef,
+							msg.remote,
+							msg.remoteBranch
+						)) ??
+						(await this.dataSource.fetchIntoLocalBranch(
+							msg.repo,
+							msg.remote,
+							msg.remoteBranch,
+							msg.localBranch,
+							msg.force
+						)),
 				});
 				break;
-			case 'loadCommits': {
+			case "loadCommits": {
 				this.loadCommitsRefreshId = msg.refreshId;
-				const loadCommitsStartedAt = (new Date()).getTime();
-				const commitData = await this.dataSource.getCommits(msg.repo, msg.branches, msg.authors, msg.maxCommits, msg.showTags, msg.scope, msg.onlyFollowFirstParent, msg.commitOrdering, msg.remotes, msg.hideRemotes, msg.stashes, msg.simplifyByDecoration, msg.pathFilter, msg.messageFilter || null, msg.logFilter || {});
-				if (generation !== this.viewGeneration || msg.refreshId !== this.loadCommitsRefreshId) break;
-				this.logger.log('Loaded ' + (commitData && commitData.commits ? commitData.commits.length : 0) + ' commits in ' + ((new Date()).getTime() - loadCommitsStartedAt) + 'ms');
+				const loadCommitsStartedAt = new Date().getTime();
+				const commitData = await this.dataSource.getCommits(
+					msg.repo,
+					msg.branches,
+					msg.authors,
+					msg.maxCommits,
+					msg.showTags,
+					msg.scope,
+					msg.onlyFollowFirstParent,
+					msg.commitOrdering,
+					msg.remotes,
+					msg.hideRemotes,
+					msg.stashes,
+					msg.simplifyByDecoration,
+					msg.pathFilter,
+					msg.messageFilter || null,
+					msg.logFilter || {}
+				);
+				if (
+					generation !== this.viewGeneration ||
+					msg.refreshId !== this.loadCommitsRefreshId
+				)
+					break;
+				this.logger.log(
+					"Loaded " +
+						(commitData && commitData.commits ? commitData.commits.length : 0) +
+						" commits in " +
+						(new Date().getTime() - loadCommitsStartedAt) +
+						"ms"
+				);
 				this.sendMessage({
-					command: 'loadCommits',
+					command: "loadCommits",
 					refreshId: msg.refreshId,
 					onlyFollowFirstParent: msg.onlyFollowFirstParent,
 					codeReviews: Object.keys(this.extensionState.getCodeReviews()[msg.repo] || {}),
-					...commitData
+					...commitData,
 				});
 				break;
 			}
-			case 'resolveCommit':
+			case "resolveCommit":
 				this.sendMessage({
-					command: 'resolveCommit',
+					command: "resolveCommit",
 					ref: msg.ref,
-					hash: await this.dataSource.resolveCommit(msg.repo, msg.ref)
+					hash: await this.dataSource.resolveCommit(msg.repo, msg.ref),
 				});
 				break;
-			case 'loadConfig':
+			case "loadConfig":
 				this.sendMessage({
-					command: 'loadConfig',
+					command: "loadConfig",
 					repo: msg.repo,
-					...await this.dataSource.getConfig(msg.repo, msg.remotes)
+					...(await this.dataSource.getConfig(msg.repo, msg.remotes)),
 				});
 				break;
-			case 'loadRepoInfo':
+			case "loadRepoInfo":
 				this.loadRepoInfoRefreshId = msg.refreshId;
 				// The repository info is loaded when the view is refreshed (manually, after an action, or when the repository changed), the commits that
 				// follow it find the dangling commits again
 				this.dataSource.invalidateDanglingCommits(msg.repo);
-				const loadRepoInfoStartedAt = (new Date()).getTime();
-				let [repoInfo, worktrees] = await Promise.all([this.dataSource.getRepoInfo(msg.repo, msg.showRemoteBranches, msg.showStashes, msg.hideRemotes), this.dataSource.getWorktreeBranches(msg.repo)]), isRepo = true;
-				this.logger.log('Loaded repository info in ' + ((new Date()).getTime() - loadRepoInfoStartedAt) + 'ms');
+				const loadRepoInfoStartedAt = new Date().getTime();
+				let [repoInfo, worktrees] = await Promise.all([
+						this.dataSource.getRepoInfo(
+							msg.repo,
+							msg.showRemoteBranches,
+							msg.showStashes,
+							msg.hideRemotes
+						),
+						this.dataSource.getWorktreeBranches(msg.repo),
+					]),
+					isRepo = true;
+				this.logger.log(
+					"Loaded repository info in " +
+						(new Date().getTime() - loadRepoInfoStartedAt) +
+						"ms"
+				);
 				if (repoInfo.error) {
 					// If an error occurred, check to make sure the repo still exists
 					isRepo = (await this.dataSource.repoRoot(msg.repo, true)) !== null;
 					if (!isRepo) repoInfo.error = null; // If the error is caused by the repo no longer existing, clear the error message
 				}
-				if (generation !== this.viewGeneration || msg.refreshId !== this.loadRepoInfoRefreshId) break;
+				if (
+					generation !== this.viewGeneration ||
+					msg.refreshId !== this.loadRepoInfoRefreshId
+				)
+					break;
 				this.sendMessage({
-					command: 'loadRepoInfo',
+					command: "loadRepoInfo",
 					refreshId: msg.refreshId,
 					...repoInfo,
 					worktrees: worktrees,
-					isRepo: isRepo
+					isRepo: isRepo,
 				});
 				if (msg.repo !== this.currentRepo) {
 					this.currentRepo = msg.repo;
@@ -749,252 +1139,404 @@ export abstract class BaseGitGraphView extends Disposable {
 					this.repoFileWatcher.start(msg.repo);
 					// Submodules and worktrees keep their Git directory outside of the repository, watch it too
 					const watchedRepo = msg.repo;
-					this.dataSource.getGitDirs(watchedRepo).then((gitDirs) => this.repoFileWatcher.watchGitDirs(watchedRepo, gitDirs), () => { });
+					this.dataSource.getGitDirs(watchedRepo).then(
+						gitDirs => this.repoFileWatcher.watchGitDirs(watchedRepo, gitDirs),
+						() => {}
+					);
 					if (isRepo) this.fetchOnLoad(watchedRepo);
 				}
 				break;
-			case 'loadRepos':
-				if (!msg.check || !await this.repoManager.checkReposExist()) {
+			case "loadRepos":
+				if (!msg.check || !(await this.repoManager.checkReposExist())) {
 					// If not required to check repos, or no changes were found when checking, respond with repos
 					this.respondLoadRepos(this.repoManager.getRepos(), null);
 				}
 				break;
-			case 'merge':
+			case "merge":
 				this.sendMessage({
-					command: 'merge',
+					command: "merge",
 					actionOn: msg.actionOn,
-					error: await this.dataSource.merge(msg.repo, msg.obj, msg.actionOn, msg.createNewCommit, msg.allowUnrelatedHistories, msg.squash, msg.noCommit, msg.noVerify)
+					error: await this.dataSource.merge(
+						msg.repo,
+						msg.obj,
+						msg.actionOn,
+						msg.createNewCommit,
+						msg.allowUnrelatedHistories,
+						msg.squash,
+						msg.noCommit,
+						msg.noVerify
+					),
 				});
 				break;
-			case 'openExtensionSettings':
+			case "openExtensionSettings":
 				this.sendMessage({
-					command: 'openExtensionSettings',
-					error: await openExtensionSettings()
+					command: "openExtensionSettings",
+					error: await openExtensionSettings(),
 				});
 				break;
-			case 'openExternalDirDiff':
+			case "openExternalDirDiff":
 				this.sendMessage({
-					command: 'openExternalDirDiff',
-					error: await this.dataSource.openExternalDirDiff(msg.repo, msg.fromHash, msg.toHash, msg.isGui)
+					command: "openExternalDirDiff",
+					error: await this.dataSource.openExternalDirDiff(
+						msg.repo,
+						msg.fromHash,
+						msg.toHash,
+						msg.isGui
+					),
 				});
 				break;
-			case 'openExternalFileDiff':
+			case "openExternalFileDiff":
 				this.sendMessage({
-					command: 'openExternalFileDiff',
-					error: await this.dataSource.openExternalFileDiff(msg.repo, msg.fromHash, msg.toHash, msg.oldFilePath, msg.newFilePath, msg.isGui)
+					command: "openExternalFileDiff",
+					error: await this.dataSource.openExternalFileDiff(
+						msg.repo,
+						msg.fromHash,
+						msg.toHash,
+						msg.oldFilePath,
+						msg.newFilePath,
+						msg.isGui
+					),
 				});
 				break;
-			case 'openExternalUrl':
+			case "openExternalUrl":
 				this.sendMessage({
-					command: 'openExternalUrl',
-					error: await openExternalUrl(msg.url)
+					command: "openExternalUrl",
+					error: await openExternalUrl(msg.url),
 				});
 				break;
-			case 'openFile':
+			case "openFile":
 				this.sendMessage({
-					command: 'openFile',
-					error: await openFile(msg.repo, msg.filePath, msg.hash, this.dataSource)
+					command: "openFile",
+					error: await openFile(msg.repo, msg.filePath, msg.hash, this.dataSource),
 				});
 				break;
-			case 'openTerminal':
+			case "openTerminal":
 				this.sendMessage({
-					command: 'openTerminal',
-					error: await this.dataSource.openGitTerminal(msg.repo, null, msg.name)
+					command: "openTerminal",
+					error: await this.dataSource.openGitTerminal(msg.repo, null, msg.name),
 				});
 				break;
-			case 'navigateHistory':
+			case "navigateHistory":
 				// Mouse back / forward buttons aren't handled by Visual Studio Code while the webview has focus
-				vscode.commands.executeCommand(msg.forward ? 'workbench.action.navigateForward' : 'workbench.action.navigateBack').then(() => { }, () => { });
+				vscode.commands
+					.executeCommand(
+						msg.forward
+							? "workbench.action.navigateForward"
+							: "workbench.action.navigateBack"
+					)
+					.then(
+						() => {},
+						() => {}
+					);
 				break;
-			case 'popStash':
+			case "popStash":
 				this.sendMessage({
-					command: 'popStash',
-					error: await this.dataSource.popStash(msg.repo, msg.selector, msg.reinstateIndex, msg.stashHash)
+					command: "popStash",
+					error: await this.dataSource.popStash(
+						msg.repo,
+						msg.selector,
+						msg.reinstateIndex,
+						msg.stashHash
+					),
 				});
 				break;
-			case 'pruneRemote':
+			case "pruneRemote":
 				this.sendMessage({
-					command: 'pruneRemote',
-					error: await this.dataSource.pruneRemote(msg.repo, msg.name)
+					command: "pruneRemote",
+					error: await this.dataSource.pruneRemote(msg.repo, msg.name),
 				});
 				break;
-			case 'pullBranch':
+			case "pullBranch":
 				this.sendMessage({
-					command: 'pullBranch',
-					error: await this.dataSource.checkRemoteTrackingBranch(msg.repo, msg.trackingRef, msg.remote, msg.branchName)
-						?? await this.dataSource.pullBranch(msg.repo, msg.branchName, msg.remote, msg.createNewCommit, msg.squash, msg.noVerify)
+					command: "pullBranch",
+					error:
+						(await this.dataSource.checkRemoteTrackingBranch(
+							msg.repo,
+							msg.trackingRef,
+							msg.remote,
+							msg.branchName
+						)) ??
+						(await this.dataSource.pullBranch(
+							msg.repo,
+							msg.branchName,
+							msg.remote,
+							msg.createNewCommit,
+							msg.squash,
+							msg.noVerify
+						)),
 				});
 				break;
-			case 'pushBranch':
+			case "pushBranch":
 				this.sendMessage({
-					command: 'pushBranch',
+					command: "pushBranch",
 					willUpdateBranchConfig: msg.willUpdateBranchConfig,
-					errors: await this.dataSource.pushBranchToMultipleRemotes(msg.repo, msg.branchName, msg.remotes, msg.setUpstream, msg.mode, msg.noVerify)
+					errors: await this.dataSource.pushBranchToMultipleRemotes(
+						msg.repo,
+						msg.branchName,
+						msg.remotes,
+						msg.setUpstream,
+						msg.mode,
+						msg.noVerify
+					),
 				});
 				break;
-			case 'pushToCommit':
+			case "pushToCommit":
 				this.sendMessage({
-					command: 'pushToCommit',
-					error: await this.dataSource.pushToCommit(msg.repo, msg.commitHash, msg.remote, msg.branchName, msg.noVerify, msg.force)
+					command: "pushToCommit",
+					error: await this.dataSource.pushToCommit(
+						msg.repo,
+						msg.commitHash,
+						msg.remote,
+						msg.branchName,
+						msg.noVerify,
+						msg.force
+					),
 				});
 				break;
-			case 'pushStash':
+			case "pushStash":
 				this.sendMessage({
-					command: 'pushStash',
-					error: await this.dataSource.pushStash(msg.repo, msg.message, msg.includeUntracked)
+					command: "pushStash",
+					error: await this.dataSource.pushStash(
+						msg.repo,
+						msg.message,
+						msg.includeUntracked
+					),
 				});
 				break;
-			case 'pushTag':
+			case "pushTag":
 				this.sendMessage({
-					command: 'pushTag',
+					command: "pushTag",
 					repo: msg.repo,
 					tagName: msg.tagName,
 					remotes: msg.remotes,
 					commitHash: msg.commitHash,
 					force: msg.force === true,
-					errors: await this.dataSource.pushTag(msg.repo, msg.tagName, msg.remotes, msg.commitHash, msg.skipRemoteCheck, msg.force === true)
+					errors: await this.dataSource.pushTag(
+						msg.repo,
+						msg.tagName,
+						msg.remotes,
+						msg.commitHash,
+						msg.skipRemoteCheck,
+						msg.force === true
+					),
 				});
 				break;
-			case 'rebase':
+			case "rebase":
 				this.sendMessage({
-					command: 'rebase',
+					command: "rebase",
 					actionOn: msg.actionOn,
 					interactive: msg.interactive,
-					error: await this.dataSource.rebase(msg.repo, msg.obj, msg.actionOn, msg.ignoreDate, msg.interactive, msg.signoff, msg.updateRefs === true, msg.ignoreWhitespace === true, msg.autosquash === true, msg.nativeRebaseTarget)
+					error: await this.dataSource.rebase(
+						msg.repo,
+						msg.obj,
+						msg.actionOn,
+						msg.ignoreDate,
+						msg.interactive,
+						msg.signoff,
+						msg.updateRefs === true,
+						msg.ignoreWhitespace === true,
+						msg.autosquash === true,
+						msg.nativeRebaseTarget
+					),
 				});
 				break;
-			case 'getRebaseTodoList': {
-				const todoResult = await this.dataSource.getRebaseTodoList(msg.repo, msg.obj, msg.actionOn);
+			case "getRebaseTodoList": {
+				const todoResult = await this.dataSource.getRebaseTodoList(
+					msg.repo,
+					msg.obj,
+					msg.actionOn
+				);
 				if (generation !== this.viewGeneration) break;
-				this.sendMessage({ command: 'getRebaseTodoList', repo: msg.repo, obj: msg.obj, ...todoResult });
+				this.sendMessage({
+					command: "getRebaseTodoList",
+					repo: msg.repo,
+					obj: msg.obj,
+					...todoResult,
+				});
 				break;
 			}
-			case 'rebaseInteractive':
+			case "rebaseInteractive":
 				this.sendMessage({
-					command: 'rebaseInteractive',
-					error: await this.dataSource.rebaseInteractiveWithTodo(msg.repo, msg.obj, msg.actionOn, msg.entries, msg.signoff, msg.updateRefs === true, msg.preview)
+					command: "rebaseInteractive",
+					error: await this.dataSource.rebaseInteractiveWithTodo(
+						msg.repo,
+						msg.obj,
+						msg.actionOn,
+						msg.entries,
+						msg.signoff,
+						msg.updateRefs === true,
+						msg.preview
+					),
 				});
 				break;
-			case 'rebaseOnto':
+			case "rebaseOnto":
 				this.sendMessage({
-					command: 'rebaseOnto',
-					error: await this.dataSource.rebaseOnto(msg.repo, msg.newBase, msg.upstream)
+					command: "rebaseOnto",
+					error: await this.dataSource.rebaseOnto(msg.repo, msg.newBase, msg.upstream),
 				});
 				break;
-			case 'renameBranch':
+			case "renameBranch":
 				this.sendMessage({
-					command: 'renameBranch',
-					error: await this.dataSource.renameBranch(msg.repo, msg.oldName, msg.newName)
+					command: "renameBranch",
+					error: await this.dataSource.renameBranch(msg.repo, msg.oldName, msg.newName),
 				});
 				break;
-			case 'rescanForRepos':
+			case "rescanForRepos":
 				if (!(await this.repoManager.searchWorkspaceForRepos())) {
-					showErrorMessage(vscode.l10n.t('No Git repositories were found in the current workspace.'));
+					showErrorMessage(
+						vscode.l10n.t("No Git repositories were found in the current workspace.")
+					);
 				}
 				break;
-			case 'resetFileToRevision':
+			case "resetFileToRevision":
 				this.sendMessage({
-					command: 'resetFileToRevision',
-					error: await this.dataSource.resetFileToRevision(msg.repo, msg.commitHash, msg.filePath)
+					command: "resetFileToRevision",
+					error: await this.dataSource.resetFileToRevision(
+						msg.repo,
+						msg.commitHash,
+						msg.filePath
+					),
 				});
 				break;
-			case 'resetToCommit':
+			case "resetToCommit":
 				this.sendMessage({
-					command: 'resetToCommit',
-					error: await this.dataSource.resetToCommit(msg.repo, msg.commit, msg.resetMode)
+					command: "resetToCommit",
+					error: await this.dataSource.resetToCommit(msg.repo, msg.commit, msg.resetMode),
 				});
 				break;
-			case 'revertCommit':
+			case "revertCommit":
 				this.sendMessage({
-					command: 'revertCommit',
-					error: await this.dataSource.revertCommit(msg.repo, msg.commitHash, msg.parentIndex, msg.noCommit === true)
+					command: "revertCommit",
+					error: await this.dataSource.revertCommit(
+						msg.repo,
+						msg.commitHash,
+						msg.parentIndex,
+						msg.noCommit === true
+					),
 				});
 				break;
-			case 'undoLastCommit':
+			case "undoLastCommit":
 				this.sendMessage({
-					command: 'undoLastCommit',
-					error: await this.dataSource.undoLastCommit(msg.repo)
+					command: "undoLastCommit",
+					error: await this.dataSource.undoLastCommit(msg.repo),
 				});
 				break;
-			case 'editCommitMessage':
+			case "editCommitMessage":
 				this.sendMessage({
-					command: 'editCommitMessage',
-					error: await this.dataSource.editCommitMessage(msg.repo, msg.commitHash, msg.message, msg.noVerify)
+					command: "editCommitMessage",
+					error: await this.dataSource.editCommitMessage(
+						msg.repo,
+						msg.commitHash,
+						msg.message,
+						msg.noVerify
+					),
 				});
 				break;
-			case 'setGlobalViewState':
+			case "setGlobalViewState":
 				this.sendMessage({
-					command: 'setGlobalViewState',
-					error: await this.extensionState.setGlobalViewState(msg.state)
+					command: "setGlobalViewState",
+					error: await this.extensionState.setGlobalViewState(msg.state),
 				});
 				break;
-			case 'setRepoState':
+			case "setRepoState":
 				if (this.repoManager.setRepoState(msg.repo, msg.state)) {
-					BaseGitGraphView.openViews.forEach((view) => {
-						view.sendMessage({ command: 'repoStateChanged', repo: msg.repo, state: msg.state });
+					BaseGitGraphView.openViews.forEach(view => {
+						view.sendMessage({
+							command: "repoStateChanged",
+							repo: msg.repo,
+							state: msg.state,
+						});
 					});
 				}
 				break;
-			case 'setWorkspaceViewState':
+			case "setWorkspaceViewState":
 				this.sendMessage({
-					command: 'setWorkspaceViewState',
-					error: await this.extensionState.setWorkspaceViewState(msg.state)
+					command: "setWorkspaceViewState",
+					error: await this.extensionState.setWorkspaceViewState(msg.state),
 				});
 				break;
-			case 'showErrorMessage':
+			case "showErrorMessage":
 				showErrorMessage(msg.message);
 				break;
-			case 'startCodeReview':
+			case "startCodeReview":
 				this.sendMessage({
-					command: 'startCodeReview',
+					command: "startCodeReview",
 					commitHash: msg.commitHash,
 					compareWithHash: msg.compareWithHash,
-					...await this.extensionState.startCodeReview(msg.repo, msg.id, msg.files, msg.lastViewedFile)
+					...(await this.extensionState.startCodeReview(
+						msg.repo,
+						msg.id,
+						msg.files,
+						msg.lastViewedFile
+					)),
 				});
 				break;
-			case 'tagDetails':
+			case "tagDetails":
 				this.sendMessage({
-					command: 'tagDetails',
+					command: "tagDetails",
 					tagName: msg.tagName,
 					commitHash: msg.commitHash,
-					...await this.dataSource.getTagDetails(msg.repo, msg.tagName)
+					...(await this.dataSource.getTagDetails(msg.repo, msg.tagName)),
 				});
 				break;
-			case 'updateCodeReview':
+			case "updateCodeReview":
 				this.sendMessage({
-					command: 'updateCodeReview',
-					error: await this.extensionState.updateCodeReview(msg.repo, msg.id, msg.remainingFiles, msg.lastViewedFile)
+					command: "updateCodeReview",
+					error: await this.extensionState.updateCodeReview(
+						msg.repo,
+						msg.id,
+						msg.remainingFiles,
+						msg.lastViewedFile
+					),
 				});
 				break;
-			case 'viewAllChanges':
+			case "viewAllChanges":
 				this.sendMessage({
-					command: 'viewAllChanges',
-					error: await viewAllChanges(msg.repo, msg.fromHash, msg.toHash, msg.hasParents, this.dataSource, msg.uncommittedGroup, msg.stash)
+					command: "viewAllChanges",
+					error: await viewAllChanges(
+						msg.repo,
+						msg.fromHash,
+						msg.toHash,
+						msg.hasParents,
+						this.dataSource,
+						msg.uncommittedGroup,
+						msg.stash
+					),
 				});
 				break;
-			case 'viewDiff':
+			case "viewDiff":
 				this.sendMessage({
-					command: 'viewDiff',
-					error: await viewDiff(msg.repo, msg.fromHash, msg.toHash, msg.oldFilePath, msg.newFilePath, msg.type, this.dataSource)
+					command: "viewDiff",
+					error: await viewDiff(
+						msg.repo,
+						msg.fromHash,
+						msg.toHash,
+						msg.oldFilePath,
+						msg.newFilePath,
+						msg.type,
+						this.dataSource
+					),
 				});
 				break;
-			case 'viewDiffWithWorkingFile':
+			case "viewDiffWithWorkingFile":
 				this.sendMessage({
-					command: 'viewDiffWithWorkingFile',
-					error: await viewDiffWithWorkingFile(msg.repo, msg.hash, msg.filePath, this.dataSource)
+					command: "viewDiffWithWorkingFile",
+					error: await viewDiffWithWorkingFile(
+						msg.repo,
+						msg.hash,
+						msg.filePath,
+						this.dataSource
+					),
 				});
 				break;
-			case 'viewFileAtRevision':
+			case "viewFileAtRevision":
 				this.sendMessage({
-					command: 'viewFileAtRevision',
-					error: await viewFileAtRevision(msg.repo, msg.hash, msg.filePath)
+					command: "viewFileAtRevision",
+					error: await viewFileAtRevision(msg.repo, msg.hash, msg.filePath),
 				});
 				break;
-			case 'viewScm':
-				this.sendMessage({
-					command: 'viewScm',
-					error: await viewScm()
-				});
+			case "viewScm":
+				this.sendMessage({ command: "viewScm", error: await viewScm() });
 				break;
 		}
 	}
@@ -1005,17 +1547,27 @@ export abstract class BaseGitGraphView extends Disposable {
 	 */
 	protected sendMessage(msg: ResponseMessage) {
 		if (this.isDisposed()) {
-			this.logger.log('The Easy Graph View has already been disposed, ignored sending "' + msg.command + '" message.');
+			this.logger.log(
+				'The Easy Graph View has already been disposed, ignored sending "' +
+					msg.command +
+					'" message.'
+			);
 		} else if (this.attached !== null) {
 			// Without an attached webview (e.g. the panel view was never opened, or its webview was closed while a request
 			// was being handled) the message is dropped, the next attached webview loads its data from scratch.
 			this.attached.webview.postMessage(msg).then(
-				() => { },
+				() => {},
 				() => {
 					if (this.isDisposed()) {
-						this.logger.log('The Easy Graph View was disposed while sending "' + msg.command + '" message.');
+						this.logger.log(
+							'The Easy Graph View was disposed while sending "' +
+								msg.command +
+								'" message.'
+						);
 					} else {
-						this.logger.logError('Unable to send "' + msg.command + '" message to the Easy Graph View.');
+						this.logger.logError(
+							'Unable to send "' + msg.command + '" message to the Easy Graph View.'
+						);
 					}
 				}
 			);
@@ -1037,7 +1589,8 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * @returns The HTML.
 	 */
 	protected getHtmlForWebview() {
-		const config = getConfig(), nonce = getNonce();
+		const config = getConfig(),
+			nonce = getNonce();
 		const initialState: GitGraphViewInitialState = {
 			config: {
 				branchPrefix: config.branchPrefix,
@@ -1077,22 +1630,27 @@ export abstract class BaseGitGraphView extends Disposable {
 				simplifyByDecoration: config.simplifyByDecoration,
 				showStashes: config.showStashes,
 				showTags: config.showTags,
-				toolbarButtonVisibility: config.toolbarButtonVisibility
+				toolbarButtonVisibility: config.toolbarButtonVisibility,
 			},
 			lastActiveRepo: this.extensionState.getLastActiveRepo(),
 			loadViewTo: this.loadViewTo,
 			repos: this.repoManager.getRepos(),
 			loadRepoInfoRefreshId: this.loadRepoInfoRefreshId,
 			loadCommitsRefreshId: this.loadCommitsRefreshId,
-			workspaceFolderPaths: getWorkspaceFolderRelativePaths(this.repoManager.getRepos())
+			workspaceFolderPaths: getWorkspaceFolderRelativePaths(this.repoManager.getRepos()),
 		};
 		const globalState = this.extensionState.getGlobalViewState();
 		const workspaceState = this.extensionState.getWorkspaceViewState();
 
-		let body, numRepos = Object.keys(initialState.repos).length, colorVars = '', colorParams = '';
+		let body,
+			numRepos = Object.keys(initialState.repos).length,
+			colorVars = "",
+			colorParams = "";
 		for (let i = 0; i < initialState.config.graph.colours.length; i++) {
-			colorVars += '--git-graph-color' + i + ':' + initialState.config.graph.colours[i] + '; ';
-			colorParams += '[data-color="' + i + '"]{--git-graph-color:var(--git-graph-color' + i + ');} ';
+			colorVars +=
+				"--git-graph-color" + i + ":" + initialState.config.graph.colours[i] + "; ";
+			colorParams +=
+				'[data-color="' + i + '"]{--git-graph-color:var(--git-graph-color' + i + ");} ";
 		}
 
 		if (this.dataSource.isGitExecutableUnknown()) {
@@ -1101,10 +1659,14 @@ export abstract class BaseGitGraphView extends Disposable {
 			<p class="unableToLoadMessage">${UNABLE_TO_FIND_GIT_MSG}</p>
 			</body>`;
 		} else if (numRepos > 0) {
-			const stickyClassAttr = initialState.config.stickyHeader ? ' class="sticky"' : '';
-			const hideDisplay = config.toolbarButtonVisibility.display ? '' : 'style="display: none"';
-			const hideScope = config.toolbarButtonVisibility.scope ? '' : 'style="display: none"';
-			const hidePathFilter = config.toolbarButtonVisibility.pathFilter ? '' : 'style="display: none"';
+			const stickyClassAttr = initialState.config.stickyHeader ? ' class="sticky"' : "";
+			const hideDisplay = config.toolbarButtonVisibility.display
+				? ""
+				: 'style="display: none"';
+			const hideScope = config.toolbarButtonVisibility.scope ? "" : 'style="display: none"';
+			const hidePathFilter = config.toolbarButtonVisibility.pathFilter
+				? ""
+				: 'style="display: none"';
 			// The view starts hidden (`preload`) and is revealed by the front-end once the repository data has rendered, so
 			// the skeleton is never shown in an intermediate, re-flowing layout
 			body = `<body class="preload" data-vscode-context='{"preventDefaultContextMenuItems":true}'>
@@ -1136,7 +1698,7 @@ export abstract class BaseGitGraphView extends Disposable {
 				<div id="footer"></div>
 			</div>
 			<script nonce="${nonce}">var initialState = ${serializeScriptData(initialState)}, globalState = ${serializeScriptData(globalState)}, workspaceState = ${serializeScriptData(workspaceState)};</script>
-			<script nonce="${nonce}" src="${this.getWebUri('out.min.js')}"></script>
+			<script nonce="${nonce}" src="${this.getWebUri("out.min.js")}"></script>
 			</body>`;
 		} else {
 			body = `<body class="unableToLoad">
@@ -1172,14 +1734,17 @@ export abstract class BaseGitGraphView extends Disposable {
 	private getStylesheetHtml() {
 		if (webviewCss === null) {
 			try {
-				webviewCss = readFileSync(path.join(this.extensionPath, 'out', 'web', 'out.min.css'), 'utf8');
+				webviewCss = readFileSync(
+					path.join(this.extensionPath, "out", "web", "out.min.css"),
+					"utf8"
+				);
 			} catch {
-				webviewCss = '';
+				webviewCss = "";
 			}
 		}
-		return webviewCss !== ''
+		return webviewCss !== ""
 			? `<style>${webviewCss}</style>`
-			: `<link rel="stylesheet" type="text/css" href="${this.getWebUri('out.min.css')}">`;
+			: `<link rel="stylesheet" type="text/css" href="${this.getWebUri("out.min.css")}">`;
 	}
 
 	/**
@@ -1188,7 +1753,7 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * @returns The WebviewUri.
 	 */
 	protected getWebUri(file: string) {
-		return this.webview.asWebviewUri(this.getUri('out', 'web', file));
+		return this.webview.asWebviewUri(this.getUri("out", "web", file));
 	}
 
 	/**
@@ -1197,7 +1762,7 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * @returns The Uri.
 	 */
 	protected getResourcesUri(file: string) {
-		return this.getUri('resources', file);
+		return this.getUri("resources", file);
 	}
 
 	/**
@@ -1216,11 +1781,11 @@ export abstract class BaseGitGraphView extends Disposable {
 	 */
 	protected respondLoadRepos(repos: GitRepoSet, loadViewTo: LoadGitGraphViewTo) {
 		this.sendMessage({
-			command: 'loadRepos',
+			command: "loadRepos",
 			repos: repos,
 			lastActiveRepo: this.extensionState.getLastActiveRepo(),
 			loadViewTo: loadViewTo,
-			workspaceFolderPaths: getWorkspaceFolderRelativePaths(repos)
+			workspaceFolderPaths: getWorkspaceFolderRelativePaths(repos),
 		});
 	}
 }
@@ -1233,7 +1798,7 @@ export abstract class BaseGitGraphView extends Disposable {
 export function createWebviewOptions(extensionPath: string): vscode.WebviewOptions {
 	return {
 		enableScripts: true,
-		localResourceRoots: [vscode.Uri.file(path.join(extensionPath, 'out', 'web'))]
+		localResourceRoots: [vscode.Uri.file(path.join(extensionPath, "out", "web"))],
 	};
 }
 
@@ -1245,7 +1810,7 @@ export function createWebviewOptions(extensionPath: string): vscode.WebviewOptio
 function getWorkspaceFolderRelativePaths(repos: GitRepoSet): { [repo: string]: string[] } {
 	const result: { [repo: string]: string[] } = {};
 	const wsFolders = vscode.workspace.workspaceFolders || [];
-	const wsPaths = wsFolders.map((f) => getPathFromUri(f.uri));
+	const wsPaths = wsFolders.map(f => getPathFromUri(f.uri));
 	const repoPaths = Object.keys(repos);
 	for (let i = 0; i < repoPaths.length; i++) {
 		const repoPath = repoPaths[i];
@@ -1271,11 +1836,18 @@ function getWorkspaceFolderRelativePaths(repos: GitRepoSet): { [repo: string]: s
  * @returns The standardised CSP Source.
  */
 export function standardiseCspSource(cspSource: string) {
-	if (cspSource.startsWith('http://') || cspSource.startsWith('https://')) {
-		const pathIndex = cspSource.indexOf('/', 8), queryIndex = cspSource.indexOf('?', 8), fragmentIndex = cspSource.indexOf('#', 8);
+	if (cspSource.startsWith("http://") || cspSource.startsWith("https://")) {
+		const pathIndex = cspSource.indexOf("/", 8),
+			queryIndex = cspSource.indexOf("?", 8),
+			fragmentIndex = cspSource.indexOf("#", 8);
 		let endOfAuthorityIndex = pathIndex;
-		if (queryIndex > -1 && (queryIndex < endOfAuthorityIndex || endOfAuthorityIndex === -1)) endOfAuthorityIndex = queryIndex;
-		if (fragmentIndex > -1 && (fragmentIndex < endOfAuthorityIndex || endOfAuthorityIndex === -1)) endOfAuthorityIndex = fragmentIndex;
+		if (queryIndex > -1 && (queryIndex < endOfAuthorityIndex || endOfAuthorityIndex === -1))
+			endOfAuthorityIndex = queryIndex;
+		if (
+			fragmentIndex > -1 &&
+			(fragmentIndex < endOfAuthorityIndex || endOfAuthorityIndex === -1)
+		)
+			endOfAuthorityIndex = fragmentIndex;
 		return endOfAuthorityIndex > -1 ? cspSource.substring(0, endOfAuthorityIndex) : cspSource;
 	} else {
 		return cspSource;

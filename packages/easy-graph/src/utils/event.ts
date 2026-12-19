@@ -1,4 +1,4 @@
-import * as vscode from 'vscode';
+import * as vscode from "vscode";
 
 /**
  * A function used by a subscriber to process an event emitted from an EventEmitter.
@@ -29,7 +29,7 @@ export class EventEmitter<T> implements vscode.Disposable {
 					if (removeListener > -1) {
 						this.listeners.splice(removeListener, 1);
 					}
-				}
+				},
 			};
 		};
 	}
@@ -46,10 +46,10 @@ export class EventEmitter<T> implements vscode.Disposable {
 	 * @param event The event to emit.
 	 */
 	public emit(event: T) {
-		this.listeners.forEach((listener) => {
+		this.listeners.forEach(listener => {
 			try {
 				listener(event);
-			} catch { }
+			} catch {}
 		});
 	}
 

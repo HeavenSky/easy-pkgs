@@ -8,7 +8,7 @@ interface DropdownOption {
 }
 
 const DROPDOWN_DOUBLE_CLICK_MS = 500;
-const CLASS_DROPDOWN_KEYBOARD_FOCUS = 'keyboardFocus';
+const CLASS_DROPDOWN_KEYBOARD_FOCUS = "keyboardFocus";
 
 /**
  * Implements the dropdown inputs used in the Git Graph View's top control bar.
@@ -56,7 +56,15 @@ class Dropdown {
 	 * @param filterSubmitCallback Optional callback invoked when Enter is pressed in the filter input with non-empty text.
 	 * @returns The Dropdown instance.
 	 */
-	constructor(id: string, showInfo: boolean, multipleAllowed: boolean, dropdownType: string, changeCallback: (values: string[]) => void, singleSelectPerClick: boolean = false, filterSubmitCallback: ((value: string) => void) | null = null) {
+	constructor(
+		id: string,
+		showInfo: boolean,
+		multipleAllowed: boolean,
+		dropdownType: string,
+		changeCallback: (values: string[]) => void,
+		singleSelectPerClick: boolean = false,
+		filterSubmitCallback: ((value: string) => void) | null = null
+	) {
 		this.showInfo = showInfo;
 		this.multipleAllowed = multipleAllowed;
 		this.additiveOnlyWithModifier = multipleAllowed && singleSelectPerClick;
@@ -64,47 +72,54 @@ class Dropdown {
 		this.filterSubmitCallback = filterSubmitCallback;
 		this.elem = document.getElementById(id)!;
 
-		this.menuElem = document.createElement('div');
-		this.menuElem.className = 'dropdownMenu';
+		this.menuElem = document.createElement("div");
+		this.menuElem.className = "dropdownMenu";
 
-		const filterElem = this.menuElem.appendChild(document.createElement('div'));
-		filterElem.className = 'dropdownFilter';
+		const filterElem = this.menuElem.appendChild(document.createElement("div"));
+		filterElem.className = "dropdownFilter";
 
-		this.filterInput = filterElem.appendChild(document.createElement('input'));
-		this.filterInput.className = 'dropdownFilterInput';
-		this.filterInput.placeholder = 'Filter ' + dropdownType + '...';
-		this.filterInput.title = 'Use * as a wildcard. Up / Down to move, Enter to select' + (multipleAllowed ? ' (Enter without moving selects all matching ' + dropdownType + ')' : '') + '.';
+		this.filterInput = filterElem.appendChild(document.createElement("input"));
+		this.filterInput.className = "dropdownFilterInput";
+		this.filterInput.placeholder = "Filter " + dropdownType + "...";
+		this.filterInput.title =
+			"Use * as a wildcard. Up / Down to move, Enter to select" +
+			(multipleAllowed
+				? " (Enter without moving selects all matching " + dropdownType + ")"
+				: "") +
+			".";
 
-		this.optionsElem = this.menuElem.appendChild(document.createElement('div'));
-		this.optionsElem.className = 'dropdownOptions';
+		this.optionsElem = this.menuElem.appendChild(document.createElement("div"));
+		this.optionsElem.className = "dropdownOptions";
 
-		this.noResultsElem = this.menuElem.appendChild(document.createElement('div'));
-		this.noResultsElem.className = 'dropdownNoResults';
-		this.noResultsElem.innerHTML = 'No results found.';
+		this.noResultsElem = this.menuElem.appendChild(document.createElement("div"));
+		this.noResultsElem.className = "dropdownNoResults";
+		this.noResultsElem.innerHTML = "No results found.";
 
-		this.currentValueElem = this.elem.appendChild(document.createElement('div'));
-		this.currentValueElem.className = 'dropdownCurrentValue';
+		this.currentValueElem = this.elem.appendChild(document.createElement("div"));
+		this.currentValueElem.className = "dropdownCurrentValue";
 
 		// The "multi" class reserves the space for the check marks, which are only shown when every click adds or removes an item
-		alterClass(this.elem, 'multi', multipleAllowed && !this.additiveOnlyWithModifier);
+		alterClass(this.elem, "multi", multipleAllowed && !this.additiveOnlyWithModifier);
 		this.elem.appendChild(this.menuElem);
 
-		document.addEventListener('click', (e) => this.onDocumentClick(e), true);
-		document.addEventListener('contextmenu', (e) => this.onDocumentContextMenu(e), true);
+		document.addEventListener("click", e => this.onDocumentClick(e), true);
+		document.addEventListener("contextmenu", e => this.onDocumentContextMenu(e), true);
 		// "input" (rather than "keyup") keeps the filtered options in sync with the text even when Enter is pressed before the
 		// previous key is released, or the text is pasted / dropped with the mouse.
-		this.filterInput.addEventListener('input', () => {
+		this.filterInput.addEventListener("input", () => {
 			this.focusMovedByKeys = false;
 			this.applyFilter();
 		});
-		this.filterInput.addEventListener('keydown', (e) => this.onFilterKeyDown(e));
+		this.filterInput.addEventListener("keydown", e => this.onFilterKeyDown(e));
 	}
 
 	/**
 	 * Set the callback invoked when an option is right-clicked while the dropdown is open.
 	 * @param callback The callback, receiving the value of the option and the mouse event.
 	 */
-	public setOptionContextMenuCallback(callback: ((value: string, event: MouseEvent) => void) | null) {
+	public setOptionContextMenuCallback(
+		callback: ((value: string, event: MouseEvent) => void) | null
+	) {
 		this.optionContextMenuCallback = callback;
 	}
 
@@ -116,17 +131,23 @@ class Dropdown {
 	public setOptions(options: ReadonlyArray<DropdownOption>, optionsSelected: string[] | null) {
 		// The options can be replaced while the dropdown is open (e.g. once the tags are loaded), keep the keyboard focus on the
 		// same option rather than on whichever option now has its index.
-		const focusedValue = this.focusMovedByKeys && this.focusIndex !== null && this.focusIndex < this.options.length
-			? this.options[this.focusIndex].value
-			: null;
+		const focusedValue =
+			this.focusMovedByKeys &&
+			this.focusIndex !== null &&
+			this.focusIndex < this.options.length
+				? this.options[this.focusIndex].value
+				: null;
 
 		this.options = options;
-		this.selection = options.map((option) => optionsSelected !== null && optionsSelected.includes(option.value));
+		this.selection = options.map(
+			option => optionsSelected !== null && optionsSelected.includes(option.value)
+		);
 		if (options.length > 0 && !this.selection.includes(true)) {
 			this.selection[0] = true;
 		}
 
-		const refocusIndex = focusedValue !== null ? options.findIndex((option) => option.value === focusedValue) : -1;
+		const refocusIndex =
+			focusedValue !== null ? options.findIndex(option => option.value === focusedValue) : -1;
 		this.focusIndex = refocusIndex > -1 ? refocusIndex : null;
 		this.focusMovedByKeys = refocusIndex > -1;
 
@@ -164,8 +185,16 @@ class Dropdown {
 	public selectOption(value: string, event: MouseEvent | undefined) {
 		const index = this.indexOfValue(value);
 		if (index < 0) return;
-		const additive = this.multipleAllowed && !this.selection[0] && (!this.additiveOnlyWithModifier || isAdditiveSelectionEvent(event));
-		this.applySelection(additive ? addDropdownOption(this.selection, index) : onlyDropdownOption(this.options.length, index), true);
+		const additive =
+			this.multipleAllowed &&
+			!this.selection[0] &&
+			(!this.additiveOnlyWithModifier || isAdditiveSelectionEvent(event));
+		this.applySelection(
+			additive
+				? addDropdownOption(this.selection, index)
+				: onlyDropdownOption(this.options.length, index),
+			true
+		);
 	}
 
 	/**
@@ -175,7 +204,10 @@ class Dropdown {
 	public unselectOption(value: string) {
 		const index = this.indexOfValue(value);
 		if (!this.multipleAllowed || index < 1) return;
-		this.applySelection(removeDropdownOption(this.selection, this.getStandaloneMask(), index), true);
+		this.applySelection(
+			removeDropdownOption(this.selection, this.getStandaloneMask(), index),
+			true
+		);
 	}
 
 	/**
@@ -208,7 +240,7 @@ class Dropdown {
 	 * Close the dropdown.
 	 */
 	public close() {
-		this.elem.classList.remove('dropdownOpen');
+		this.elem.classList.remove("dropdownOpen");
 		this.dropdownVisible = false;
 		this.focusIndex = null;
 		this.focusMovedByKeys = false;
@@ -220,14 +252,13 @@ class Dropdown {
 	 */
 	private open() {
 		this.dropdownVisible = true;
-		this.filterInput.value = '';
+		this.filterInput.value = "";
 		this.focusIndex = null;
 		this.focusMovedByKeys = false;
 		this.applyFilter();
-		this.elem.classList.add('dropdownOpen');
+		this.elem.classList.add("dropdownOpen");
 		this.filterInput.focus();
 	}
-
 
 	/* Event Handlers */
 
@@ -240,7 +271,7 @@ class Dropdown {
 				this.open();
 			}
 		} else if (this.dropdownVisible) {
-			if ((<HTMLElement>e.target).closest('.dropdown') !== this.elem) {
+			if ((<HTMLElement>e.target).closest(".dropdown") !== this.elem) {
 				this.close();
 			} else {
 				const index = this.getOptionIndexOfTarget(e.target);
@@ -276,16 +307,16 @@ class Dropdown {
 		// While a text composition (IME) is in progress, the keys belong to the composition
 		if (e.isComposing) return;
 		switch (e.key) {
-			case 'ArrowDown':
-			case 'ArrowUp':
-				this.moveFocus(e.key === 'ArrowDown' ? 1 : -1);
+			case "ArrowDown":
+			case "ArrowUp":
+				this.moveFocus(e.key === "ArrowDown" ? 1 : -1);
 				handledEvent(e);
 				break;
-			case 'Enter':
+			case "Enter":
 				this.onFilterEnter(isAdditiveSelectionEvent(e));
 				handledEvent(e);
 				break;
-			case 'Escape':
+			case "Escape":
 				if (this.dropdownVisible) {
 					this.close();
 					handledEvent(e);
@@ -298,10 +329,10 @@ class Dropdown {
 		const text = this.filterInput.value.trim();
 		if (this.focusMovedByKeys && this.focusIndex !== null) {
 			this.onOptionClick(this.focusIndex, additive, true);
-		} else if (text !== '' && this.filterSubmitCallback !== null) {
+		} else if (text !== "" && this.filterSubmitCallback !== null) {
 			this.close();
 			this.filterSubmitCallback(text);
-		} else if (text !== '' && this.multipleAllowed && this.selectAllMatches()) {
+		} else if (text !== "" && this.multipleAllowed && this.selectAllMatches()) {
 			// All of the matching options were selected
 		} else if (this.focusIndex !== null) {
 			this.onOptionClick(this.focusIndex, additive, true);
@@ -316,13 +347,21 @@ class Dropdown {
 	 */
 	private onOptionClick(index: number, additive: boolean, fromKeyboard: boolean) {
 		if (this.options[index].disabled === true) return;
-		const isDoubleClick = !fromKeyboard && this.doubleClickTimeout !== null && this.lastClickedIndex === index;
+		const isDoubleClick =
+			!fromKeyboard && this.doubleClickTimeout !== null && this.lastClickedIndex === index;
 		this.clearDoubleClickTimeout();
 
 		if (isDoubleClick) {
 			if (this.multipleAllowed && index === 0) {
 				// Double clicking "Show All" inverts the selection of the options it covers
-				this.applySelection(invertDropdownSelection(this.selection, this.getStandaloneMask(), this.options.map((option) => option.disabled === true)), false);
+				this.applySelection(
+					invertDropdownSelection(
+						this.selection,
+						this.getStandaloneMask(),
+						this.options.map(option => option.disabled === true)
+					),
+					false
+				);
 			}
 		} else if (this.multipleAllowed && (!this.additiveOnlyWithModifier || additive)) {
 			// The click adds or removes the option, and the dropdown stays open
@@ -335,10 +374,12 @@ class Dropdown {
 
 		if (!fromKeyboard) {
 			this.lastClickedIndex = index;
-			this.doubleClickTimeout = setTimeout(() => this.clearDoubleClickTimeout(), DROPDOWN_DOUBLE_CLICK_MS);
+			this.doubleClickTimeout = setTimeout(
+				() => this.clearDoubleClickTimeout(),
+				DROPDOWN_DOUBLE_CLICK_MS
+			);
 		}
 	}
-
 
 	/* Selection */
 
@@ -363,10 +404,15 @@ class Dropdown {
 	 * @returns TRUE => The options were selected, FALSE => No option other than "Show All" is visible.
 	 */
 	private selectAllMatches() {
-		const matches = this.getVisibleOptionIndexes().filter((index) => index > 0 && this.options[index].disabled !== true);
+		const matches = this.getVisibleOptionIndexes().filter(
+			index => index > 0 && this.options[index].disabled !== true
+		);
 		if (matches.length === 0) return false;
 		this.close();
-		this.applySelection(this.selection.map((_, index) => matches.includes(index)), true);
+		this.applySelection(
+			this.selection.map((_, index) => matches.includes(index)),
+			true
+		);
 		return true;
 	}
 
@@ -375,11 +421,11 @@ class Dropdown {
 	}
 
 	private indexOfValue(value: string) {
-		return this.options.findIndex((option) => option.value === value);
+		return this.options.findIndex(option => option.value === value);
 	}
 
 	private getStandaloneMask() {
-		return this.options.map((option) => option.standalone === true);
+		return this.options.map(option => option.standalone === true);
 	}
 
 	/**
@@ -388,10 +434,11 @@ class Dropdown {
 	 * @returns The array of the selected options.
 	 */
 	private getSelectedOptions(names: boolean) {
-		const selected = this.isShowAllActive() ? [this.options[0]] : this.options.filter((_, index) => this.selection[index]);
-		return selected.map((option) => names ? option.displayName || option.name : option.value);
+		const selected = this.isShowAllActive()
+			? [this.options[0]]
+			: this.options.filter((_, index) => this.selection[index]);
+		return selected.map(option => (names ? option.displayName || option.name : option.value));
 	}
-
 
 	/* Rendering */
 
@@ -399,28 +446,51 @@ class Dropdown {
 	 * Render the dropdown.
 	 */
 	private render() {
-		this.elem.classList.add('loaded');
+		this.elem.classList.add("loaded");
 
 		const currentValueText = formatCommaSeparatedList(this.getSelectedOptions(true));
 		this.currentValueElem.title = currentValueText;
 		this.currentValueElem.innerHTML = escapeHtml(currentValueText);
 
 		const showCheckMarks = this.multipleAllowed && !this.additiveOnlyWithModifier;
-		this.optionsElem.className = 'dropdownOptions' + (this.showInfo ? ' showInfo' : '');
-		this.optionsElem.innerHTML = this.options.map((option, index) => {
-			const escapedName = escapeHtml(option.name);
-			const selected = this.selection[index];
-			return '<div class="dropdownOption' + (selected ? ' ' + CLASS_SELECTED : '') + (option.disabled === true ? ' ' + CLASS_DISABLED : '') + '" data-id="' + index + '" title="' + escapedName + '"' + (option.disabled === true ? ' aria-disabled="true"' : '') + '>' +
-				(showCheckMarks && selected ? '<div class="dropdownOptionMultiSelected">' + SVG_ICONS.check + '</div>' : '') +
-				escapedName +
-				(typeof option.hint === 'string' && option.hint !== '' ? '<span class="dropdownOptionHint">' + escapeHtml(option.hint) + '</span>' : '') +
-				(this.showInfo ? '<div class="dropdownOptionInfo" data-tooltip="' + escapeHtml(option.value) + '">' + SVG_ICONS.info + '</div>' : '') +
-				'</div>';
-		}).join('');
+		this.optionsElem.className = "dropdownOptions" + (this.showInfo ? " showInfo" : "");
+		this.optionsElem.innerHTML = this.options
+			.map((option, index) => {
+				const escapedName = escapeHtml(option.name);
+				const selected = this.selection[index];
+				return (
+					'<div class="dropdownOption' +
+					(selected ? " " + CLASS_SELECTED : "") +
+					(option.disabled === true ? " " + CLASS_DISABLED : "") +
+					'" data-id="' +
+					index +
+					'" title="' +
+					escapedName +
+					'"' +
+					(option.disabled === true ? ' aria-disabled="true"' : "") +
+					">" +
+					(showCheckMarks && selected
+						? '<div class="dropdownOptionMultiSelected">' + SVG_ICONS.check + "</div>"
+						: "") +
+					escapedName +
+					(typeof option.hint === "string" && option.hint !== ""
+						? '<span class="dropdownOptionHint">' + escapeHtml(option.hint) + "</span>"
+						: "") +
+					(this.showInfo
+						? '<div class="dropdownOptionInfo" data-tooltip="' +
+							escapeHtml(option.value) +
+							'">' +
+							SVG_ICONS.info +
+							"</div>"
+						: "") +
+					"</div>"
+				);
+			})
+			.join("");
 
-		this.filterInput.style.display = 'none';
-		this.noResultsElem.style.display = 'none';
-		this.menuElem.style.cssText = 'left:0; overflow-y:auto; max-height:297px;'; // Max height for the dropdown is [filter (31px) + 9.5 * dropdown item (28px) = 297px]
+		this.filterInput.style.display = "none";
+		this.noResultsElem.style.display = "none";
+		this.menuElem.style.cssText = "left:0; overflow-y:auto; max-height:297px;"; // Max height for the dropdown is [filter (31px) + 9.5 * dropdown item (28px) = 297px]
 		if (this.dropdownVisible) this.applyFilter();
 	}
 
@@ -430,10 +500,12 @@ class Dropdown {
 	private applyFilter() {
 		const matches = createDropdownFilterMatcher(this.filterInput.value);
 		const optionElems = this.getOptionElems();
-		let anyVisible = false, firstVisible: number | null = null, focusVisible = false;
+		let anyVisible = false,
+			firstVisible: number | null = null,
+			focusVisible = false;
 		for (let i = 0; i < optionElems.length; i++) {
 			const visible = i < this.options.length && matches(this.options[i].name);
-			optionElems[i].style.display = visible ? 'block' : 'none';
+			optionElems[i].style.display = visible ? "block" : "none";
 			if (visible) {
 				anyVisible = true;
 				if (firstVisible === null && this.options[i].disabled !== true) firstVisible = i;
@@ -445,8 +517,8 @@ class Dropdown {
 			this.focusMovedByKeys = false;
 		}
 		this.renderFocus(false);
-		this.filterInput.style.display = 'block';
-		this.noResultsElem.style.display = anyVisible ? 'none' : 'block';
+		this.filterInput.style.display = "block";
+		this.noResultsElem.style.display = anyVisible ? "none" : "block";
 	}
 
 	/**
@@ -454,7 +526,11 @@ class Dropdown {
 	 * @param step 1 => Down, -1 => Up.
 	 */
 	private moveFocus(step: number) {
-		const next = stepDropdownFocus(this.getVisibleOptionIndexes().filter((index) => this.options[index].disabled !== true), this.focusIndex, step);
+		const next = stepDropdownFocus(
+			this.getVisibleOptionIndexes().filter(index => this.options[index].disabled !== true),
+			this.focusIndex,
+			step
+		);
 		if (next === null) return;
 		this.focusIndex = next;
 		this.focusMovedByKeys = true;
@@ -468,13 +544,16 @@ class Dropdown {
 	private renderFocus(scroll: boolean) {
 		const optionElems = this.getOptionElems();
 		for (let i = 0; i < optionElems.length; i++) {
-			alterClass(optionElems[i], CLASS_DROPDOWN_KEYBOARD_FOCUS, this.focusMovedByKeys && i === this.focusIndex);
+			alterClass(
+				optionElems[i],
+				CLASS_DROPDOWN_KEYBOARD_FOCUS,
+				this.focusMovedByKeys && i === this.focusIndex
+			);
 		}
 		if (scroll && this.focusIndex !== null && this.focusIndex < optionElems.length) {
-			optionElems[this.focusIndex].scrollIntoView({ block: 'nearest' });
+			optionElems[this.focusIndex].scrollIntoView({ block: "nearest" });
 		}
 	}
-
 
 	/* Helpers */
 
@@ -483,16 +562,22 @@ class Dropdown {
 	}
 
 	private getVisibleOptionIndexes() {
-		const optionElems = this.getOptionElems(), indexes: number[] = [];
+		const optionElems = this.getOptionElems(),
+			indexes: number[] = [];
 		for (let i = 0; i < optionElems.length; i++) {
-			if (optionElems[i].style.display !== 'none') indexes.push(i);
+			if (optionElems[i].style.display !== "none") indexes.push(i);
 		}
 		return indexes;
 	}
 
 	private getOptionIndexOfTarget(target: EventTarget) {
-		const optionElem = <HTMLElement | null>(<HTMLElement>target).closest('.dropdownOption');
-		if (optionElem === null || optionElem.parentNode !== this.optionsElem || typeof optionElem.dataset.id === 'undefined') return null;
+		const optionElem = <HTMLElement | null>(<HTMLElement>target).closest(".dropdownOption");
+		if (
+			optionElem === null ||
+			optionElem.parentNode !== this.optionsElem ||
+			typeof optionElem.dataset.id === "undefined"
+		)
+			return null;
 		const index = parseInt(optionElem.dataset.id);
 		return index >= 0 && index < this.options.length ? index : null;
 	}
@@ -508,7 +593,6 @@ class Dropdown {
 	}
 }
 
-
 /* Dropdown Logic (kept free of the DOM so that it can be tested) */
 
 /**
@@ -516,7 +600,7 @@ class Dropdown {
  * @param e The event.
  */
 function isAdditiveSelectionEvent(e: MouseEvent | KeyboardEvent | undefined) {
-	return typeof e !== 'undefined' && (e.ctrlKey || e.metaKey);
+	return typeof e !== "undefined" && (e.ctrlKey || e.metaKey);
 }
 
 /**
@@ -527,11 +611,16 @@ function isAdditiveSelectionEvent(e: MouseEvent | KeyboardEvent | undefined) {
  */
 function createDropdownFilterMatcher(text: string): (name: string) => boolean {
 	const lowerText = text.toLowerCase();
-	if (lowerText.indexOf('*') === -1) {
-		return (name) => name.toLowerCase().indexOf(lowerText) > -1;
+	if (lowerText.indexOf("*") === -1) {
+		return name => name.toLowerCase().indexOf(lowerText) > -1;
 	}
-	const pattern = new RegExp(lowerText.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*'));
-	return (name) => pattern.test(name.toLowerCase());
+	const pattern = new RegExp(
+		lowerText
+			.split("*")
+			.map(part => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+			.join(".*")
+	);
+	return name => pattern.test(name.toLowerCase());
 }
 
 /**
@@ -541,7 +630,11 @@ function createDropdownFilterMatcher(text: string): (name: string) => boolean {
  * @param step 1 => Down, -1 => Up.
  * @returns The index of the option to highlight, or NULL if no option is visible.
  */
-function stepDropdownFocus(visible: ReadonlyArray<number>, current: number | null, step: number): number | null {
+function stepDropdownFocus(
+	visible: ReadonlyArray<number>,
+	current: number | null,
+	step: number
+): number | null {
 	if (visible.length === 0) return null;
 	const position = current !== null ? visible.indexOf(current) : -1;
 	if (position === -1) {
@@ -595,7 +688,11 @@ function toggleDropdownOption(selection: ReadonlyArray<boolean>, index: number):
  * @param standalone For each option, is it a standalone option.
  * @param index The index of the option to remove.
  */
-function removeDropdownOption(selection: ReadonlyArray<boolean>, standalone: ReadonlyArray<boolean>, index: number): boolean[] {
+function removeDropdownOption(
+	selection: ReadonlyArray<boolean>,
+	standalone: ReadonlyArray<boolean>,
+	index: number
+): boolean[] {
 	const next = selection[0]
 		? selection.map((_, i) => i > 0 && !standalone[i])
 		: selection.slice();
@@ -611,8 +708,14 @@ function removeDropdownOption(selection: ReadonlyArray<boolean>, standalone: Rea
  * @param standalone For each option, is it a standalone option.
  * @param disabled For each option, is it disabled.
  */
-function invertDropdownSelection(selection: ReadonlyArray<boolean>, standalone: ReadonlyArray<boolean>, disabled: ReadonlyArray<boolean>): boolean[] {
-	return selection.map((selected, i) => i === 0 || disabled[i] ? selected : !standalone[i] && !selected);
+function invertDropdownSelection(
+	selection: ReadonlyArray<boolean>,
+	standalone: ReadonlyArray<boolean>,
+	disabled: ReadonlyArray<boolean>
+): boolean[] {
+	return selection.map((selected, i) =>
+		i === 0 || disabled[i] ? selected : !standalone[i] && !selected
+	);
 }
 
 /**

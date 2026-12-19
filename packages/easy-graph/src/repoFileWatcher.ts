@@ -1,10 +1,12 @@
-import * as fs from 'fs';
-import * as vscode from 'vscode';
-import { Logger } from './logger';
-import { getPathFromUri, pathWithTrailingSlash } from './utils';
+import * as fs from "fs";
+import * as vscode from "vscode";
+import { Logger } from "./logger";
+import { getPathFromUri, pathWithTrailingSlash } from "./utils";
 
-const FILE_CHANGE_REGEX = /(^\.git\/(config|index|HEAD|refs\/stash|refs\/heads\/.*|refs\/remotes\/.*|refs\/tags\/.*)$)|(^(?!\.git).*$)|(^\.git[^/]+$)/;
-const GIT_DIR_FILE_CHANGE_REGEX = /^(config|index|HEAD|packed-refs|refs\/stash|refs\/heads\/.*|refs\/remotes\/.*|refs\/tags\/.*)$/;
+const FILE_CHANGE_REGEX =
+	/(^\.git\/(config|index|HEAD|refs\/stash|refs\/heads\/.*|refs\/remotes\/.*|refs\/tags\/.*)$)|(^(?!\.git).*$)|(^\.git[^/]+$)/;
+const GIT_DIR_FILE_CHANGE_REGEX =
+	/^(config|index|HEAD|packed-refs|refs\/stash|refs\/heads\/.*|refs\/remotes\/.*|refs\/tags\/.*)$/;
 
 const REFRESH_DEBOUNCE = 750;
 const MIN_REFRESH_INTERVAL = 2000;
@@ -48,13 +50,13 @@ export class RepoFileWatcher {
 		}
 
 		this.repo = repo;
-		this.gitDir = repo + '/.git';
+		this.gitDir = repo + "/.git";
 		// Create a File System Watcher for all events within the specified repository
-		this.fsWatcher = vscode.workspace.createFileSystemWatcher(repo + '/**');
+		this.fsWatcher = vscode.workspace.createFileSystemWatcher(repo + "/**");
 		this.fsWatcher.onDidCreate(uri => this.refresh(uri));
 		this.fsWatcher.onDidChange(uri => this.refresh(uri));
 		this.fsWatcher.onDidDelete(uri => this.refresh(uri));
-		this.logger.log('Started watching repo: ' + repo);
+		this.logger.log("Started watching repo: " + repo);
 	}
 
 	/**
@@ -68,18 +70,23 @@ export class RepoFileWatcher {
 		if (gitDirs.length > 0) this.gitDir = gitDirs[0];
 
 		const repoFolder = pathWithTrailingSlash(repo);
-		gitDirs.filter((dir) => !dir.startsWith(repoFolder)).forEach((dir) => {
-			const dirFolder = pathWithTrailingSlash(dir);
-			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), '**'));
-			const onEvent = (uri: vscode.Uri) => {
-				if (getPathFromUri(uri).replace(dirFolder, '').match(GIT_DIR_FILE_CHANGE_REGEX)) this.scheduleRefresh();
-			};
-			watcher.onDidCreate(onEvent);
-			watcher.onDidChange(onEvent);
-			watcher.onDidDelete(onEvent);
-			this.gitDirWatchers.push(watcher);
-			this.logger.log('Started watching Git directory: ' + dir);
-		});
+		gitDirs
+			.filter(dir => !dir.startsWith(repoFolder))
+			.forEach(dir => {
+				const dirFolder = pathWithTrailingSlash(dir);
+				const watcher = vscode.workspace.createFileSystemWatcher(
+					new vscode.RelativePattern(vscode.Uri.file(dir), "**")
+				);
+				const onEvent = (uri: vscode.Uri) => {
+					if (getPathFromUri(uri).replace(dirFolder, "").match(GIT_DIR_FILE_CHANGE_REGEX))
+						this.scheduleRefresh();
+				};
+				watcher.onDidCreate(onEvent);
+				watcher.onDidChange(onEvent);
+				watcher.onDidDelete(onEvent);
+				this.gitDirWatchers.push(watcher);
+				this.logger.log("Started watching Git directory: " + dir);
+			});
 	}
 
 	/**
@@ -90,7 +97,7 @@ export class RepoFileWatcher {
 			// If there is an existing File System Watcher, stop it
 			this.fsWatcher.dispose();
 			this.fsWatcher = null;
-			this.logger.log('Stopped watching repo: ' + this.repo);
+			this.logger.log("Stopped watching repo: " + this.repo);
 		}
 		this.disposeGitDirWatchers();
 		if (this.refreshTimeout !== null) {
@@ -112,16 +119,20 @@ export class RepoFileWatcher {
 	 */
 	public unmute() {
 		this.muted = false;
-		this.resumeAt = (new Date()).getTime() + 1500;
+		this.resumeAt = new Date().getTime() + 1500;
 	}
-
 
 	/**
 	 * Handle a file event triggered by the File System Watcher.
 	 * @param uri The URI of the file that the event occurred on.
 	 */
 	private refresh(uri: vscode.Uri) {
-		if (!getPathFromUri(uri).replace(this.repo + '/', '').match(FILE_CHANGE_REGEX)) return;
+		if (
+			!getPathFromUri(uri)
+				.replace(this.repo + "/", "")
+				.match(FILE_CHANGE_REGEX)
+		)
+			return;
 		this.scheduleRefresh();
 	}
 
@@ -130,7 +141,7 @@ export class RepoFileWatcher {
 	 */
 	private scheduleRefresh() {
 		if (this.muted) return;
-		const now = (new Date()).getTime();
+		const now = new Date().getTime();
 		if (now < this.resumeAt) return;
 
 		if (this.refreshTimeout !== null) {
@@ -146,12 +157,16 @@ export class RepoFileWatcher {
 	 */
 	private runRefresh() {
 		this.refreshTimeout = null;
-		if (this.gitDir !== null && this.indexLockRetries < INDEX_LOCK_MAX_RETRIES && fs.existsSync(this.gitDir + '/index.lock')) {
+		if (
+			this.gitDir !== null &&
+			this.indexLockRetries < INDEX_LOCK_MAX_RETRIES &&
+			fs.existsSync(this.gitDir + "/index.lock")
+		) {
 			this.indexLockRetries++;
 			this.refreshTimeout = setTimeout(() => this.runRefresh(), INDEX_LOCK_RETRY_DELAY);
 			return;
 		}
-		this.lastRefreshAt = (new Date()).getTime();
+		this.lastRefreshAt = new Date().getTime();
 		this.repoChangeCallback();
 	}
 
@@ -159,7 +174,7 @@ export class RepoFileWatcher {
 	 * Dispose the File System Watchers of the Git directories outside of the repository.
 	 */
 	private disposeGitDirWatchers() {
-		this.gitDirWatchers.forEach((watcher) => watcher.dispose());
+		this.gitDirWatchers.forEach(watcher => watcher.dispose());
 		this.gitDirWatchers = [];
 	}
 }

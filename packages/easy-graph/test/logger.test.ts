@@ -1,13 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as date from './mocks/date';
-import * as vscode from './mocks/vscode';
-vi.mock('vscode', () => import('./mocks/vscode'));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as date from "./mocks/date";
+import * as vscode from "./mocks/vscode";
+vi.mock("vscode", () => import("./mocks/vscode"));
 
-import { Logger } from '../src/logger';
+import { Logger } from "../src/logger";
 
 const outputChannel = vscode.mocks.outputChannel;
 
-describe('Logger', () => {
+describe("Logger", () => {
 	let logger: Logger;
 	beforeEach(() => {
 		logger = new Logger();
@@ -16,89 +16,117 @@ describe('Logger', () => {
 		logger.dispose();
 	});
 
-	it('Should create and dispose an output channel', () => {
+	it("Should create and dispose an output channel", () => {
 		// Run
 		logger.dispose();
 
 		// Assert
-		expect(vscode.window.createOutputChannel).toHaveBeenCalledWith('Easy Graph');
+		expect(vscode.window.createOutputChannel).toHaveBeenCalledWith("Easy Graph");
 		expect(outputChannel.dispose).toBeCalledTimes(1);
 	});
 
-	it('Should log a message to the Output Channel', () => {
+	it("Should log a message to the Output Channel", () => {
 		// Run
-		logger.log('Test');
+		logger.log("Test");
 
 		// Assert
-		expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] Test');
+		expect(outputChannel.appendLine).toHaveBeenCalledWith("[2020-04-22 12:40:58.000] Test");
 	});
 
-	describe('Should log a command to the Output Channel', () => {
-		it('Standard arguments are unchanged', () => {
+	describe("Should log a command to the Output Channel", () => {
+		it("Standard arguments are unchanged", () => {
 			// Run
-			logger.logCmd('git', ['cmd', '-f', '--arg1']);
+			logger.logCmd("git", ["cmd", "-f", "--arg1"]);
 
 			// Assert
-			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git cmd -f --arg1');
+			expect(outputChannel.appendLine).toHaveBeenCalledWith(
+				"[2020-04-22 12:40:58.000] > git cmd -f --arg1"
+			);
 		});
 
-		it('对远端命令日志隐藏 URL 认证字段', () => {
-			logger.logCmd('git', ['remote', 'add', 'origin', 'https://example-user:example-value@forge.invalid/project.git?key=example-query']);
-			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git remote add origin https://forge.invalid/project.git');
+		it("对远端命令日志隐藏 URL 认证字段", () => {
+			logger.logCmd("git", [
+				"remote",
+				"add",
+				"origin",
+				"https://example-user:example-value@forge.invalid/project.git?key=example-query",
+			]);
+			expect(outputChannel.appendLine).toHaveBeenCalledWith(
+				"[2020-04-22 12:40:58.000] > git remote add origin https://forge.invalid/project.git"
+			);
 		});
 
-		it('Format arguments are abbreviated', () => {
+		it("Format arguments are abbreviated", () => {
 			// Run
-			logger.logCmd('git', ['cmd', '--format="format-string"']);
+			logger.logCmd("git", ["cmd", '--format="format-string"']);
 
 			// Assert
-			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git cmd --format=...');
+			expect(outputChannel.appendLine).toHaveBeenCalledWith(
+				"[2020-04-22 12:40:58.000] > git cmd --format=..."
+			);
 		});
 
-		it('Arguments with spaces are surrounded with double quotes', () => {
+		it("Arguments with spaces are surrounded with double quotes", () => {
 			// Run
-			logger.logCmd('git', ['cmd', 'argument with spaces']);
+			logger.logCmd("git", ["cmd", "argument with spaces"]);
 
 			// Assert
-			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git cmd "argument with spaces"');
+			expect(outputChannel.appendLine).toHaveBeenCalledWith(
+				'[2020-04-22 12:40:58.000] > git cmd "argument with spaces"'
+			);
 		});
 
-		it('Arguments with spaces are surrounded with double quotes, and any internal double quotes are escaped', () => {
+		it("Arguments with spaces are surrounded with double quotes, and any internal double quotes are escaped", () => {
 			// Run
-			logger.logCmd('git', ['cmd', 'argument with "double quotes" and spaces']);
+			logger.logCmd("git", ["cmd", 'argument with "double quotes" and spaces']);
 
 			// Assert
-			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git cmd "argument with \\"double quotes\\" and spaces"');
+			expect(outputChannel.appendLine).toHaveBeenCalledWith(
+				'[2020-04-22 12:40:58.000] > git cmd "argument with \\"double quotes\\" and spaces"'
+			);
 		});
 
-		it('Empty string arguments are shown as two double quotes', () => {
+		it("Empty string arguments are shown as two double quotes", () => {
 			// Run
-			logger.logCmd('git', ['cmd', '']);
+			logger.logCmd("git", ["cmd", ""]);
 
 			// Assert
-			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.000] > git cmd ""');
+			expect(outputChannel.appendLine).toHaveBeenCalledWith(
+				'[2020-04-22 12:40:58.000] > git cmd ""'
+			);
 		});
 
-		it('Should transform all arguments of a command, when logging it to the Output Channel', () => {
+		it("Should transform all arguments of a command, when logging it to the Output Channel", () => {
 			// Setup
 			date.setCurrentTime(1587559258.1);
 
 			// Run
-			logger.logCmd('git', ['cmd', '--arg1', '--format="format-string"', '', 'argument with spaces', 'argument with "double quotes" and spaces']);
+			logger.logCmd("git", [
+				"cmd",
+				"--arg1",
+				'--format="format-string"',
+				"",
+				"argument with spaces",
+				'argument with "double quotes" and spaces',
+			]);
 
 			// Assert
-			expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.100] > git cmd --arg1 --format=... "" "argument with spaces" "argument with \\"double quotes\\" and spaces"');
+			expect(outputChannel.appendLine).toHaveBeenCalledWith(
+				'[2020-04-22 12:40:58.100] > git cmd --arg1 --format=... "" "argument with spaces" "argument with \\"double quotes\\" and spaces"'
+			);
 		});
 	});
 
-	it('Should log an error to the Output Channel', () => {
+	it("Should log an error to the Output Channel", () => {
 		// Setup
 		date.setCurrentTime(1587559258.01);
 
 		// Run
-		logger.logError('Test');
+		logger.logError("Test");
 
 		// Assert
-		expect(outputChannel.appendLine).toHaveBeenCalledWith('[2020-04-22 12:40:58.010] ERROR: Test');
+		expect(outputChannel.appendLine).toHaveBeenCalledWith(
+			"[2020-04-22 12:40:58.010] ERROR: Test"
+		);
 	});
 });

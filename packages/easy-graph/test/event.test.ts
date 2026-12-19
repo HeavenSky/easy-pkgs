@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import { EventEmitter } from '../src/utils/event';
+import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "../src/utils/event";
 
-describe('Event Emitter', () => {
-	it('Registers and disposes subscribers', () => {
+describe("Event Emitter", () => {
+	it("Registers and disposes subscribers", () => {
 		// Setup
 		const emitter = new EventEmitter<number>();
 		const mockSubscriber1 = vi.fn((x: number) => x);
@@ -14,7 +14,7 @@ describe('Event Emitter', () => {
 
 		// Assert
 		expect(emitter.hasSubscribers()).toBe(true);
-		expect(emitter['listeners'].length).toBe(2);
+		expect(emitter["listeners"].length).toBe(2);
 
 		// Run
 		emitter.dispose();
@@ -23,7 +23,7 @@ describe('Event Emitter', () => {
 		expect(emitter.hasSubscribers()).toBe(false);
 	});
 
-	it('Disposes a specific subscriber', () => {
+	it("Disposes a specific subscriber", () => {
 		// Setup
 		const emitter = new EventEmitter<number>();
 		const mockSubscriber1 = vi.fn((x: number) => x);
@@ -36,14 +36,14 @@ describe('Event Emitter', () => {
 
 		// Assert
 		expect(emitter.hasSubscribers()).toBe(true);
-		expect(emitter['listeners'].length).toBe(1);
-		expect(emitter['listeners'][0]).toBe(mockSubscriber2);
+		expect(emitter["listeners"].length).toBe(1);
+		expect(emitter["listeners"][0]).toBe(mockSubscriber2);
 
 		// Teardown
 		emitter.dispose();
 	});
 
-	it('Handles duplicate disposes of a specific subscriber', () => {
+	it("Handles duplicate disposes of a specific subscriber", () => {
 		// Setup
 		const emitter = new EventEmitter<number>();
 		const mockSubscriber = vi.fn((x: number) => x);
@@ -60,7 +60,7 @@ describe('Event Emitter', () => {
 		emitter.dispose();
 	});
 
-	it('Calls subscribers when an event is emitted', () => {
+	it("Calls subscribers when an event is emitted", () => {
 		// Setup
 		const emitter = new EventEmitter<number>();
 		const mockSubscriber1 = vi.fn((x: number) => x);

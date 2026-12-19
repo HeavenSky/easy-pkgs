@@ -1,16 +1,36 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import * as vscode from 'vscode';
-import { getConfig, getRepoScopeFromLegacyOverrides } from './config';
-import { DataSource } from './dataSource';
-import { DEFAULT_REPO_STATE, ExtensionState } from './extensionState';
-import { Logger } from './logger';
-import { BooleanOverride, ErrorInfo, FileViewType, GitRepoSet, GitRepoState, PullRequestConfig, PullRequestConfigBase, PullRequestProvider, RepoCommitOrdering, RepoScopeOption } from './types';
-import { evalPromises, getPathFromStr, getPathFromUri, getRepoName, pathWithTrailingSlash, realpath, showErrorMessage, showInformationMessage } from './utils';
-import { BufferedQueue } from './utils/bufferedQueue';
-import { Disposable, toDisposable } from './utils/disposable';
-import { Event, EventEmitter } from './utils/event';
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import { getConfig, getRepoScopeFromLegacyOverrides } from "./config";
+import { DataSource } from "./dataSource";
+import { DEFAULT_REPO_STATE, ExtensionState } from "./extensionState";
+import { Logger } from "./logger";
+import {
+	BooleanOverride,
+	ErrorInfo,
+	FileViewType,
+	GitRepoSet,
+	GitRepoState,
+	PullRequestConfig,
+	PullRequestConfigBase,
+	PullRequestProvider,
+	RepoCommitOrdering,
+	RepoScopeOption,
+} from "./types";
+import {
+	evalPromises,
+	getPathFromStr,
+	getPathFromUri,
+	getRepoName,
+	pathWithTrailingSlash,
+	realpath,
+	showErrorMessage,
+	showInformationMessage,
+} from "./utils";
+import { BufferedQueue } from "./utils/bufferedQueue";
+import { Disposable, toDisposable } from "./utils/disposable";
+import { Event, EventEmitter } from "./utils/event";
 
 export interface RepoChangeEvent {
 	readonly repos: GitRepoSet;
@@ -47,7 +67,12 @@ export class RepoManager extends Disposable {
 	 * @param extensionState The Git Graph ExtensionState instance.
 	 * @param logger The Git Graph Logger instance.
 	 */
-	constructor(dataSource: DataSource, extensionState: ExtensionState, onDidChangeConfiguration: Event<vscode.ConfigurationChangeEvent>, logger: Logger) {
+	constructor(
+		dataSource: DataSource,
+		extensionState: ExtensionState,
+		onDidChangeConfiguration: Event<vscode.ConfigurationChangeEvent>,
+		logger: Logger
+	) {
 		super();
 		this.dataSource = dataSource;
 		this.extensionState = extensionState;
@@ -56,16 +81,30 @@ export class RepoManager extends Disposable {
 		this.ignoredRepos = extensionState.getIgnoredRepos();
 		this.maxDepthOfRepoSearch = getConfig().maxDepthOfRepoSearch;
 
-		this.configWatcher = vscode.workspace.createFileSystemWatcher('**/.vscode/vscode-git-graph.json');
+		this.configWatcher = vscode.workspace.createFileSystemWatcher(
+			"**/.vscode/vscode-git-graph.json"
+		);
 		this.configWatcher.onDidCreate(this.onConfigWatcherCreateOrChange.bind(this));
 		this.configWatcher.onDidChange(this.onConfigWatcherCreateOrChange.bind(this));
 
 		this.repoEventEmitter = new EventEmitter<RepoChangeEvent>();
 
-		this.onWatcherCreateQueue = new BufferedQueue<string>(this.processOnWatcherCreateEvent.bind(this), this.sendRepos.bind(this));
-		this.onWatcherChangeQueue = new BufferedQueue<string>(this.processOnWatcherChangeEvent.bind(this), this.sendRepos.bind(this));
-		this.checkRepoConfigQueue = new BufferedQueue<string>(this.checkRepoForNewConfig.bind(this), this.sendRepos.bind(this));
-		this.checkRepoSubmodulesQueue = new BufferedQueue<string>(this.searchRepoForSubmodules.bind(this), this.sendRepos.bind(this));
+		this.onWatcherCreateQueue = new BufferedQueue<string>(
+			this.processOnWatcherCreateEvent.bind(this),
+			this.sendRepos.bind(this)
+		);
+		this.onWatcherChangeQueue = new BufferedQueue<string>(
+			this.processOnWatcherChangeEvent.bind(this),
+			this.sendRepos.bind(this)
+		);
+		this.checkRepoConfigQueue = new BufferedQueue<string>(
+			this.checkRepoForNewConfig.bind(this),
+			this.sendRepos.bind(this)
+		);
+		this.checkRepoSubmodulesQueue = new BufferedQueue<string>(
+			this.searchRepoForSubmodules.bind(this),
+			this.sendRepos.bind(this)
+		);
 
 		this.startupTasks();
 
@@ -74,12 +113,14 @@ export class RepoManager extends Disposable {
 			// - search added folders for repositories
 			// - remove repositories within deleted folders
 			// - apply changes to the order of workspace folders
-			vscode.workspace.onDidChangeWorkspaceFolders(async (e) => {
-				let changes = false, path;
+			vscode.workspace.onDidChangeWorkspaceFolders(async e => {
+				let changes = false,
+					path;
 				if (e.added.length > 0) {
 					for (let i = 0; i < e.added.length; i++) {
 						path = getPathFromUri(e.added[i].uri);
-						if (await this.searchDirectoryForRepos(path, this.maxDepthOfRepoSearch)) changes = true;
+						if (await this.searchDirectoryForRepos(path, this.maxDepthOfRepoSearch))
+							changes = true;
 						this.startWatchingFolder(path);
 					}
 				}
@@ -101,14 +142,14 @@ export class RepoManager extends Disposable {
 			}),
 
 			// Monitor changes to the maxDepthOfRepoSearch Extension Setting, and trigger a new search if needed
-			onDidChangeConfiguration((event) => {
-				if (event.affectsConfiguration('easy-graph.maxDepthOfRepoSearch')) {
+			onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration("easy-graph.maxDepthOfRepoSearch")) {
 					this.maxDepthOfRepoSearchChanged();
 				}
-				if (event.affectsConfiguration('easy-graph.repoSearchExclude')) {
+				if (event.affectsConfiguration("easy-graph.repoSearchExclude")) {
 					this.repoSearchExclude = null;
 				}
-				if (event.affectsConfiguration('easy-graph.repositories')) {
+				if (event.affectsConfiguration("easy-graph.repositories")) {
 					this.addConfiguredRepos(true);
 				}
 			}),
@@ -169,7 +210,7 @@ export class RepoManager extends Disposable {
 		if (this.updateReposWorkspaceFolderIndex()) {
 			this.extensionState.saveRepos(this.repos);
 		}
-		if (!await this.checkReposExist()) {
+		if (!(await this.checkReposExist())) {
 			// On startup, ensure that sendRepo is called (even if no changes were made)
 			this.sendRepos();
 		}
@@ -190,7 +231,11 @@ export class RepoManager extends Disposable {
 		for (let i = 0; i < paths.length; i++) {
 			const root = await this.dataSource.repoRoot(paths[i]);
 			if (root === null) {
-				this.logger.logError('The path "' + paths[i] + '" in "easy-graph.repositories" is not a Git repository.');
+				this.logger.logError(
+					'The path "' +
+						paths[i] +
+						'" in "easy-graph.repositories" is not a Git repository.'
+				);
 				continue;
 			}
 			if (this.isKnownRepo(root)) continue;
@@ -209,12 +254,18 @@ export class RepoManager extends Disposable {
 	 */
 	private removeReposNotInWorkspace() {
 		const workspaceFolderInfo = getWorkspaceFolderInfoForRepoInclusionMapping();
-		const rootsExact = workspaceFolderInfo.rootsExact, rootsFolder = workspaceFolderInfo.rootsFolder, repoPaths = Object.keys(this.repos);
+		const rootsExact = workspaceFolderInfo.rootsExact,
+			rootsFolder = workspaceFolderInfo.rootsFolder,
+			repoPaths = Object.keys(this.repos);
 		const configuredRepos = getConfiguredRepoPaths();
 		for (let i = 0; i < repoPaths.length; i++) {
 			const repoPathFolder = pathWithTrailingSlash(repoPaths[i]);
 			if (configuredRepos.includes(repoPaths[i])) continue; // Declared in "easy-graph.repositories", so it's kept even if it's outside of the workspace
-			if (rootsExact.indexOf(repoPaths[i]) === -1 && !rootsFolder.find(root => repoPaths[i].startsWith(root)) && !rootsExact.find(root => root.startsWith(repoPathFolder))) {
+			if (
+				rootsExact.indexOf(repoPaths[i]) === -1 &&
+				!rootsFolder.find(root => repoPaths[i].startsWith(root)) &&
+				!rootsExact.find(root => root.startsWith(repoPathFolder))
+			) {
 				this.removeRepo(repoPaths[i]);
 			}
 		}
@@ -225,12 +276,23 @@ export class RepoManager extends Disposable {
 	 * @param path The path of the repository.
 	 * @param loadRepo If TRUE and the Git Graph View is visible, load the Git Graph View with the repository being registered.
 	 */
-	public async registerRepo(path: string, loadRepo: boolean): Promise<{ root: string | null, error: string | null }> {
+	public async registerRepo(
+		path: string,
+		loadRepo: boolean
+	): Promise<{ root: string | null; error: string | null }> {
 		let root = await this.dataSource.repoRoot(path);
 		if (root === null) {
 			return { root: null, error: 'The folder "' + path + '" is not a Git repository.' };
-		} else if (typeof this.repos[root] !== 'undefined') {
-			return { root: null, error: 'The folder "' + path + '" is contained within the known repository "' + root + '".' };
+		} else if (typeof this.repos[root] !== "undefined") {
+			return {
+				root: null,
+				error:
+					'The folder "' +
+					path +
+					'" is contained within the known repository "' +
+					root +
+					'".',
+			};
 		} else {
 			if (this.ignoredRepos.includes(root)) {
 				this.ignoredRepos.splice(this.ignoredRepos.indexOf(root), 1);
@@ -259,7 +321,6 @@ export class RepoManager extends Disposable {
 		}
 	}
 
-
 	/* Repo Management */
 
 	/**
@@ -284,9 +345,14 @@ export class RepoManager extends Disposable {
 	 * @returns The path of the repository containing the file, or NULL if no known repository contains the file.
 	 */
 	public getRepoContainingFile(path: string) {
-		let repoPaths = Object.keys(this.repos), repo = null;
+		let repoPaths = Object.keys(this.repos),
+			repo = null;
 		for (let i = 0; i < repoPaths.length; i++) {
-			if (path.startsWith(pathWithTrailingSlash(repoPaths[i])) && (repo === null || repo.length < repoPaths[i].length)) repo = repoPaths[i];
+			if (
+				path.startsWith(pathWithTrailingSlash(repoPaths[i])) &&
+				(repo === null || repo.length < repoPaths[i].length)
+			)
+				repo = repoPaths[i];
 		}
 		return repo;
 	}
@@ -297,9 +363,12 @@ export class RepoManager extends Disposable {
 	 * @returns An array of the paths of all known repositories contained in the specified folder.
 	 */
 	private getReposInFolder(path: string) {
-		let pathFolder = pathWithTrailingSlash(path), repoPaths = Object.keys(this.repos), reposInFolder: string[] = [];
+		let pathFolder = pathWithTrailingSlash(path),
+			repoPaths = Object.keys(this.repos),
+			reposInFolder: string[] = [];
 		for (let i = 0; i < repoPaths.length; i++) {
-			if (repoPaths[i] === path || repoPaths[i].startsWith(pathFolder)) reposInFolder.push(repoPaths[i]);
+			if (repoPaths[i] === path || repoPaths[i].startsWith(pathFolder))
+				reposInFolder.push(repoPaths[i]);
 		}
 		return reposInFolder;
 	}
@@ -334,7 +403,7 @@ export class RepoManager extends Disposable {
 	 * @returns TRUE => Known repository, FALSE => Unknown repository.
 	 */
 	public isKnownRepo(repo: string) {
-		return typeof this.repos[repo] !== 'undefined';
+		return typeof this.repos[repo] !== "undefined";
 	}
 
 	/**
@@ -349,7 +418,7 @@ export class RepoManager extends Disposable {
 			this.repos[repo] = Object.assign({}, DEFAULT_REPO_STATE);
 			this.updateReposWorkspaceFolderIndex(repo);
 			this.extensionState.saveRepos(this.repos);
-			this.logger.log('Added new repo: ' + repo);
+			this.logger.log("Added new repo: " + repo);
 			await this.checkRepoForNewConfig(repo, true);
 			await this.searchRepoForSubmodules(repo);
 			return true;
@@ -363,7 +432,7 @@ export class RepoManager extends Disposable {
 	private removeRepo(repo: string) {
 		delete this.repos[repo];
 		this.extensionState.saveRepos(this.repos);
-		this.logger.log('Removed repo: ' + repo);
+		this.logger.log("Removed repo: " + repo);
 	}
 
 	/**
@@ -387,7 +456,8 @@ export class RepoManager extends Disposable {
 	private isDirectoryWithinRepos(path: string) {
 		let repoPaths = Object.keys(this.repos);
 		for (let i = 0; i < repoPaths.length; i++) {
-			if (path === repoPaths[i] || path.startsWith(pathWithTrailingSlash(repoPaths[i]))) return true;
+			if (path === repoPaths[i] || path.startsWith(pathWithTrailingSlash(repoPaths[i])))
+				return true;
 		}
 		return false;
 	}
@@ -400,7 +470,7 @@ export class RepoManager extends Disposable {
 		this.repoEventEmitter.emit({
 			repos: this.getRepos(),
 			numRepos: this.getNumRepos(),
-			loadRepo: loadRepo
+			loadRepo: loadRepo,
 		});
 	}
 
@@ -409,24 +479,28 @@ export class RepoManager extends Disposable {
 	 * @returns TRUE => At least one repository was removed or transferred, FALSE => No repositories were removed.
 	 */
 	public checkReposExist() {
-		let repoPaths = Object.keys(this.repos), changes = false;
-		return evalPromises(repoPaths, 3, (path) => this.dataSource.repoRoot(path, true)).then((results) => {
-			for (let i = 0; i < repoPaths.length; i++) {
-				const root = results[i];
-				if (root === null) {
-					this.removeRepo(repoPaths[i]);
-					changes = true;
-				} else if (root !== undefined && repoPaths[i] !== root) {
-					this.transferRepoState(repoPaths[i], root);
-					changes = true;
+		let repoPaths = Object.keys(this.repos),
+			changes = false;
+		return evalPromises(repoPaths, 3, path => this.dataSource.repoRoot(path, true))
+			.then(results => {
+				for (let i = 0; i < repoPaths.length; i++) {
+					const root = results[i];
+					if (root === null) {
+						this.removeRepo(repoPaths[i]);
+						changes = true;
+					} else if (root !== undefined && repoPaths[i] !== root) {
+						this.transferRepoState(repoPaths[i], root);
+						changes = true;
+					}
 				}
-			}
-		}).catch(() => { }).then(() => {
-			if (changes) {
-				this.sendRepos();
-			}
-			return changes;
-		});
+			})
+			.catch(() => {})
+			.then(() => {
+				if (changes) {
+					this.sendRepos();
+				}
+				return changes;
+			});
 	}
 
 	/**
@@ -436,19 +510,24 @@ export class RepoManager extends Disposable {
 	 */
 	private updateReposWorkspaceFolderIndex(repo: string | null = null) {
 		const workspaceFolderInfo = getWorkspaceFolderInfoForRepoInclusionMapping();
-		const rootsExact = workspaceFolderInfo.rootsExact, rootsFolder = workspaceFolderInfo.rootsFolder, workspaceFolders = workspaceFolderInfo.workspaceFolders;
-		const repoPaths = repo !== null && this.isKnownRepo(repo) ? [repo] : Object.keys(this.repos);
-		let changes = false, rootIndex: number, workspaceFolderIndex: number | null;
+		const rootsExact = workspaceFolderInfo.rootsExact,
+			rootsFolder = workspaceFolderInfo.rootsFolder,
+			workspaceFolders = workspaceFolderInfo.workspaceFolders;
+		const repoPaths =
+			repo !== null && this.isKnownRepo(repo) ? [repo] : Object.keys(this.repos);
+		let changes = false,
+			rootIndex: number,
+			workspaceFolderIndex: number | null;
 		for (let i = 0; i < repoPaths.length; i++) {
 			rootIndex = rootsExact.indexOf(repoPaths[i]);
 			if (rootIndex === -1) {
 				// Find a workspace folder that contains the repository
-				rootIndex = rootsFolder.findIndex((root) => repoPaths[i].startsWith(root));
+				rootIndex = rootsFolder.findIndex(root => repoPaths[i].startsWith(root));
 			}
 			if (rootIndex === -1) {
 				// Find a workspace folder that is contained within the repository
 				const repoPathFolder = pathWithTrailingSlash(repoPaths[i]);
-				rootIndex = rootsExact.findIndex((root) => root.startsWith(repoPathFolder));
+				rootIndex = rootsExact.findIndex(root => root.startsWith(repoPathFolder));
 			}
 			workspaceFolderIndex = rootIndex > -1 ? workspaceFolders[rootIndex].index : null;
 			if (this.repos[repoPaths[i]].workspaceFolderIndex !== workspaceFolderIndex) {
@@ -483,9 +562,8 @@ export class RepoManager extends Disposable {
 		this.extensionState.saveRepos(this.repos);
 		this.extensionState.transferRepo(oldRepo, newRepo);
 
-		this.logger.log('Transferred repo state: ' + oldRepo + ' -> ' + newRepo);
+		this.logger.log("Transferred repo state: " + oldRepo + " -> " + newRepo);
 	}
-
 
 	/* Repo Searching */
 
@@ -494,17 +572,26 @@ export class RepoManager extends Disposable {
 	 * @returns TRUE => At least one repository was added, FALSE => No repositories were added.
 	 */
 	public async searchWorkspaceForRepos() {
-		this.logger.log('Searching workspace for new repos ...');
-		const startedAt = (new Date()).getTime();
+		this.logger.log("Searching workspace for new repos ...");
+		const startedAt = new Date().getTime();
 		this.repoSearchExclude = null; // Reload the exclude patterns, as "files.exclude" may have changed
-		let rootFolders = vscode.workspace.workspaceFolders, changes = false;
-		if (typeof rootFolders !== 'undefined') {
+		let rootFolders = vscode.workspace.workspaceFolders,
+			changes = false;
+		if (typeof rootFolders !== "undefined") {
 			for (let i = 0; i < rootFolders.length; i++) {
-				if (await this.searchDirectoryForRepos(getPathFromUri(rootFolders[i].uri), this.maxDepthOfRepoSearch)) changes = true;
+				if (
+					await this.searchDirectoryForRepos(
+						getPathFromUri(rootFolders[i].uri),
+						this.maxDepthOfRepoSearch
+					)
+				)
+					changes = true;
 			}
 		}
-		this.logger.log('Completed searching workspace for new repos');
-		this.logger.log('Searching workspace for new repos took ' + ((new Date()).getTime() - startedAt) + 'ms');
+		this.logger.log("Completed searching workspace for new repos");
+		this.logger.log(
+			"Searching workspace for new repos took " + (new Date().getTime() - startedAt) + "ms"
+		);
 		if (changes) this.sendRepos();
 		return changes;
 	}
@@ -522,27 +609,42 @@ export class RepoManager extends Disposable {
 				return;
 			}
 
-			this.dataSource.repoRoot(directory).then(async (root) => {
-				if (root !== null) {
-					resolve(await this.addRepo(root));
-				} else if (maxDepth > 0) {
-					fs.readdir(directory, async (err, dirContents) => {
-						if (err) {
-							resolve(false);
-						} else {
-							let dirs = [];
-							for (let i = 0; i < dirContents.length; i++) {
-								if (dirContents[i] !== '.git' && !this.isExcludedFromRepoSearch(directory + '/' + dirContents[i]) && await isDirectory(directory + '/' + dirContents[i])) {
-									dirs.push(directory + '/' + dirContents[i]);
+			this.dataSource
+				.repoRoot(directory)
+				.then(async root => {
+					if (root !== null) {
+						resolve(await this.addRepo(root));
+					} else if (maxDepth > 0) {
+						fs.readdir(directory, async (err, dirContents) => {
+							if (err) {
+								resolve(false);
+							} else {
+								let dirs = [];
+								for (let i = 0; i < dirContents.length; i++) {
+									if (
+										dirContents[i] !== ".git" &&
+										!this.isExcludedFromRepoSearch(
+											directory + "/" + dirContents[i]
+										) &&
+										(await isDirectory(directory + "/" + dirContents[i]))
+									) {
+										dirs.push(directory + "/" + dirContents[i]);
+									}
 								}
+								resolve(
+									(
+										await evalPromises(dirs, 2, dir =>
+											this.searchDirectoryForRepos(dir, maxDepth - 1)
+										)
+									).indexOf(true) > -1
+								);
 							}
-							resolve((await evalPromises(dirs, 2, dir => this.searchDirectoryForRepos(dir, maxDepth - 1))).indexOf(true) > -1);
-						}
-					});
-				} else {
-					resolve(false);
-				}
-			}).catch(() => resolve(false));
+						});
+					} else {
+						resolve(false);
+					}
+				})
+				.catch(() => resolve(false));
 		});
 	}
 
@@ -558,12 +660,18 @@ export class RepoManager extends Disposable {
 		if (this.repoSearchExclude.length === 0) return false;
 
 		// Glob patterns are matched relative to the workspace folder containing the path
-		const workspaceFolder = (vscode.workspace.workspaceFolders || []).map((folder) => getPathFromUri(folder.uri)).find((folder) => path.startsWith(pathWithTrailingSlash(folder)));
-		const relativePath = typeof workspaceFolder === 'string' ? path.substring(pathWithTrailingSlash(workspaceFolder).length) : path;
-		const segments = relativePath.split('/');
+		const workspaceFolder = (vscode.workspace.workspaceFolders || [])
+			.map(folder => getPathFromUri(folder.uri))
+			.find(folder => path.startsWith(pathWithTrailingSlash(folder)));
+		const relativePath =
+			typeof workspaceFolder === "string"
+				? path.substring(pathWithTrailingSlash(workspaceFolder).length)
+				: path;
+		const segments = relativePath.split("/");
 		for (let i = 1; i <= segments.length; i++) {
-			const subPath = segments.slice(0, i).join('/');
-			if (subPath !== '' && this.repoSearchExclude.some((regexp) => regexp.test(subPath))) return true;
+			const subPath = segments.slice(0, i).join("/");
+			if (subPath !== "" && this.repoSearchExclude.some(regexp => regexp.test(subPath)))
+				return true;
 		}
 		return false;
 	}
@@ -572,7 +680,8 @@ export class RepoManager extends Disposable {
 	 * Check the know repositories for any new submodules (and add them).
 	 */
 	private async checkReposForNewSubmodules() {
-		let repoPaths = Object.keys(this.repos), changes = false;
+		let repoPaths = Object.keys(this.repos),
+			changes = false;
 		for (let i = 0; i < repoPaths.length; i++) {
 			if (await this.searchRepoForSubmodules(repoPaths[i])) changes = true;
 		}
@@ -585,7 +694,8 @@ export class RepoManager extends Disposable {
 	 * @returns TRUE => At least one submodule was added, FALSE => No submodules were added.
 	 */
 	private async searchRepoForSubmodules(repo: string) {
-		let submodules = await this.dataSource.getSubmodules(repo), changes = false;
+		let submodules = await this.dataSource.getSubmodules(repo),
+			changes = false;
 		for (let i = 0; i < submodules.length; i++) {
 			if (!this.isKnownRepo(submodules[i])) {
 				if (await this.addRepo(submodules[i])) changes = true;
@@ -594,7 +704,6 @@ export class RepoManager extends Disposable {
 		return changes;
 	}
 
-
 	/* Workspace Folder Watching */
 
 	/**
@@ -602,7 +711,7 @@ export class RepoManager extends Disposable {
 	 */
 	private startWatchingFolders() {
 		let rootFolders = vscode.workspace.workspaceFolders;
-		if (typeof rootFolders !== 'undefined') {
+		if (typeof rootFolders !== "undefined") {
 			for (let i = 0; i < rootFolders.length; i++) {
 				this.startWatchingFolder(getPathFromUri(rootFolders[i].uri));
 			}
@@ -614,7 +723,7 @@ export class RepoManager extends Disposable {
 	 * @param path The path of the directory.
 	 */
 	private startWatchingFolder(path: string) {
-		const watcher = vscode.workspace.createFileSystemWatcher(path + '/**');
+		const watcher = vscode.workspace.createFileSystemWatcher(path + "/**");
 		watcher.onDidCreate(this.onWatcherCreate.bind(this));
 		watcher.onDidChange(this.onWatcherChange.bind(this));
 		watcher.onDidDelete(this.onWatcherDelete.bind(this));
@@ -636,9 +745,9 @@ export class RepoManager extends Disposable {
 	 */
 	private onWatcherCreate(uri: vscode.Uri) {
 		let path = getPathFromUri(uri);
-		if (path.indexOf('/.git/') > -1) return;
+		if (path.indexOf("/.git/") > -1) return;
 		if (this.checkForNewSubmodules(path)) return;
-		if (path.endsWith('/.git')) path = path.slice(0, -5);
+		if (path.endsWith("/.git")) path = path.slice(0, -5);
 		if (this.isExcludedFromRepoSearch(path)) return;
 		this.onWatcherCreateQueue.enqueue(path);
 	}
@@ -649,9 +758,9 @@ export class RepoManager extends Disposable {
 	 */
 	private onWatcherChange(uri: vscode.Uri) {
 		let path = getPathFromUri(uri);
-		if (path.indexOf('/.git/') > -1) return;
+		if (path.indexOf("/.git/") > -1) return;
 		if (this.checkForNewSubmodules(path)) return;
-		if (path.endsWith('/.git')) path = path.slice(0, -5);
+		if (path.endsWith("/.git")) path = path.slice(0, -5);
 		// Change events are only used to detect removed repositories, so skip the paths that don't contain a known repository
 		if (this.getReposInFolder(path).length === 0) return;
 		this.onWatcherChangeQueue.enqueue(path);
@@ -664,16 +773,16 @@ export class RepoManager extends Disposable {
 	 */
 	private checkForNewSubmodules(path: string) {
 		let repo: string | null = null;
-		if (path.endsWith('/.gitmodules')) {
+		if (path.endsWith("/.gitmodules")) {
 			repo = this.getRepoContainingFile(path);
-			if (repo !== null && path !== repo + '/.gitmodules') repo = null;
-		} else if (path.endsWith('/.git')) {
+			if (repo !== null && path !== repo + "/.gitmodules") repo = null;
+		} else if (path.endsWith("/.git")) {
 			const dir = path.slice(0, -5);
 			repo = this.isKnownRepo(dir) ? null : this.getRepoContainingFile(dir);
 		}
 		if (repo === null) return false;
 		this.checkRepoSubmodulesQueue.enqueue(repo);
-		return path.endsWith('/.gitmodules');
+		return path.endsWith("/.gitmodules");
 	}
 
 	/**
@@ -682,8 +791,8 @@ export class RepoManager extends Disposable {
 	 */
 	private onWatcherDelete(uri: vscode.Uri) {
 		let path = getPathFromUri(uri);
-		if (path.indexOf('/.git/') > -1) return;
-		if (path.endsWith('/.git')) path = path.slice(0, -5);
+		if (path.indexOf("/.git/") > -1) return;
+		if (path.endsWith("/.git")) path = path.slice(0, -5);
 		if (this.removeReposWithinFolder(path)) this.sendRepos();
 	}
 
@@ -707,7 +816,7 @@ export class RepoManager extends Disposable {
 	 * @returns TRUE => Change was made. FALSE => No change was made.
 	 */
 	private async processOnWatcherChangeEvent(path: string) {
-		if (!await doesPathExist(path)) {
+		if (!(await doesPathExist(path))) {
 			if (this.removeReposWithinFolder(path)) {
 				return true;
 			}
@@ -715,14 +824,13 @@ export class RepoManager extends Disposable {
 		return false;
 	}
 
-
 	/* Repository Configuration Management */
 
 	/**
 	 * Check the known repositories for new configuration files.
 	 */
 	private checkReposForNewConfig() {
-		Object.keys(this.repos).forEach((repo) => this.checkRepoConfigQueue.enqueue(repo));
+		Object.keys(this.repos).forEach(repo => this.checkRepoConfigQueue.enqueue(repo));
 	}
 
 	/**
@@ -734,11 +842,25 @@ export class RepoManager extends Disposable {
 		try {
 			const file = await readExternalConfigFile(repo);
 			const state = this.repos[repo];
-			if (state && file !== null && typeof file.exportedAt === 'number' && file.exportedAt > state.lastImportAt) {
+			if (
+				state &&
+				file !== null &&
+				typeof file.exportedAt === "number" &&
+				file.exportedAt > state.lastImportAt
+			) {
 				const validationError = validateExternalConfigFile(file);
 				if (validationError === null) {
-					const yes = vscode.l10n.t('Yes');
-					const action = isRepoNew ? yes : await vscode.window.showInformationMessage(vscode.l10n.t('A newer Easy Graph Repository Configuration File has been detected for the repository "{0}". Would you like to override your current repository configuration with the new changes?', state.name || getRepoName(repo)), yes, vscode.l10n.t('No'));
+					const yes = vscode.l10n.t("Yes");
+					const action = isRepoNew
+						? yes
+						: await vscode.window.showInformationMessage(
+								vscode.l10n.t(
+									'A newer Easy Graph Repository Configuration File has been detected for the repository "{0}". Would you like to override your current repository configuration with the new changes?',
+									state.name || getRepoName(repo)
+								),
+								yes,
+								vscode.l10n.t("No")
+							);
 					if (this.isKnownRepo(repo) && action) {
 						const state = this.repos[repo];
 						if (action === yes) {
@@ -747,15 +869,26 @@ export class RepoManager extends Disposable {
 						state.lastImportAt = file.exportedAt;
 						this.extensionState.saveRepos(this.repos);
 						if (!isRepoNew && action === yes) {
-							showInformationMessage(vscode.l10n.t('Easy Graph Repository Configuration was successfully imported for the repository "{0}".', state.name || getRepoName(repo)));
+							showInformationMessage(
+								vscode.l10n.t(
+									'Easy Graph Repository Configuration was successfully imported for the repository "{0}".',
+									state.name || getRepoName(repo)
+								)
+							);
 						}
 						return true;
 					}
 				} else {
-					showErrorMessage(vscode.l10n.t('The value for "{0}" in the configuration file "{1}" is invalid.', validationError, getPathFromStr(path.join(repo, '.vscode', 'vscode-git-graph.json'))));
+					showErrorMessage(
+						vscode.l10n.t(
+							'The value for "{0}" in the configuration file "{1}" is invalid.',
+							validationError,
+							getPathFromStr(path.join(repo, ".vscode", "vscode-git-graph.json"))
+						)
+					);
 				}
 			}
-		} catch { }
+		} catch {}
 		return false;
 	}
 
@@ -778,14 +911,17 @@ export class RepoManager extends Disposable {
 	 */
 	public exportRepoConfig(repo: string): Promise<ErrorInfo> {
 		const file = generateExternalConfigFile(this.repos[repo]);
-		return writeExternalConfigFile(repo, file).then((message) => {
-			showInformationMessage(message);
-			if (this.isKnownRepo(repo)) {
-				this.repos[repo].lastImportAt = file.exportedAt!;
-				this.extensionState.saveRepos(this.repos);
-			}
-			return null;
-		}, (error) => error);
+		return writeExternalConfigFile(repo, file).then(
+			message => {
+				showInformationMessage(message);
+				if (this.isKnownRepo(repo)) {
+					this.repos[repo].lastImportAt = file.exportedAt!;
+					this.extensionState.saveRepos(this.repos);
+				}
+				return null;
+			},
+			error => error
+		);
 	}
 }
 
@@ -794,17 +930,16 @@ export class RepoManager extends Disposable {
  * @returns The Workspace Folder Information.
  */
 function getWorkspaceFolderInfoForRepoInclusionMapping() {
-	let rootsExact = [], rootsFolder = [], workspaceFolders = vscode.workspace.workspaceFolders || [], path;
+	let rootsExact = [],
+		rootsFolder = [],
+		workspaceFolders = vscode.workspace.workspaceFolders || [],
+		path;
 	for (let i = 0; i < workspaceFolders.length; i++) {
 		path = getPathFromUri(workspaceFolders[i].uri);
 		rootsExact.push(path);
 		rootsFolder.push(pathWithTrailingSlash(path));
 	}
-	return {
-		workspaceFolders: workspaceFolders,
-		rootsExact: rootsExact,
-		rootsFolder: rootsFolder
-	};
+	return { workspaceFolders: workspaceFolders, rootsExact: rootsExact, rootsFolder: rootsFolder };
 }
 
 /**
@@ -813,22 +948,25 @@ function getWorkspaceFolderInfoForRepoInclusionMapping() {
  */
 function getConfiguredRepoPaths() {
 	const workspaceFolders = vscode.workspace.workspaceFolders || [];
-	const firstFolder = workspaceFolders.length > 0 ? getPathFromUri(workspaceFolders[0].uri) : null;
+	const firstFolder =
+		workspaceFolders.length > 0 ? getPathFromUri(workspaceFolders[0].uri) : null;
 	const result: string[] = [];
-	getConfig().repositories.forEach((value) => {
+	getConfig().repositories.forEach(value => {
 		let repoPath = value.trim().replace(/\$\{workspaceFolder:([^}]+)\}/g, (match, name) => {
-			const folder = workspaceFolders.find((folder) => folder.name === name);
+			const folder = workspaceFolders.find(folder => folder.name === name);
 			return folder ? getPathFromUri(folder.uri) : match;
 		});
-		if (firstFolder !== null) repoPath = repoPath.replace(/\$\{workspaceFolder\}/g, firstFolder);
-		if (repoPath === '~' || repoPath.startsWith('~/')) repoPath = os.homedir() + repoPath.substring(1);
-		if (repoPath.indexOf('${') > -1) return;
+		if (firstFolder !== null)
+			repoPath = repoPath.replace(/\$\{workspaceFolder\}/g, firstFolder);
+		if (repoPath === "~" || repoPath.startsWith("~/"))
+			repoPath = os.homedir() + repoPath.substring(1);
+		if (repoPath.indexOf("${") > -1) return;
 		if (!path.isAbsolute(repoPath)) {
 			if (firstFolder === null) return;
 			repoPath = path.join(firstFolder, repoPath);
 		}
 		repoPath = getPathFromStr(path.normalize(repoPath));
-		if (repoPath.length > 1 && repoPath.endsWith('/')) repoPath = repoPath.slice(0, -1);
+		if (repoPath.length > 1 && repoPath.endsWith("/")) repoPath = repoPath.slice(0, -1);
 		if (!result.includes(repoPath)) result.push(repoPath);
 	});
 	return result;
@@ -841,46 +979,47 @@ function getConfiguredRepoPaths() {
  * @returns The regular expression.
  */
 export function globToRegExp(glob: string) {
-	let regexp = '', inGroup = false;
-	const pattern = glob.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+	let regexp = "",
+		inGroup = false;
+	const pattern = glob.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
 	for (let i = 0; i < pattern.length; i++) {
 		const char = pattern[i];
-		if (char === '*') {
-			if (pattern[i + 1] === '*') {
-				if (pattern[i + 2] === '/') {
-					regexp += '(?:.*/)?';
+		if (char === "*") {
+			if (pattern[i + 1] === "*") {
+				if (pattern[i + 2] === "/") {
+					regexp += "(?:.*/)?";
 					i += 2;
 				} else {
-					regexp += '.*';
+					regexp += ".*";
 					i += 1;
 				}
 			} else {
-				regexp += '[^/]*';
+				regexp += "[^/]*";
 			}
-		} else if (char === '?') {
-			regexp += '[^/]';
-		} else if (char === '{') {
-			regexp += '(?:';
+		} else if (char === "?") {
+			regexp += "[^/]";
+		} else if (char === "{") {
+			regexp += "(?:";
 			inGroup = true;
-		} else if (char === '}' && inGroup) {
-			regexp += ')';
+		} else if (char === "}" && inGroup) {
+			regexp += ")";
 			inGroup = false;
-		} else if (char === ',' && inGroup) {
-			regexp += '|';
-		} else if (char === '[') {
-			const end = pattern.indexOf(']', i + 1);
+		} else if (char === "," && inGroup) {
+			regexp += "|";
+		} else if (char === "[") {
+			const end = pattern.indexOf("]", i + 1);
 			if (end > i + 1) {
-				regexp += '[' + pattern.substring(i + 1, end).replace(/^!/, '^') + ']';
+				regexp += "[" + pattern.substring(i + 1, end).replace(/^!/, "^") + "]";
 				i = end;
 			} else {
-				regexp += '\\[';
+				regexp += "\\[";
 			}
 		} else {
-			regexp += char.replace(/[.+^$()|\]]/g, '\\$&');
+			regexp += char.replace(/[.+^$()|\]]/g, "\\$&");
 		}
 	}
 	try {
-		return new RegExp('^' + regexp + '$');
+		return new RegExp("^" + regexp + "$");
 	} catch {
 		return /$^/;
 	}
@@ -910,14 +1049,12 @@ function doesPathExist(path: string) {
 	});
 }
 
-
 /** External Repo Config File */
 
 export namespace ExternalRepoConfig {
-
 	export const enum FileViewType {
-		Tree = 'tree',
-		List = 'list'
+		Tree = "tree",
+		List = "list",
 	}
 
 	export interface IssueLinkingRule {
@@ -928,10 +1065,10 @@ export namespace ExternalRepoConfig {
 	export type IssueLinkingConfig = IssueLinkingRule | ReadonlyArray<IssueLinkingRule>;
 
 	export const enum PullRequestProvider {
-		Bitbucket = 'bitbucket',
-		Custom = 'custom',
-		GitHub = 'github',
-		GitLab = 'gitlab'
+		Bitbucket = "bitbucket",
+		Custom = "custom",
+		GitHub = "github",
+		GitLab = "gitlab",
 	}
 
 	interface PullRequestConfigBuiltIn extends PullRequestConfigBase {
@@ -941,10 +1078,7 @@ export namespace ExternalRepoConfig {
 
 	interface PullRequestConfigCustom extends PullRequestConfigBase {
 		readonly provider: PullRequestProvider.Custom;
-		readonly custom: {
-			readonly name: string,
-			readonly templateUrl: string
-		};
+		readonly custom: { readonly name: string; readonly templateUrl: string };
 	}
 
 	export type PullRequestConfig = PullRequestConfigBuiltIn | PullRequestConfigCustom;
@@ -968,10 +1102,15 @@ export namespace ExternalRepoConfig {
 		showTags?: boolean;
 		exportedAt?: number;
 	}
-
 }
 
-const REPO_SCOPE_OPTIONS: ReadonlyArray<string> = ['all', 'local', 'remote', 'reflog', 'dangling'] satisfies ReadonlyArray<RepoScopeOption>;
+const REPO_SCOPE_OPTIONS: ReadonlyArray<string> = [
+	"all",
+	"local",
+	"remote",
+	"reflog",
+	"dangling",
+] satisfies ReadonlyArray<RepoScopeOption>;
 
 /**
  * Reads the External Configuration File for a repository from the File System.
@@ -979,14 +1118,14 @@ const REPO_SCOPE_OPTIONS: ReadonlyArray<string> = ['all', 'local', 'remote', 're
  * @returns A promise resolving to the parsed config file, or NULL if the file couldn't be read or parsed.
  */
 function readExternalConfigFile(repo: string) {
-	return new Promise<Readonly<ExternalRepoConfig.File> | null>((resolve) => {
-		fs.readFile(path.join(repo, '.vscode', 'vscode-git-graph.json'), (err, data) => {
+	return new Promise<Readonly<ExternalRepoConfig.File> | null>(resolve => {
+		fs.readFile(path.join(repo, ".vscode", "vscode-git-graph.json"), (err, data) => {
 			if (err) {
 				resolve(null);
 			} else {
 				try {
 					const contents = JSON.parse(data.toString());
-					resolve(typeof contents === 'object' ? contents : null);
+					resolve(typeof contents === "object" ? contents : null);
 				} catch {
 					resolve(null);
 				}
@@ -1003,19 +1142,32 @@ function readExternalConfigFile(repo: string) {
  */
 function writeExternalConfigFile(repo: string, file: ExternalRepoConfig.File) {
 	return new Promise<string>((resolve, reject) => {
-		const vscodePath = path.join(repo, '.vscode');
-		fs.mkdir(vscodePath, (err) => {
-			if (!err || err.code === 'EEXIST') {
-				const configPath = path.join(vscodePath, 'vscode-git-graph.json');
-				fs.writeFile(configPath, JSON.stringify(file, null, 4), (err) => {
+		const vscodePath = path.join(repo, ".vscode");
+		fs.mkdir(vscodePath, err => {
+			if (!err || err.code === "EEXIST") {
+				const configPath = path.join(vscodePath, "vscode-git-graph.json");
+				fs.writeFile(configPath, JSON.stringify(file, null, 4), err => {
 					if (err) {
-						reject('Failed to write the Easy Graph Repository Configuration File to "' + getPathFromStr(configPath) + '".');
+						reject(
+							'Failed to write the Easy Graph Repository Configuration File to "' +
+								getPathFromStr(configPath) +
+								'".'
+						);
 					} else {
-						resolve(vscode.l10n.t('Successfully exported the Easy Graph Repository Configuration to "{0}".', getPathFromStr(configPath)));
+						resolve(
+							vscode.l10n.t(
+								'Successfully exported the Easy Graph Repository Configuration to "{0}".',
+								getPathFromStr(configPath)
+							)
+						);
 					}
 				});
 			} else {
-				reject('An unexpected error occurred while checking if the "' + getPathFromStr(vscodePath) + '" directory exists. This directory is used to store the Easy Graph Repository Configuration file.');
+				reject(
+					'An unexpected error occurred while checking if the "' +
+						getPathFromStr(vscodePath) +
+						'" directory exists. This directory is used to store the Easy Graph Repository Configuration file.'
+				);
 			}
 		});
 	});
@@ -1032,7 +1184,7 @@ function generateExternalConfigFile(state: GitRepoState): Readonly<ExternalRepoC
 	if (state.commitOrdering !== RepoCommitOrdering.Default) {
 		file.commitOrdering = state.commitOrdering;
 	}
-	if (state.customLogArgs !== '') {
+	if (state.customLogArgs !== "") {
 		file.customLogArgs = state.customLogArgs;
 	}
 	if (state.excludeBranches.length > 0) {
@@ -1061,7 +1213,8 @@ function generateExternalConfigFile(state: GitRepoState): Readonly<ExternalRepoC
 		file.onlyFollowFirstParent = state.onlyFollowFirstParent === BooleanOverride.Enabled;
 	}
 	if (state.onRepoLoadShowCheckedOutBranch !== BooleanOverride.Default) {
-		file.onRepoLoadShowCheckedOutBranch = state.onRepoLoadShowCheckedOutBranch === BooleanOverride.Enabled;
+		file.onRepoLoadShowCheckedOutBranch =
+			state.onRepoLoadShowCheckedOutBranch === BooleanOverride.Enabled;
 	}
 	if (state.onRepoLoadShowSpecificBranches !== null) {
 		file.onRepoLoadShowSpecificBranches = state.onRepoLoadShowSpecificBranches;
@@ -1093,7 +1246,7 @@ function generateExternalConfigFile(state: GitRepoState): Readonly<ExternalRepoC
 	if (state.showTags !== BooleanOverride.Default) {
 		file.showTags = state.showTags === BooleanOverride.Enabled;
 	}
-	file.exportedAt = (new Date()).getTime();
+	file.exportedAt = new Date().getTime();
 	return file;
 }
 
@@ -1103,76 +1256,128 @@ function generateExternalConfigFile(state: GitRepoState): Readonly<ExternalRepoC
  * @returns NULL => Value, String => The first field that is invalid.
  */
 function validateExternalConfigFile(file: Readonly<ExternalRepoConfig.File>) {
-	if (typeof file.commitOrdering !== 'undefined' && file.commitOrdering !== RepoCommitOrdering.Date && file.commitOrdering !== RepoCommitOrdering.AuthorDate && file.commitOrdering !== RepoCommitOrdering.Topological) {
-		return 'commitOrdering';
+	if (
+		typeof file.commitOrdering !== "undefined" &&
+		file.commitOrdering !== RepoCommitOrdering.Date &&
+		file.commitOrdering !== RepoCommitOrdering.AuthorDate &&
+		file.commitOrdering !== RepoCommitOrdering.Topological
+	) {
+		return "commitOrdering";
 	}
-	if (typeof file.customLogArgs !== 'undefined' && typeof file.customLogArgs !== 'string') {
-		return 'customLogArgs';
+	if (typeof file.customLogArgs !== "undefined" && typeof file.customLogArgs !== "string") {
+		return "customLogArgs";
 	}
-	if (typeof file.excludeBranches !== 'undefined' && (!Array.isArray(file.excludeBranches) || file.excludeBranches.some((branch) => typeof branch !== 'string'))) {
-		return 'excludeBranches';
+	if (
+		typeof file.excludeBranches !== "undefined" &&
+		(!Array.isArray(file.excludeBranches) ||
+			file.excludeBranches.some(branch => typeof branch !== "string"))
+	) {
+		return "excludeBranches";
 	}
-	if (typeof file.fileViewType !== 'undefined' && file.fileViewType !== ExternalRepoConfig.FileViewType.Tree && file.fileViewType !== ExternalRepoConfig.FileViewType.List) {
-		return 'fileViewType';
+	if (
+		typeof file.fileViewType !== "undefined" &&
+		file.fileViewType !== ExternalRepoConfig.FileViewType.Tree &&
+		file.fileViewType !== ExternalRepoConfig.FileViewType.List
+	) {
+		return "fileViewType";
 	}
-	if (typeof file.hideRemotes !== 'undefined' && (!Array.isArray(file.hideRemotes) || file.hideRemotes.some((remote) => typeof remote !== 'string'))) {
-		return 'hideRemotes';
+	if (
+		typeof file.hideRemotes !== "undefined" &&
+		(!Array.isArray(file.hideRemotes) ||
+			file.hideRemotes.some(remote => typeof remote !== "string"))
+	) {
+		return "hideRemotes";
 	}
-	if (typeof file.includeCommitsMentionedByReflogs !== 'undefined' && typeof file.includeCommitsMentionedByReflogs !== 'boolean') {
-		return 'includeCommitsMentionedByReflogs';
+	if (
+		typeof file.includeCommitsMentionedByReflogs !== "undefined" &&
+		typeof file.includeCommitsMentionedByReflogs !== "boolean"
+	) {
+		return "includeCommitsMentionedByReflogs";
 	}
-	if (typeof file.issueLinkingConfig !== 'undefined') {
+	if (typeof file.issueLinkingConfig !== "undefined") {
 		// A single rule, or a non-empty array of rules
-		const isValidRule = (rule: any) => typeof rule === 'object' && rule !== null && typeof rule.issue === 'string' && typeof rule.url === 'string';
+		const isValidRule = (rule: any) =>
+			typeof rule === "object" &&
+			rule !== null &&
+			typeof rule.issue === "string" &&
+			typeof rule.url === "string";
 		const config: any = file.issueLinkingConfig;
-		if (Array.isArray(config) ? config.length === 0 || !config.every(isValidRule) : !isValidRule(config)) {
-			return 'issueLinkingConfig';
+		if (
+			Array.isArray(config)
+				? config.length === 0 || !config.every(isValidRule)
+				: !isValidRule(config)
+		) {
+			return "issueLinkingConfig";
 		}
 	}
-	if (typeof file.name !== 'undefined' && typeof file.name !== 'string') {
-		return 'name';
+	if (typeof file.name !== "undefined" && typeof file.name !== "string") {
+		return "name";
 	}
-	if (typeof file.onlyFollowFirstParent !== 'undefined' && typeof file.onlyFollowFirstParent !== 'boolean') {
-		return 'onlyFollowFirstParent';
+	if (
+		typeof file.onlyFollowFirstParent !== "undefined" &&
+		typeof file.onlyFollowFirstParent !== "boolean"
+	) {
+		return "onlyFollowFirstParent";
 	}
-	if (typeof file.onRepoLoadShowCheckedOutBranch !== 'undefined' && typeof file.onRepoLoadShowCheckedOutBranch !== 'boolean') {
-		return 'onRepoLoadShowCheckedOutBranch';
+	if (
+		typeof file.onRepoLoadShowCheckedOutBranch !== "undefined" &&
+		typeof file.onRepoLoadShowCheckedOutBranch !== "boolean"
+	) {
+		return "onRepoLoadShowCheckedOutBranch";
 	}
-	if (typeof file.onRepoLoadShowSpecificBranches !== 'undefined' && (!Array.isArray(file.onRepoLoadShowSpecificBranches) || file.onRepoLoadShowSpecificBranches.some((branch) => typeof branch !== 'string'))) {
-		return 'onRepoLoadShowSpecificBranches';
+	if (
+		typeof file.onRepoLoadShowSpecificBranches !== "undefined" &&
+		(!Array.isArray(file.onRepoLoadShowSpecificBranches) ||
+			file.onRepoLoadShowSpecificBranches.some(branch => typeof branch !== "string"))
+	) {
+		return "onRepoLoadShowSpecificBranches";
 	}
-	if (typeof file.pullRequestConfig !== 'undefined' && (
-		typeof file.pullRequestConfig !== 'object' ||
-		file.pullRequestConfig === null ||
-		(
-			file.pullRequestConfig.provider !== ExternalRepoConfig.PullRequestProvider.Bitbucket &&
-			(file.pullRequestConfig.provider !== ExternalRepoConfig.PullRequestProvider.Custom || typeof file.pullRequestConfig.custom !== 'object' || file.pullRequestConfig.custom === null || typeof file.pullRequestConfig.custom.name !== 'string' || typeof file.pullRequestConfig.custom.templateUrl !== 'string') &&
-			file.pullRequestConfig.provider !== ExternalRepoConfig.PullRequestProvider.GitHub &&
-			file.pullRequestConfig.provider !== ExternalRepoConfig.PullRequestProvider.GitLab
-		) ||
-		typeof file.pullRequestConfig.hostRootUrl !== 'string' ||
-		typeof file.pullRequestConfig.sourceRemote !== 'string' ||
-		typeof file.pullRequestConfig.sourceOwner !== 'string' ||
-		typeof file.pullRequestConfig.sourceRepo !== 'string' ||
-		(typeof file.pullRequestConfig.destRemote !== 'string' && file.pullRequestConfig.destRemote !== null) ||
-		typeof file.pullRequestConfig.destOwner !== 'string' ||
-		typeof file.pullRequestConfig.destRepo !== 'string' ||
-		typeof file.pullRequestConfig.destProjectId !== 'string' ||
-		typeof file.pullRequestConfig.destBranch !== 'string'
-	)) {
-		return 'pullRequestConfig';
+	if (
+		typeof file.pullRequestConfig !== "undefined" &&
+		(typeof file.pullRequestConfig !== "object" ||
+			file.pullRequestConfig === null ||
+			(file.pullRequestConfig.provider !== ExternalRepoConfig.PullRequestProvider.Bitbucket &&
+				(file.pullRequestConfig.provider !==
+					ExternalRepoConfig.PullRequestProvider.Custom ||
+					typeof file.pullRequestConfig.custom !== "object" ||
+					file.pullRequestConfig.custom === null ||
+					typeof file.pullRequestConfig.custom.name !== "string" ||
+					typeof file.pullRequestConfig.custom.templateUrl !== "string") &&
+				file.pullRequestConfig.provider !== ExternalRepoConfig.PullRequestProvider.GitHub &&
+				file.pullRequestConfig.provider !==
+					ExternalRepoConfig.PullRequestProvider.GitLab) ||
+			typeof file.pullRequestConfig.hostRootUrl !== "string" ||
+			typeof file.pullRequestConfig.sourceRemote !== "string" ||
+			typeof file.pullRequestConfig.sourceOwner !== "string" ||
+			typeof file.pullRequestConfig.sourceRepo !== "string" ||
+			(typeof file.pullRequestConfig.destRemote !== "string" &&
+				file.pullRequestConfig.destRemote !== null) ||
+			typeof file.pullRequestConfig.destOwner !== "string" ||
+			typeof file.pullRequestConfig.destRepo !== "string" ||
+			typeof file.pullRequestConfig.destProjectId !== "string" ||
+			typeof file.pullRequestConfig.destBranch !== "string")
+	) {
+		return "pullRequestConfig";
 	}
-	if (typeof file.scope !== 'undefined' && (!Array.isArray(file.scope) || file.scope.length === 0 || file.scope.some((scope) => !REPO_SCOPE_OPTIONS.includes(scope)))) {
-		return 'scope';
+	if (
+		typeof file.scope !== "undefined" &&
+		(!Array.isArray(file.scope) ||
+			file.scope.length === 0 ||
+			file.scope.some(scope => !REPO_SCOPE_OPTIONS.includes(scope)))
+	) {
+		return "scope";
 	}
-	if (typeof file.showRemoteBranches !== 'undefined' && typeof file.showRemoteBranches !== 'boolean') {
-		return 'showRemoteBranches';
+	if (
+		typeof file.showRemoteBranches !== "undefined" &&
+		typeof file.showRemoteBranches !== "boolean"
+	) {
+		return "showRemoteBranches";
 	}
-	if (typeof file.showStashes !== 'undefined' && typeof file.showStashes !== 'boolean') {
-		return 'showStashes';
+	if (typeof file.showStashes !== "undefined" && typeof file.showStashes !== "boolean") {
+		return "showStashes";
 	}
-	if (typeof file.showTags !== 'undefined' && typeof file.showTags !== 'boolean') {
-		return 'showTags';
+	if (typeof file.showTags !== "undefined" && typeof file.showTags !== "boolean") {
+		return "showTags";
 	}
 	return null;
 }
@@ -1183,16 +1388,16 @@ function validateExternalConfigFile(file: Readonly<ExternalRepoConfig.File>) {
  * @param state The state to be updated.
  */
 function applyExternalConfigFile(file: Readonly<ExternalRepoConfig.File>, state: GitRepoState) {
-	if (typeof file.commitOrdering !== 'undefined') {
+	if (typeof file.commitOrdering !== "undefined") {
 		state.commitOrdering = file.commitOrdering;
 	}
-	if (typeof file.customLogArgs !== 'undefined') {
+	if (typeof file.customLogArgs !== "undefined") {
 		state.customLogArgs = file.customLogArgs;
 	}
-	if (typeof file.excludeBranches !== 'undefined') {
+	if (typeof file.excludeBranches !== "undefined") {
 		state.excludeBranches = file.excludeBranches;
 	}
-	if (typeof file.fileViewType !== 'undefined') {
+	if (typeof file.fileViewType !== "undefined") {
 		switch (file.fileViewType) {
 			case ExternalRepoConfig.FileViewType.Tree:
 				state.fileViewType = FileViewType.Tree;
@@ -1202,29 +1407,36 @@ function applyExternalConfigFile(file: Readonly<ExternalRepoConfig.File>, state:
 				break;
 		}
 	}
-	if (typeof file.hideRemotes !== 'undefined') {
+	if (typeof file.hideRemotes !== "undefined") {
 		state.hideRemotes = file.hideRemotes;
 	}
-	if (typeof file.issueLinkingConfig !== 'undefined') {
+	if (typeof file.issueLinkingConfig !== "undefined") {
 		const config = file.issueLinkingConfig;
-		const copyRule = (rule: ExternalRepoConfig.IssueLinkingRule) => ({ issue: rule.issue, url: rule.url });
+		const copyRule = (rule: ExternalRepoConfig.IssueLinkingRule) => ({
+			issue: rule.issue,
+			url: rule.url,
+		});
 		state.issueLinkingConfig = Array.isArray(config)
 			? (<ReadonlyArray<ExternalRepoConfig.IssueLinkingRule>>config).map(copyRule)
 			: copyRule(<ExternalRepoConfig.IssueLinkingRule>config);
 	}
-	if (typeof file.name !== 'undefined') {
+	if (typeof file.name !== "undefined") {
 		state.name = file.name;
 	}
-	if (typeof file.onlyFollowFirstParent !== 'undefined') {
-		state.onlyFollowFirstParent = file.onlyFollowFirstParent ? BooleanOverride.Enabled : BooleanOverride.Disabled;
+	if (typeof file.onlyFollowFirstParent !== "undefined") {
+		state.onlyFollowFirstParent = file.onlyFollowFirstParent
+			? BooleanOverride.Enabled
+			: BooleanOverride.Disabled;
 	}
-	if (typeof file.onRepoLoadShowCheckedOutBranch !== 'undefined') {
-		state.onRepoLoadShowCheckedOutBranch = file.onRepoLoadShowCheckedOutBranch ? BooleanOverride.Enabled : BooleanOverride.Disabled;
+	if (typeof file.onRepoLoadShowCheckedOutBranch !== "undefined") {
+		state.onRepoLoadShowCheckedOutBranch = file.onRepoLoadShowCheckedOutBranch
+			? BooleanOverride.Enabled
+			: BooleanOverride.Disabled;
 	}
-	if (typeof file.onRepoLoadShowSpecificBranches !== 'undefined') {
+	if (typeof file.onRepoLoadShowSpecificBranches !== "undefined") {
 		state.onRepoLoadShowSpecificBranches = file.onRepoLoadShowSpecificBranches;
 	}
-	if (typeof file.pullRequestConfig !== 'undefined') {
+	if (typeof file.pullRequestConfig !== "undefined") {
 		let provider: PullRequestProvider;
 		switch (file.pullRequestConfig.provider) {
 			case ExternalRepoConfig.PullRequestProvider.Bitbucket:
@@ -1242,12 +1454,13 @@ function applyExternalConfigFile(file: Readonly<ExternalRepoConfig.File>, state:
 		}
 		state.pullRequestConfig = <PullRequestConfig>{
 			provider: provider,
-			custom: provider === PullRequestProvider.Custom
-				? {
-					name: file.pullRequestConfig.custom!.name,
-					templateUrl: file.pullRequestConfig.custom!.templateUrl
-				}
-				: null,
+			custom:
+				provider === PullRequestProvider.Custom
+					? {
+							name: file.pullRequestConfig.custom!.name,
+							templateUrl: file.pullRequestConfig.custom!.templateUrl,
+						}
+					: null,
 			hostRootUrl: file.pullRequestConfig.hostRootUrl,
 			sourceRemote: file.pullRequestConfig.sourceRemote,
 			sourceOwner: file.pullRequestConfig.sourceOwner,
@@ -1256,20 +1469,31 @@ function applyExternalConfigFile(file: Readonly<ExternalRepoConfig.File>, state:
 			destOwner: file.pullRequestConfig.destOwner,
 			destRepo: file.pullRequestConfig.destRepo,
 			destProjectId: file.pullRequestConfig.destProjectId,
-			destBranch: file.pullRequestConfig.destBranch
+			destBranch: file.pullRequestConfig.destBranch,
 		};
 	}
-	if (typeof file.scope !== 'undefined') {
+	if (typeof file.scope !== "undefined") {
 		state.scope = file.scope.slice();
-	} else if (typeof file.showRemoteBranches !== 'undefined' || typeof file.includeCommitsMentionedByReflogs !== 'undefined') {
+	} else if (
+		typeof file.showRemoteBranches !== "undefined" ||
+		typeof file.includeCommitsMentionedByReflogs !== "undefined"
+	) {
 		// A file exported before the Scope dropdown replaced the Remotes & Reflog overrides
-		const toOverride = (value: boolean | undefined) => typeof value === 'undefined' ? BooleanOverride.Default : value ? BooleanOverride.Enabled : BooleanOverride.Disabled;
-		state.scope = getRepoScopeFromLegacyOverrides(toOverride(file.showRemoteBranches), toOverride(file.includeCommitsMentionedByReflogs));
+		const toOverride = (value: boolean | undefined) =>
+			typeof value === "undefined"
+				? BooleanOverride.Default
+				: value
+					? BooleanOverride.Enabled
+					: BooleanOverride.Disabled;
+		state.scope = getRepoScopeFromLegacyOverrides(
+			toOverride(file.showRemoteBranches),
+			toOverride(file.includeCommitsMentionedByReflogs)
+		);
 	}
-	if (typeof file.showStashes !== 'undefined') {
+	if (typeof file.showStashes !== "undefined") {
 		state.showStashes = file.showStashes ? BooleanOverride.Enabled : BooleanOverride.Disabled;
 	}
-	if (typeof file.showTags !== 'undefined') {
+	if (typeof file.showTags !== "undefined") {
 		state.showTags = file.showTags ? BooleanOverride.Enabled : BooleanOverride.Disabled;
 	}
 }

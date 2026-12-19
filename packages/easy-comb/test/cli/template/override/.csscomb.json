@@ -1,5 +1,1 @@
-{
-  "template": "tpl.css",
-  "leading-zero": false,
-  "eof-newline": false
-}
+{ "template": "tpl.css", "leading-zero": false, "eof-newline": false }

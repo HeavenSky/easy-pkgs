@@ -51,10 +51,6 @@
 		"watch": "node build.mjs --watch",
 		"typecheck": "tsc --noEmit && tsc -p web --noEmit",
 		"test": "vitest run",
-		"lint": "oxlint --fix",
-		"lint:check": "oxlint --deny-warnings",
-		"fmt": "oxfmt --write",
-		"fmt:check": "oxfmt --check",
 		"check": "node scripts/check.mjs",
 		"gen:icon": "node scripts/gen-icon.mjs",
 		"gen:config": "node scripts/gen-config-defaults.mjs",
@@ -65,14 +61,12 @@
 		"iconv-lite": "^0.7.3"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.5",
-		"@vscode/vsce": "^4.0.0",
+		"@types/node": "^26.6.12",
+		"@vscode/vsce": "^4.1.1",
 		"esbuild": "^0.28.2",
-		"oxfmt": "^0.75.0",
-		"oxlint": "^1.90.0",
-		"typescript": "^7.0.2",
-		"vitest": "^5.0.5",
-		"vscode-types": "npm:@types/vscode"
+		"typescript": "^7.1.2",
+		"vitest": "^5.1.2",
+		"vscode-types": "npm:@types/vscode@^1.150.0"
 	},
 	"l10n": "./l10n",
 	"contributes": {

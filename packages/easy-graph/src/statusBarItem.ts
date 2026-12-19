@@ -1,9 +1,9 @@
-import * as vscode from 'vscode';
-import { getConfig } from './config';
-import { Logger } from './logger';
-import { RepoChangeEvent } from './repoManager';
-import { Disposable } from './utils/disposable';
-import { Event } from './utils/event';
+import * as vscode from "vscode";
+import { getConfig } from "./config";
+import { Logger } from "./logger";
+import { RepoChangeEvent } from "./repoManager";
+import { Disposable } from "./utils/disposable";
+import { Event } from "./utils/event";
 
 /**
  * Manages the Git Graph Status Bar Item, which allows users to open the Git Graph View from the Visual Studio Code Status Bar.
@@ -19,22 +19,27 @@ export class StatusBarItem extends Disposable {
 	 * @param repoManager The Git Graph RepoManager instance.
 	 * @param logger The Git Graph Logger instance.
 	 */
-	constructor(initialNumRepos: number, onDidChangeRepos: Event<RepoChangeEvent>, onDidChangeConfiguration: Event<vscode.ConfigurationChangeEvent>, logger: Logger) {
+	constructor(
+		initialNumRepos: number,
+		onDidChangeRepos: Event<RepoChangeEvent>,
+		onDidChangeConfiguration: Event<vscode.ConfigurationChangeEvent>,
+		logger: Logger
+	) {
 		super();
 		this.logger = logger;
 
 		const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1);
-		statusBarItem.text = 'Easy Graph';
-		statusBarItem.tooltip = vscode.l10n.t('View Easy Graph');
-		statusBarItem.command = 'easy-graph.view';
+		statusBarItem.text = "Easy Graph";
+		statusBarItem.tooltip = vscode.l10n.t("View Easy Graph");
+		statusBarItem.command = "easy-graph.view";
 		this.statusBarItem = statusBarItem;
 
 		this.registerDisposables(
-			onDidChangeRepos((event) => {
+			onDidChangeRepos(event => {
 				this.setNumRepos(event.numRepos);
 			}),
-			onDidChangeConfiguration((event) => {
-				if (event.affectsConfiguration('easy-graph.showStatusBarItem')) {
+			onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration("easy-graph.showStatusBarItem")) {
 					this.refresh();
 				}
 			}),

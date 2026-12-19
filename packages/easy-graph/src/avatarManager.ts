@@ -1,13 +1,13 @@
-import * as crypto from 'crypto';
-import * as fs from 'fs';
-import * as https from 'https';
-import type { IncomingMessage } from 'http';
-import { getGitLabComAvatarToken } from './config';
-import { DataSource } from './dataSource';
-import { ExtensionState } from './extensionState';
-import { Logger } from './logger';
-import { Disposable, toDisposable } from './utils/disposable';
-import { EventEmitter } from './utils/event';
+import * as crypto from "crypto";
+import * as fs from "fs";
+import * as https from "https";
+import type { IncomingMessage } from "http";
+import { getGitLabComAvatarToken } from "./config";
+import { DataSource } from "./dataSource";
+import { ExtensionState } from "./extensionState";
+import { Logger } from "./logger";
+import { Disposable, toDisposable } from "./utils/disposable";
+import { EventEmitter } from "./utils/event";
 
 /**
  * Manages fetching and caching Avatars.
@@ -80,10 +80,13 @@ export class AvatarManager extends Disposable {
 	 * @param commits The commits that reference the avatar.
 	 */
 	public fetchAvatarImage(email: string, repo: string, remote: string | null, commits: string[]) {
-		if (typeof this.avatars[email] !== 'undefined') {
+		if (typeof this.avatars[email] !== "undefined") {
 			// Avatar exists in the cache
-			let t = (new Date()).getTime();
-			if (this.avatars[email].timestamp < t - 1209600000 || (this.avatars[email].identicon && this.avatars[email].timestamp < t - 345600000)) {
+			let t = new Date().getTime();
+			if (
+				this.avatars[email].timestamp < t - 1209600000 ||
+				(this.avatars[email].identicon && this.avatars[email].timestamp < t - 345600000)
+			) {
 				// Refresh avatar after 14 days, or if an avatar couldn't previously be found after 4 days
 				this.queue.add(email, repo, remote, commits, false);
 			}
@@ -105,11 +108,21 @@ export class AvatarManager extends Disposable {
 	 * @returns A base64 encoded data URI if the avatar exists, otherwise NULL.
 	 */
 	public getAvatarImage(email: string) {
-		return new Promise<string | null>((resolve) => {
-			if (typeof this.avatars[email] !== 'undefined' && this.avatars[email].image !== null) {
-				fs.readFile(this.avatarStorageFolder + '/' + this.avatars[email].image, (err, data) => {
-					resolve(err ? null : 'data:image/' + this.avatars[email].image.split('.')[1] + ';base64,' + data.toString('base64'));
-				});
+		return new Promise<string | null>(resolve => {
+			if (typeof this.avatars[email] !== "undefined" && this.avatars[email].image !== null) {
+				fs.readFile(
+					this.avatarStorageFolder + "/" + this.avatars[email].image,
+					(err, data) => {
+						resolve(
+							err
+								? null
+								: "data:image/" +
+										this.avatars[email].image.split(".")[1] +
+										";base64," +
+										data.toString("base64")
+						);
+					}
+				);
 			} else {
 				resolve(null);
 			}
@@ -152,10 +165,10 @@ export class AvatarManager extends Disposable {
 
 			let remoteSource = await this.getRemoteSource(avatarRequest); // Fetch the remote source of the avatar
 			switch (remoteSource.type) {
-				case 'github':
+				case "github":
 					this.fetchFromGithub(avatarRequest, remoteSource.owner, remoteSource.repo);
 					break;
-				case 'gitlab':
+				case "gitlab":
 					this.fetchFromGitLab(avatarRequest);
 					break;
 				default:
@@ -173,21 +186,31 @@ export class AvatarManager extends Disposable {
 	 * @returns The remote source.
 	 */
 	private async getRemoteSource(avatarRequest: AvatarRequestItem) {
-		if (typeof this.remoteSourceCache[avatarRequest.repo] === 'object') {
+		if (typeof this.remoteSourceCache[avatarRequest.repo] === "object") {
 			// If the repo exists in the cache of remote sources
 			return this.remoteSourceCache[avatarRequest.repo];
 		} else {
 			// Fetch the remote repo source
-			let remoteSource: RemoteSource = { type: 'gravatar' };
+			let remoteSource: RemoteSource = { type: "gravatar" };
 			if (avatarRequest.remote !== null) {
-				let remoteUrl = await this.dataSource.getRemoteUrl(avatarRequest.repo, avatarRequest.remote);
+				let remoteUrl = await this.dataSource.getRemoteUrl(
+					avatarRequest.repo,
+					avatarRequest.remote
+				);
 				if (remoteUrl !== null) {
 					// Depending on the domain of the remote repo source, determine the type of source it is
 					let match;
-					if ((match = remoteUrl.match(/^(https:\/\/github\.com\/|git@github\.com:)([^/]+)\/(.*)\.git$/)) !== null) {
-						remoteSource = { type: 'github', owner: match[2], repo: match[3] };
-					} else if (remoteUrl.startsWith('https://gitlab.com/') || remoteUrl.startsWith('git@gitlab.com:')) {
-						remoteSource = { type: 'gitlab' };
+					if (
+						(match = remoteUrl.match(
+							/^(https:\/\/github\.com\/|git@github\.com:)([^/]+)\/(.*)\.git$/
+						)) !== null
+					) {
+						remoteSource = { type: "github", owner: match[2], repo: match[3] };
+					} else if (
+						remoteUrl.startsWith("https://gitlab.com/") ||
+						remoteUrl.startsWith("git@gitlab.com:")
+					) {
+						remoteSource = { type: "gitlab" };
 					}
 				}
 			}
@@ -203,7 +226,7 @@ export class AvatarManager extends Disposable {
 	 * @param repo The repository that the avatar is used in.
 	 */
 	private fetchFromGithub(avatarRequest: AvatarRequestItem, owner: string, repo: string) {
-		let t = (new Date()).getTime();
+		let t = new Date().getTime();
 		if (t < this.githubTimeout) {
 			// Defer request until after timeout
 			this.queue.addItem(avatarRequest, this.githubTimeout, false);
@@ -211,53 +234,81 @@ export class AvatarManager extends Disposable {
 			return;
 		}
 
-		this.logger.log('Requesting Avatar for ' + maskEmail(avatarRequest.email) + ' from GitHub');
+		this.logger.log("Requesting Avatar for " + maskEmail(avatarRequest.email) + " from GitHub");
 
-		const commitIndex = avatarRequest.commits.length < 5
-			? avatarRequest.commits.length - 1 - avatarRequest.attempts
-			: Math.round((4 - avatarRequest.attempts) * 0.25 * (avatarRequest.commits.length - 1));
+		const commitIndex =
+			avatarRequest.commits.length < 5
+				? avatarRequest.commits.length - 1 - avatarRequest.attempts
+				: Math.round(
+						(4 - avatarRequest.attempts) * 0.25 * (avatarRequest.commits.length - 1)
+					);
 
-		getAvatarResponse({
-			hostname: 'api.github.com', path: '/repos/' + owner + '/' + repo + '/commits/' + avatarRequest.commits[commitIndex],
-			headers: { 'User-Agent': 'vscode-git-graph' },
-			agent: false
-		}, async (res, body) => {
-			if (res.headers['x-ratelimit-remaining'] === '0') {
-				// If the GitHub Api rate limit was reached, store the github timeout to prevent subsequent requests
-				this.githubTimeout = parseInt(<string>res.headers['x-ratelimit-reset']) * 1000;
-				this.logger.log('GitHub API Rate Limit Reached - Paused fetching from GitHub until the Rate Limit is reset');
-			}
+		getAvatarResponse(
+			{
+				hostname: "api.github.com",
+				path:
+					"/repos/" +
+					owner +
+					"/" +
+					repo +
+					"/commits/" +
+					avatarRequest.commits[commitIndex],
+				headers: { "User-Agent": "vscode-git-graph" },
+				agent: false,
+			},
+			async (res, body) => {
+				if (res.headers["x-ratelimit-remaining"] === "0") {
+					// If the GitHub Api rate limit was reached, store the github timeout to prevent subsequent requests
+					this.githubTimeout = parseInt(<string>res.headers["x-ratelimit-reset"]) * 1000;
+					this.logger.log(
+						"GitHub API Rate Limit Reached - Paused fetching from GitHub until the Rate Limit is reset"
+					);
+				}
 
-			if (res.statusCode === 200) { // Success
-				const commit = JSON.parse(body.toString());
-				if (typeof commit?.author?.avatar_url === 'string') { // Avatar url found
-					let img = await this.downloadAvatarImage(avatarRequest.email, commit.author.avatar_url + '&size=162');
-					if (img !== null) {
-						this.saveAvatar(avatarRequest.email, img, false);
-					} else {
-						this.logger.log('Failed to download avatar from GitHub for ' + maskEmail(avatarRequest.email));
+				if (res.statusCode === 200) {
+					// Success
+					const commit = JSON.parse(body.toString());
+					if (typeof commit?.author?.avatar_url === "string") {
+						// Avatar url found
+						let img = await this.downloadAvatarImage(
+							avatarRequest.email,
+							commit.author.avatar_url + "&size=162"
+						);
+						if (img !== null) {
+							this.saveAvatar(avatarRequest.email, img, false);
+						} else {
+							this.logger.log(
+								"Failed to download avatar from GitHub for " +
+									maskEmail(avatarRequest.email)
+							);
+						}
+						return;
 					}
+				} else if (res.statusCode === 403) {
+					// Rate limit reached, try again after timeout
+					this.queue.addItem(avatarRequest, this.githubTimeout, false);
+					return;
+				} else if (
+					res.statusCode === 422 &&
+					avatarRequest.commits.length > avatarRequest.attempts + 1 &&
+					avatarRequest.attempts < 4
+				) {
+					// Commit not found on remote, try again with the next commit if less than 5 attempts have been made
+					this.queue.addItem(avatarRequest, 0, true);
+					return;
+				} else if ((res.statusCode ?? 0) >= 500) {
+					// If server error, try again after 10 minutes
+					this.githubTimeout = t + 600000;
+					this.queue.addItem(avatarRequest, this.githubTimeout, false);
 					return;
 				}
-			} else if (res.statusCode === 403) {
-				// Rate limit reached, try again after timeout
+				this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
+			},
+			() => {
+				this.githubTimeout = t + 300000;
 				this.queue.addItem(avatarRequest, this.githubTimeout, false);
-				return;
-			} else if (res.statusCode === 422 && avatarRequest.commits.length > avatarRequest.attempts + 1 && avatarRequest.attempts < 4) {
-				// Commit not found on remote, try again with the next commit if less than 5 attempts have been made
-				this.queue.addItem(avatarRequest, 0, true);
-				return;
-			} else if ((res.statusCode ?? 0) >= 500) {
-				// If server error, try again after 10 minutes
-				this.githubTimeout = t + 600000;
-				this.queue.addItem(avatarRequest, this.githubTimeout, false);
-				return;
 			}
-			this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
-		}, () => {
-			this.githubTimeout = t + 300000;
-			this.queue.addItem(avatarRequest, this.githubTimeout, false);
-		});
+		);
 	}
 
 	/**
@@ -265,7 +316,7 @@ export class AvatarManager extends Disposable {
 	 * @param avatarRequest The avatar request to fetch.
 	 */
 	private fetchFromGitLab(avatarRequest: AvatarRequestItem) {
-		let t = (new Date()).getTime();
+		let t = new Date().getTime();
 		if (t < this.gitLabTimeout) {
 			// Defer request until after timeout
 			this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
@@ -273,48 +324,68 @@ export class AvatarManager extends Disposable {
 			return;
 		}
 
-		this.logger.log('Requesting Avatar for ' + maskEmail(avatarRequest.email) + ' from GitLab');
+		this.logger.log("Requesting Avatar for " + maskEmail(avatarRequest.email) + " from GitLab");
 
 		const token = getGitLabComAvatarToken();
-		getAvatarResponse({
-			hostname: 'gitlab.com', path: '/api/v4/users?search=' + encodeURIComponent(avatarRequest.email),
-			headers: token === null
-				? { 'User-Agent': 'vscode-git-graph' }
-				: { 'User-Agent': 'vscode-git-graph', 'Private-Token': token },
-			agent: false
-		}, async (res, body) => {
-			if (res.headers['ratelimit-remaining'] === '0') {
-				// If the GitLab Api rate limit was reached, store the gitlab timeout to prevent subsequent requests
-				this.gitLabTimeout = parseInt(<string>res.headers['ratelimit-reset']) * 1000;
-				this.logger.log('GitLab API Rate Limit Reached - Paused fetching from GitLab until the Rate Limit is reset');
-			}
+		getAvatarResponse(
+			{
+				hostname: "gitlab.com",
+				path: "/api/v4/users?search=" + encodeURIComponent(avatarRequest.email),
+				headers:
+					token === null
+						? { "User-Agent": "vscode-git-graph" }
+						: { "User-Agent": "vscode-git-graph", "Private-Token": token },
+				agent: false,
+			},
+			async (res, body) => {
+				if (res.headers["ratelimit-remaining"] === "0") {
+					// If the GitLab Api rate limit was reached, store the gitlab timeout to prevent subsequent requests
+					this.gitLabTimeout = parseInt(<string>res.headers["ratelimit-reset"]) * 1000;
+					this.logger.log(
+						"GitLab API Rate Limit Reached - Paused fetching from GitLab until the Rate Limit is reset"
+					);
+				}
 
-			if (res.statusCode === 200) { // Success
-				const users = JSON.parse(body.toString());
-				if (Array.isArray(users) && typeof users[0]?.avatar_url === 'string') { // Avatar url found
-					let img = await this.downloadAvatarImage(avatarRequest.email, users[0].avatar_url);
-					if (img !== null) {
-						this.saveAvatar(avatarRequest.email, img, false);
-					} else {
-						this.logger.log('Failed to download avatar from GitLab for ' + maskEmail(avatarRequest.email));
+				if (res.statusCode === 200) {
+					// Success
+					const users = JSON.parse(body.toString());
+					if (Array.isArray(users) && typeof users[0]?.avatar_url === "string") {
+						// Avatar url found
+						let img = await this.downloadAvatarImage(
+							avatarRequest.email,
+							users[0].avatar_url
+						);
+						if (img !== null) {
+							this.saveAvatar(avatarRequest.email, img, false);
+						} else {
+							this.logger.log(
+								"Failed to download avatar from GitLab for " +
+									maskEmail(avatarRequest.email)
+							);
+						}
+						return;
 					}
+				} else if (res.statusCode === 429) {
+					// Rate limit reached, try again after timeout
+					this.queue.addItem(
+						avatarRequest,
+						this.gitLabTimeout > t ? this.gitLabTimeout : t + 300000,
+						false
+					);
+					return;
+				} else if ((res.statusCode ?? 0) >= 500) {
+					// If server error, try again after 10 minutes
+					this.gitLabTimeout = t + 600000;
+					this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
 					return;
 				}
-			} else if (res.statusCode === 429) {
-				// Rate limit reached, try again after timeout
-				this.queue.addItem(avatarRequest, this.gitLabTimeout > t ? this.gitLabTimeout : t + 300000, false);
-				return;
-			} else if ((res.statusCode ?? 0) >= 500) {
-				// If server error, try again after 10 minutes
-				this.gitLabTimeout = t + 600000;
+				this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
+			},
+			() => {
+				this.gitLabTimeout = t + 300000;
 				this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
-				return;
 			}
-			this.fetchFromGravatar(avatarRequest); // Fallback to Gravatar
-		}, () => {
-			this.gitLabTimeout = t + 300000;
-			this.queue.addItem(avatarRequest, this.gitLabTimeout, false);
-		});
+		);
 	}
 
 	/**
@@ -322,19 +393,31 @@ export class AvatarManager extends Disposable {
 	 * @param avatarRequest The avatar request to fetch.
 	 */
 	private async fetchFromGravatar(avatarRequest: AvatarRequestItem) {
-		this.logger.log('Requesting Avatar for ' + maskEmail(avatarRequest.email) + ' from Gravatar');
-		const hash: string = crypto.createHash('md5').update(avatarRequest.email.trim().toLowerCase()).digest('hex');
+		this.logger.log(
+			"Requesting Avatar for " + maskEmail(avatarRequest.email) + " from Gravatar"
+		);
+		const hash: string = crypto
+			.createHash("md5")
+			.update(avatarRequest.email.trim().toLowerCase())
+			.digest("hex");
 
-		let img = await this.downloadAvatarImage(avatarRequest.email, 'https://secure.gravatar.com/avatar/' + hash + '?s=162&d=404'), identicon = false;
+		let img = await this.downloadAvatarImage(
+				avatarRequest.email,
+				"https://secure.gravatar.com/avatar/" + hash + "?s=162&d=404"
+			),
+			identicon = false;
 		if (img === null) {
-			img = await this.downloadAvatarImage(avatarRequest.email, 'https://secure.gravatar.com/avatar/' + hash + '?s=162&d=identicon');
+			img = await this.downloadAvatarImage(
+				avatarRequest.email,
+				"https://secure.gravatar.com/avatar/" + hash + "?s=162&d=identicon"
+			);
 			identicon = true;
 		}
 
 		if (img !== null) {
 			this.saveAvatar(avatarRequest.email, img, identicon);
 		} else {
-			this.logger.log('No Avatar could be found for ' + maskEmail(avatarRequest.email));
+			this.logger.log("No Avatar could be found for " + maskEmail(avatarRequest.email));
 		}
 	}
 
@@ -351,23 +434,33 @@ export class AvatarManager extends Disposable {
 		} catch {
 			return Promise.resolve(null);
 		}
-		if (url.protocol !== 'https:') return Promise.resolve(null);
+		if (url.protocol !== "https:") return Promise.resolve(null);
 
-		return new Promise((resolve) => {
-			getAvatarResponse({
-				hostname: url.hostname, path: url.pathname + url.search,
-				headers: { 'User-Agent': 'vscode-git-graph' },
-				agent: false
-			}, async (res, body) => {
-				const type = res.headers['content-type']?.split(';', 1)[0].trim();
-				const format = type?.match(/^image\/(png|jpe?g|gif|webp|avif)$/i)?.[1].toLowerCase();
-				if (res.statusCode !== 200 || format === undefined) {
-					resolve(null);
-					return;
-				}
-				const fileName = crypto.createHash('md5').update(email).digest('hex') + '.' + format;
-				fs.writeFile(this.avatarStorageFolder + '/' + fileName, body, err => resolve(err ? null : fileName));
-			}, () => resolve(null));
+		return new Promise(resolve => {
+			getAvatarResponse(
+				{
+					hostname: url.hostname,
+					path: url.pathname + url.search,
+					headers: { "User-Agent": "vscode-git-graph" },
+					agent: false,
+				},
+				async (res, body) => {
+					const type = res.headers["content-type"]?.split(";", 1)[0].trim();
+					const format = type
+						?.match(/^image\/(png|jpe?g|gif|webp|avif)$/i)?.[1]
+						.toLowerCase();
+					if (res.statusCode !== 200 || format === undefined) {
+						resolve(null);
+						return;
+					}
+					const fileName =
+						crypto.createHash("md5").update(email).digest("hex") + "." + format;
+					fs.writeFile(this.avatarStorageFolder + "/" + fileName, body, err =>
+						resolve(err ? null : fileName)
+					);
+				},
+				() => resolve(null)
+			);
 		});
 	}
 
@@ -379,14 +472,11 @@ export class AvatarManager extends Disposable {
 	private emitAvatar(email: string) {
 		return new Promise<boolean>((resolve, reject) => {
 			if (this.avatarEventEmitter.hasSubscribers()) {
-				this.getAvatarImage(email).then((image) => {
+				this.getAvatarImage(email).then(image => {
 					if (image === null) {
 						reject();
 					} else {
-						this.avatarEventEmitter.emit({
-							email: email,
-							image: image
-						});
+						this.avatarEventEmitter.emit({ email: email, image: image });
 						resolve(true);
 					}
 				});
@@ -403,28 +493,43 @@ export class AvatarManager extends Disposable {
 	 * @param identicon Whether this avatar is an identicon.
 	 */
 	private saveAvatar(email: string, image: string, identicon: boolean) {
-		if (typeof this.avatars[email] !== 'undefined') {
+		if (typeof this.avatars[email] !== "undefined") {
 			if (!identicon || this.avatars[email].identicon) {
 				this.avatars[email].image = image;
 				this.avatars[email].identicon = identicon;
 			}
-			this.avatars[email].timestamp = (new Date()).getTime();
+			this.avatars[email].timestamp = new Date().getTime();
 		} else {
-			this.avatars[email] = { image: image, timestamp: (new Date()).getTime(), identicon: identicon };
+			this.avatars[email] = {
+				image: image,
+				timestamp: new Date().getTime(),
+				identicon: identicon,
+			};
 		}
 		this.extensionState.saveAvatar(email, this.avatars[email]);
-		this.logger.log('Saved Avatar for ' + maskEmail(email));
+		this.logger.log("Saved Avatar for " + maskEmail(email));
 		this.emitAvatar(email).then(
-			(sent) => this.logger.log(sent
-				? 'Sent Avatar for ' + maskEmail(email) + ' to the Easy Graph View'
-				: 'Avatar for ' + maskEmail(email) + ' is ready to be used the next time the Easy Graph View is opened'
-			),
-			() => this.logger.log('Failed to Send Avatar for ' + maskEmail(email) + ' to the Easy Graph View')
+			sent =>
+				this.logger.log(
+					sent
+						? "Sent Avatar for " + maskEmail(email) + " to the Easy Graph View"
+						: "Avatar for " +
+								maskEmail(email) +
+								" is ready to be used the next time the Easy Graph View is opened"
+				),
+			() =>
+				this.logger.log(
+					"Failed to Send Avatar for " + maskEmail(email) + " to the Easy Graph View"
+				)
 		);
 	}
 }
 
-function getAvatarResponse(options: https.RequestOptions, onResponse: (response: IncomingMessage, body: Buffer) => Promise<void>, onError: () => void) {
+function getAvatarResponse(
+	options: https.RequestOptions,
+	onResponse: (response: IncomingMessage, body: Buffer) => Promise<void>,
+	onError: () => void
+) {
 	let complete = false;
 	let deadline: ReturnType<typeof setTimeout>;
 	const finish = () => {
@@ -442,21 +547,20 @@ function getAvatarResponse(options: https.RequestOptions, onResponse: (response:
 			fail();
 			request.destroy();
 		}, 15000);
-		const request = https.get({ ...options, timeout: 15000 }, (response) => {
+		const request = https.get({ ...options, timeout: 15000 }, response => {
 			const chunks: Buffer[] = [];
-			response.on('data', (chunk: Buffer) => chunks.push(chunk));
-			response.on('end', () => {
+			response.on("data", (chunk: Buffer) => chunks.push(chunk));
+			response.on("end", () => {
 				if (finish()) void onResponse(response, Buffer.concat(chunks)).catch(onError);
 			});
-			response.on('error', fail);
-			response.on('aborted', fail);
+			response.on("error", fail);
+			response.on("aborted", fail);
 		});
-		request.on('error', fail);
+		request.on("error", fail);
 	} catch {
 		fail();
 	}
 }
-
 
 /**
  * Represents a queue of avatar requests, ordered by their `checkAfter` value.
@@ -481,10 +585,18 @@ class AvatarRequestQueue {
 	 * @param commits The commits that reference the avatar.
 	 * @param immediate Whether the avatar should be fetched immediately.
 	 */
-	public add(email: string, repo: string, remote: string | null, commits: string[], immediate: boolean) {
-		const existingRequest = this.queue.find((request) => request.email === email && request.repo === repo);
+	public add(
+		email: string,
+		repo: string,
+		remote: string | null,
+		commits: string[],
+		immediate: boolean
+	) {
+		const existingRequest = this.queue.find(
+			request => request.email === email && request.repo === repo
+		);
 		if (existingRequest) {
-			commits.forEach((commit) => {
+			commits.forEach(commit => {
 				if (!existingRequest.commits.includes(commit)) {
 					existingRequest.commits.push(commit);
 				}
@@ -495,10 +607,11 @@ class AvatarRequestQueue {
 				repo: repo,
 				remote: remote,
 				commits: commits,
-				checkAfter: immediate || this.queue.length === 0
-					? 0
-					: this.queue[this.queue.length - 1].checkAfter + 1,
-				attempts: 0
+				checkAfter:
+					immediate || this.queue.length === 0
+						? 0
+						: this.queue[this.queue.length - 1].checkAfter + 1,
+				attempts: 0,
 			});
 		}
 	}
@@ -528,7 +641,8 @@ class AvatarRequestQueue {
 	 * @returns An avatar request item, or NULL if no item is available.
 	 */
 	public takeItem() {
-		if (this.queue.length > 0 && this.queue[0].checkAfter < (new Date()).getTime()) return this.queue.shift()!;
+		if (this.queue.length > 0 && this.queue[0].checkAfter < new Date().getTime())
+			return this.queue.shift()!;
 		return null;
 	}
 
@@ -537,9 +651,12 @@ class AvatarRequestQueue {
 	 * @param item The avatar request item.
 	 */
 	private insertItem(item: AvatarRequestItem) {
-		let l = 0, r = this.queue.length - 1, c, prevLength = this.queue.length;
+		let l = 0,
+			r = this.queue.length - 1,
+			c,
+			prevLength = this.queue.length;
 		while (l <= r) {
-			c = l + r >> 1;
+			c = (l + r) >> 1;
 			if (this.queue[c].checkAfter <= item.checkAfter) {
 				l = c + 1;
 			} else {
@@ -557,7 +674,7 @@ class AvatarRequestQueue {
  * @returns The masked email address.
  */
 function maskEmail(email: string) {
-	return email.substring(0, email.indexOf('@')) + '@*****';
+	return email.substring(0, email.indexOf("@")) + "@*****";
 }
 
 export interface Avatar {
@@ -578,7 +695,7 @@ interface AvatarRequestItem {
 }
 
 interface GitHubRemoteSource {
-	readonly type: 'github';
+	readonly type: "github";
 	readonly owner: string;
 	readonly repo: string;
 }
@@ -589,11 +706,11 @@ export interface AvatarEvent {
 }
 
 interface GitLabRemoteSource {
-	readonly type: 'gitlab';
+	readonly type: "gitlab";
 }
 
 interface GravatarRemoteSource {
-	readonly type: 'gravatar';
+	readonly type: "gravatar";
 }
 
 type RemoteSource = GitHubRemoteSource | GitLabRemoteSource | GravatarRemoteSource;

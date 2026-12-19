@@ -1,15 +1,13 @@
-import * as GG from '../src/types'; // Import types from back-end
+import * as GG from "../src/types"; // Import types from back-end
 
 declare global {
-
 	/* Visual Studio Code API Types */
 
 	function acquireVsCodeApi(): {
-		getState: () => WebViewState | null,
-		postMessage: (message: GG.RequestMessage) => void,
-		setState: (state: WebViewState) => void
+		getState: () => WebViewState | null;
+		postMessage: (message: GG.RequestMessage) => void;
+		setState: (state: WebViewState) => void;
 	};
-
 
 	/* State Types */
 
@@ -34,14 +32,8 @@ declare global {
 		codeReview: GG.CodeReview | null;
 		lastViewedFile: string | null;
 		loading: boolean;
-		scrollTop: {
-			summary: number,
-			fileView: number
-		};
-		contextMenuOpen: {
-			summary: boolean,
-			fileView: number
-		};
+		scrollTop: { summary: number; fileView: number };
+		contextMenuOpen: { summary: boolean; fileView: number };
 		compareReversed?: boolean; // The comparison is displayed from the newer commit to the older commit
 		fileFilter?: string; // The filter of the files displayed in the file view
 		containedInBranches?: ReadonlyArray<string> | string | null; // The branches containing the commit: array => loaded, string => error message, NULL => loading, undefined => not requested
@@ -73,24 +65,23 @@ declare global {
 		readonly settingsWidget: SettingsWidgetState;
 	}
 
-
 	/* Commit Details / Comparison View File Tree Types */
 
 	interface FileTreeFile {
-		readonly type: 'file';
+		readonly type: "file";
 		readonly name: string;
 		readonly index: number;
 		reviewed: boolean;
 	}
 
 	interface FileTreeRepo {
-		readonly type: 'repo';
+		readonly type: "repo";
 		readonly name: string;
 		readonly path: string;
 	}
 
 	interface FileTreeFolder {
-		readonly type: 'folder';
+		readonly type: "folder";
 		readonly name: string;
 		readonly folderPath: string;
 		readonly contents: FileTreeFolderContents;
@@ -101,7 +92,6 @@ declare global {
 	type FileTreeLeaf = FileTreeFile | FileTreeRepo;
 	type FileTreeNode = FileTreeFolder | FileTreeLeaf;
 	type FileTreeFolderContents = { [name: string]: FileTreeNode };
-
 
 	/* Dialog & ContextMenu shared base Target interfaces */
 

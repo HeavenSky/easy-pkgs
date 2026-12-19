@@ -1,21 +1,31 @@
-import * as fs from 'fs';
-import * as vscode from 'vscode';
-import { Avatar, AvatarCache } from './avatarManager';
-import { getConfig, getRepoScopeFromLegacyOverrides } from './config';
-import { BooleanOverride, CodeReview, ErrorInfo, FileViewType, GitGraphViewGlobalState, GitGraphViewWorkspaceState, GitRepoSet, GitRepoState, RepoCommitOrdering } from './types';
-import { GitExecutable, getPathFromStr } from './utils';
-import { Disposable } from './utils/disposable';
-import { Event } from './utils/event';
+import * as fs from "fs";
+import * as vscode from "vscode";
+import { Avatar, AvatarCache } from "./avatarManager";
+import { getConfig, getRepoScopeFromLegacyOverrides } from "./config";
+import {
+	BooleanOverride,
+	CodeReview,
+	ErrorInfo,
+	FileViewType,
+	GitGraphViewGlobalState,
+	GitGraphViewWorkspaceState,
+	GitRepoSet,
+	GitRepoState,
+	RepoCommitOrdering,
+} from "./types";
+import { GitExecutable, getPathFromStr } from "./utils";
+import { Disposable } from "./utils/disposable";
+import { Event } from "./utils/event";
 
-const AVATAR_STORAGE_FOLDER = '/avatars';
-const AVATAR_CACHE = 'avatarCache';
-const CODE_REVIEWS = 'codeReviews';
-const GLOBAL_VIEW_STATE = 'globalViewState';
-const IGNORED_REPOS = 'ignoredRepos';
-const LAST_ACTIVE_REPO = 'lastActiveRepo';
-const LAST_KNOWN_GIT_PATH = 'lastKnownGitPath';
-const REPO_STATES = 'repoStates';
-const WORKSPACE_VIEW_STATE = 'workspaceViewState';
+const AVATAR_STORAGE_FOLDER = "/avatars";
+const AVATAR_CACHE = "avatarCache";
+const CODE_REVIEWS = "codeReviews";
+const GLOBAL_VIEW_STATE = "globalViewState";
+const IGNORED_REPOS = "ignoredRepos";
+const LAST_ACTIVE_REPO = "lastActiveRepo";
+const LAST_KNOWN_GIT_PATH = "lastKnownGitPath";
+const REPO_STATES = "repoStates";
+const WORKSPACE_VIEW_STATE = "workspaceViewState";
 
 export const DEFAULT_REPO_STATE: GitRepoState = {
 	cdvDivider: 0.5,
@@ -42,22 +52,22 @@ export const DEFAULT_REPO_STATE: GitRepoState = {
 	showTags: BooleanOverride.Default,
 	pathFilter: null,
 	authorFilter: null,
-	customLogArgs: '',
+	customLogArgs: "",
 	workspaceFolderIndex: null,
-	isCdvSummaryHidden: false
+	isCdvSummaryHidden: false,
 };
 
 const DEFAULT_GIT_GRAPH_VIEW_GLOBAL_STATE: GitGraphViewGlobalState = {
 	alwaysAcceptCheckoutCommit: false,
 	issueLinkingConfig: null,
-	pushTagSkipRemoteCheck: false
+	pushTagSkipRemoteCheck: false,
 };
 
 const DEFAULT_GIT_GRAPH_VIEW_WORKSPACE_STATE: GitGraphViewWorkspaceState = {
 	findIsCaseSensitive: false,
 	findIsRegex: false,
 	findIsWholeWord: false,
-	findOpenCommitDetailsView: false
+	findOpenCommitDetailsView: false,
 };
 
 export interface CodeReviewData {
@@ -87,13 +97,13 @@ export class ExtensionState extends Disposable {
 		this.workspaceState = context.workspaceState;
 
 		this.globalStoragePath = getPathFromStr(context.globalStoragePath);
-		fs.stat(this.globalStoragePath + AVATAR_STORAGE_FOLDER, (err) => {
+		fs.stat(this.globalStoragePath + AVATAR_STORAGE_FOLDER, err => {
 			if (!err) {
 				this.avatarStorageAvailable = true;
 			} else {
 				fs.mkdir(this.globalStoragePath, () => {
-					fs.mkdir(this.globalStoragePath + AVATAR_STORAGE_FOLDER, (err) => {
-						if (!err || err.code === 'EEXIST') {
+					fs.mkdir(this.globalStoragePath + AVATAR_STORAGE_FOLDER, err => {
+						if (!err || err.code === "EEXIST") {
 							// The directory was created, or it already exists
 							this.avatarStorageAvailable = true;
 						}
@@ -103,12 +113,11 @@ export class ExtensionState extends Disposable {
 		});
 
 		this.registerDisposable(
-			onDidChangeGitExecutable((gitExecutable) => {
+			onDidChangeGitExecutable(gitExecutable => {
 				this.setLastKnownGitPath(gitExecutable.path);
 			})
 		);
 	}
-
 
 	/* Known Repositories */
 
@@ -120,19 +129,27 @@ export class ExtensionState extends Disposable {
 		const repoSet = this.workspaceState.get<GitRepoSet>(REPO_STATES, {});
 		const outputSet: GitRepoSet = {};
 		let showRemoteBranchesDefaultValue: boolean | null = null;
-		Object.keys(repoSet).forEach((repo) => {
+		Object.keys(repoSet).forEach(repo => {
 			outputSet[repo] = Object.assign({}, DEFAULT_REPO_STATE, repoSet[repo]);
-			if (typeof repoSet[repo].showRemoteBranchesV2 === 'undefined' && typeof repoSet[repo].showRemoteBranches !== 'undefined') {
+			if (
+				typeof repoSet[repo].showRemoteBranchesV2 === "undefined" &&
+				typeof repoSet[repo].showRemoteBranches !== "undefined"
+			) {
 				if (showRemoteBranchesDefaultValue === null) {
 					showRemoteBranchesDefaultValue = getConfig().showRemoteBranches;
 				}
 				if (repoSet[repo].showRemoteBranches !== showRemoteBranchesDefaultValue) {
-					outputSet[repo].showRemoteBranchesV2 = repoSet[repo].showRemoteBranches ? BooleanOverride.Enabled : BooleanOverride.Disabled;
+					outputSet[repo].showRemoteBranchesV2 = repoSet[repo].showRemoteBranches
+						? BooleanOverride.Enabled
+						: BooleanOverride.Disabled;
 				}
 			}
-			if (typeof repoSet[repo].scope === 'undefined') {
+			if (typeof repoSet[repo].scope === "undefined") {
 				// The Remotes & Reflog overrides were replaced by the Scope dropdown
-				outputSet[repo].scope = getRepoScopeFromLegacyOverrides(outputSet[repo].showRemoteBranchesV2, outputSet[repo].includeCommitsMentionedByReflogs);
+				outputSet[repo].scope = getRepoScopeFromLegacyOverrides(
+					outputSet[repo].showRemoteBranchesV2,
+					outputSet[repo].includeCommitsMentionedByReflogs
+				);
 			}
 		});
 		return outputSet;
@@ -157,13 +174,12 @@ export class ExtensionState extends Disposable {
 		}
 
 		let reviews = this.getCodeReviews();
-		if (typeof reviews[oldRepo] !== 'undefined') {
+		if (typeof reviews[oldRepo] !== "undefined") {
 			reviews[newRepo] = reviews[oldRepo];
 			delete reviews[oldRepo];
 			this.setCodeReviews(reviews);
 		}
 	}
-
 
 	/* Global View State */
 
@@ -172,7 +188,10 @@ export class ExtensionState extends Disposable {
 	 * @returns The global state.
 	 */
 	public getGlobalViewState() {
-		const globalViewState = this.globalState.get<GitGraphViewGlobalState>(GLOBAL_VIEW_STATE, DEFAULT_GIT_GRAPH_VIEW_GLOBAL_STATE);
+		const globalViewState = this.globalState.get<GitGraphViewGlobalState>(
+			GLOBAL_VIEW_STATE,
+			DEFAULT_GIT_GRAPH_VIEW_GLOBAL_STATE
+		);
 		return Object.assign({}, DEFAULT_GIT_GRAPH_VIEW_GLOBAL_STATE, globalViewState);
 	}
 
@@ -184,7 +203,6 @@ export class ExtensionState extends Disposable {
 		return this.updateGlobalState(GLOBAL_VIEW_STATE, state);
 	}
 
-
 	/* Workspace View State */
 
 	/**
@@ -192,7 +210,10 @@ export class ExtensionState extends Disposable {
 	 * @returns The workspace state.
 	 */
 	public getWorkspaceViewState() {
-		const workspaceViewState = this.workspaceState.get<GitGraphViewWorkspaceState>(WORKSPACE_VIEW_STATE, DEFAULT_GIT_GRAPH_VIEW_WORKSPACE_STATE);
+		const workspaceViewState = this.workspaceState.get<GitGraphViewWorkspaceState>(
+			WORKSPACE_VIEW_STATE,
+			DEFAULT_GIT_GRAPH_VIEW_WORKSPACE_STATE
+		);
 		return Object.assign({}, DEFAULT_GIT_GRAPH_VIEW_WORKSPACE_STATE, workspaceViewState);
 	}
 
@@ -203,7 +224,6 @@ export class ExtensionState extends Disposable {
 	public setWorkspaceViewState(state: GitGraphViewWorkspaceState) {
 		return this.updateWorkspaceState(WORKSPACE_VIEW_STATE, state);
 	}
-
 
 	/* Ignored Repos */
 
@@ -223,7 +243,6 @@ export class ExtensionState extends Disposable {
 		return this.updateWorkspaceState(IGNORED_REPOS, ignoredRepos);
 	}
 
-
 	/* Last Active Repo */
 
 	/**
@@ -242,7 +261,6 @@ export class ExtensionState extends Disposable {
 		this.updateWorkspaceState(LAST_ACTIVE_REPO, repo);
 	}
 
-
 	/* Last Known Git Path */
 
 	/**
@@ -260,7 +278,6 @@ export class ExtensionState extends Disposable {
 	private setLastKnownGitPath(path: string) {
 		this.updateGlobalState(LAST_KNOWN_GIT_PATH, path);
 	}
-
 
 	/* Avatars */
 
@@ -314,19 +331,21 @@ export class ExtensionState extends Disposable {
 	 * @returns A Thenable resolving to the ErrorInfo that resulted from executing this method.
 	 */
 	public clearAvatarCache() {
-		return this.updateGlobalState(AVATAR_CACHE, {}).then((errorInfo) => {
+		return this.updateGlobalState(AVATAR_CACHE, {}).then(errorInfo => {
 			if (errorInfo === null) {
 				fs.readdir(this.globalStoragePath + AVATAR_STORAGE_FOLDER, (err, files) => {
 					if (err) return;
 					for (let i = 0; i < files.length; i++) {
-						fs.unlink(this.globalStoragePath + AVATAR_STORAGE_FOLDER + '/' + files[i], () => { });
+						fs.unlink(
+							this.globalStoragePath + AVATAR_STORAGE_FOLDER + "/" + files[i],
+							() => {}
+						);
 					}
 				});
 			}
 			return errorInfo;
 		});
 	}
-
 
 	/* Code Review */
 
@@ -340,13 +359,22 @@ export class ExtensionState extends Disposable {
 	 * @param lastViewedFile The last file the user reviewed before starting the Code Review.
 	 * @returns The Code Review that was started.
 	 */
-	public startCodeReview(repo: string, id: string, files: string[], lastViewedFile: string | null) {
+	public startCodeReview(
+		repo: string,
+		id: string,
+		files: string[],
+		lastViewedFile: string | null
+	) {
 		let reviews = this.getCodeReviews();
-		if (typeof reviews[repo] === 'undefined') reviews[repo] = {};
-		reviews[repo][id] = { lastActive: (new Date()).getTime(), lastViewedFile: lastViewedFile, remainingFiles: files };
-		return this.setCodeReviews(reviews).then((err) => ({
+		if (typeof reviews[repo] === "undefined") reviews[repo] = {};
+		reviews[repo][id] = {
+			lastActive: new Date().getTime(),
+			lastViewedFile: lastViewedFile,
+			remainingFiles: files,
+		};
+		return this.setCodeReviews(reviews).then(err => ({
 			codeReview: <CodeReview>Object.assign({ id: id }, reviews[repo][id]),
-			error: err
+			error: err,
 		}));
 	}
 
@@ -369,8 +397,8 @@ export class ExtensionState extends Disposable {
 	 */
 	public getCodeReview(repo: string, id: string) {
 		let reviews = this.getCodeReviews();
-		if (typeof reviews[repo] !== 'undefined' && typeof reviews[repo][id] !== 'undefined') {
-			reviews[repo][id].lastActive = (new Date()).getTime();
+		if (typeof reviews[repo] !== "undefined" && typeof reviews[repo][id] !== "undefined") {
+			reviews[repo][id].lastActive = new Date().getTime();
 			this.setCodeReviews(reviews);
 			return <CodeReview>Object.assign({ id: id }, reviews[repo][id]);
 		} else {
@@ -386,16 +414,21 @@ export class ExtensionState extends Disposable {
 	 * @param lastViewedFile The last viewed file. If null, don't change the last viewed file.
 	 * @returns An error message if request can't be completed.
 	 */
-	public updateCodeReview(repo: string, id: string, remainingFiles: string[], lastViewedFile: string | null) {
+	public updateCodeReview(
+		repo: string,
+		id: string,
+		remainingFiles: string[],
+		lastViewedFile: string | null
+	) {
 		const reviews = this.getCodeReviews();
 
-		if (typeof reviews[repo] === 'undefined' || typeof reviews[repo][id] === 'undefined') {
-			return Promise.resolve('The Code Review could not be found.');
+		if (typeof reviews[repo] === "undefined" || typeof reviews[repo][id] === "undefined") {
+			return Promise.resolve("The Code Review could not be found.");
 		}
 
 		if (remainingFiles.length > 0) {
 			reviews[repo][id].remainingFiles = remainingFiles;
-			reviews[repo][id].lastActive = (new Date()).getTime();
+			reviews[repo][id].lastActive = new Date().getTime();
 			if (lastViewedFile !== null) {
 				reviews[repo][id].lastViewedFile = lastViewedFile;
 			}
@@ -410,9 +443,11 @@ export class ExtensionState extends Disposable {
 	 * Delete any Code Reviews that haven't been active during the last 90 days.
 	 */
 	public expireOldCodeReviews() {
-		let reviews = this.getCodeReviews(), change = false, expireReviewsBefore = (new Date()).getTime() - 7776000000; // 90 days x 24 hours x 60 minutes x 60 seconds x 1000 milliseconds
-		Object.keys(reviews).forEach((repo) => {
-			Object.keys(reviews[repo]).forEach((id) => {
+		let reviews = this.getCodeReviews(),
+			change = false,
+			expireReviewsBefore = new Date().getTime() - 7776000000; // 90 days x 24 hours x 60 minutes x 60 seconds x 1000 milliseconds
+		Object.keys(reviews).forEach(repo => {
+			Object.keys(reviews[repo]).forEach(id => {
 				if (reviews[repo][id].lastActive < expireReviewsBefore) {
 					delete reviews[repo][id];
 					change = true;
@@ -446,7 +481,6 @@ export class ExtensionState extends Disposable {
 		return this.updateWorkspaceState(CODE_REVIEWS, reviews);
 	}
 
-
 	/* Update State Memento's */
 
 	/**
@@ -458,7 +492,7 @@ export class ExtensionState extends Disposable {
 	private updateGlobalState(key: string, value: any): Thenable<ErrorInfo> {
 		return this.globalState.update(key, value).then(
 			() => null,
-			() => 'Visual Studio Code was unable to save the Easy Graph Global State Memento.'
+			() => "Visual Studio Code was unable to save the Easy Graph Global State Memento."
 		);
 	}
 
@@ -471,11 +505,10 @@ export class ExtensionState extends Disposable {
 	private updateWorkspaceState(key: string, value: any): Thenable<ErrorInfo> {
 		return this.workspaceState.update(key, value).then(
 			() => null,
-			() => 'Visual Studio Code was unable to save the Easy Graph Workspace State Memento.'
+			() => "Visual Studio Code was unable to save the Easy Graph Workspace State Memento."
 		);
 	}
 }
-
 
 /* Helper Methods */
 
@@ -486,7 +519,7 @@ export class ExtensionState extends Disposable {
  * @param id The ID of the Code Review.
  */
 function removeCodeReview(reviews: CodeReviews, repo: string, id: string) {
-	if (typeof reviews[repo] !== 'undefined' && typeof reviews[repo][id] !== 'undefined') {
+	if (typeof reviews[repo] !== "undefined" && typeof reviews[repo][id] !== "undefined") {
 		delete reviews[repo][id];
 		removeCodeReviewRepoIfEmpty(reviews, repo);
 	}
@@ -498,7 +531,7 @@ function removeCodeReview(reviews: CodeReviews, repo: string, id: string) {
  * @param repo The repository to perform this action on.
  */
 function removeCodeReviewRepoIfEmpty(reviews: CodeReviews, repo: string) {
-	if (typeof reviews[repo] !== 'undefined' && Object.keys(reviews[repo]).length === 0) {
+	if (typeof reviews[repo] !== "undefined" && Object.keys(reviews[repo]).length === 0) {
 		delete reviews[repo];
 	}
 }

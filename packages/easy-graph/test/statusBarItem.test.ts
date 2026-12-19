@@ -1,13 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import * as vscode from './mocks/vscode';
-vi.mock('vscode', () => import('./mocks/vscode'));
-vi.mock('../src/logger');
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as vscode from "./mocks/vscode";
+vi.mock("vscode", () => import("./mocks/vscode"));
+vi.mock("../src/logger");
 
-import { ConfigurationChangeEvent } from 'vscode';
-import { Logger } from '../src/logger';
-import { RepoChangeEvent } from '../src/repoManager';
-import { StatusBarItem } from '../src/statusBarItem';
-import { EventEmitter } from '../src/utils/event';
+import { ConfigurationChangeEvent } from "vscode";
+import { Logger } from "../src/logger";
+import { RepoChangeEvent } from "../src/repoManager";
+import { StatusBarItem } from "../src/statusBarItem";
+import { EventEmitter } from "../src/utils/event";
 
 const vscodeStatusBarItem = vscode.mocks.statusBarItem;
 let onDidChangeRepos: EventEmitter<RepoChangeEvent>;
@@ -24,18 +24,23 @@ afterAll(() => {
 	logger.dispose();
 });
 
-describe('StatusBarItem', () => {
-	it('Should show the Status Bar Item on vscode startup', () => {
+describe("StatusBarItem", () => {
+	it("Should show the Status Bar Item on vscode startup", () => {
 		// Setup
-		vscode.mockExtensionSettingReturnValue('showStatusBarItem', true);
+		vscode.mockExtensionSettingReturnValue("showStatusBarItem", true);
 
 		// Run
-		const statusBarItem = new StatusBarItem(1, onDidChangeRepos.subscribe, onDidChangeConfiguration.subscribe, logger);
+		const statusBarItem = new StatusBarItem(
+			1,
+			onDidChangeRepos.subscribe,
+			onDidChangeConfiguration.subscribe,
+			logger
+		);
 
 		// Assert
-		expect(vscodeStatusBarItem.text).toBe('Easy Graph');
-		expect(vscodeStatusBarItem.tooltip).toBe('View Easy Graph');
-		expect(vscodeStatusBarItem.command).toBe('easy-graph.view');
+		expect(vscodeStatusBarItem.text).toBe("Easy Graph");
+		expect(vscodeStatusBarItem.tooltip).toBe("View Easy Graph");
+		expect(vscodeStatusBarItem.command).toBe("easy-graph.view");
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);
 		expect(vscodeStatusBarItem.hide).toHaveBeenCalledTimes(0);
 
@@ -44,27 +49,28 @@ describe('StatusBarItem', () => {
 
 		// Asset
 		expect(vscodeStatusBarItem.dispose).toHaveBeenCalledTimes(1);
-		expect(onDidChangeRepos['listeners']).toHaveLength(0);
-		expect(onDidChangeConfiguration['listeners']).toHaveLength(0);
+		expect(onDidChangeRepos["listeners"]).toHaveLength(0);
+		expect(onDidChangeConfiguration["listeners"]).toHaveLength(0);
 	});
 
-	it('Should hide the Status Bar Item after the number of repositories becomes zero', () => {
+	it("Should hide the Status Bar Item after the number of repositories becomes zero", () => {
 		// Setup
-		vscode.mockExtensionSettingReturnValue('showStatusBarItem', true);
+		vscode.mockExtensionSettingReturnValue("showStatusBarItem", true);
 
 		// Run
-		const statusBarItem = new StatusBarItem(1, onDidChangeRepos.subscribe, onDidChangeConfiguration.subscribe, logger);
+		const statusBarItem = new StatusBarItem(
+			1,
+			onDidChangeRepos.subscribe,
+			onDidChangeConfiguration.subscribe,
+			logger
+		);
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);
 		expect(vscodeStatusBarItem.hide).toHaveBeenCalledTimes(0);
 
 		// Run
-		onDidChangeRepos.emit({
-			repos: {},
-			numRepos: 0,
-			loadRepo: null
-		});
+		onDidChangeRepos.emit({ repos: {}, numRepos: 0, loadRepo: null });
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);
@@ -74,23 +80,24 @@ describe('StatusBarItem', () => {
 		statusBarItem.dispose();
 	});
 
-	it('Should show the Status Bar Item after the number of repositories increases above zero', () => {
+	it("Should show the Status Bar Item after the number of repositories increases above zero", () => {
 		// Setup
-		vscode.mockExtensionSettingReturnValue('showStatusBarItem', true);
+		vscode.mockExtensionSettingReturnValue("showStatusBarItem", true);
 
 		// Run
-		const statusBarItem = new StatusBarItem(0, onDidChangeRepos.subscribe, onDidChangeConfiguration.subscribe, logger);
+		const statusBarItem = new StatusBarItem(
+			0,
+			onDidChangeRepos.subscribe,
+			onDidChangeConfiguration.subscribe,
+			logger
+		);
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(0);
 		expect(vscodeStatusBarItem.hide).toHaveBeenCalledTimes(0);
 
 		// Run
-		onDidChangeRepos.emit({
-			repos: {},
-			numRepos: 1,
-			loadRepo: null
-		});
+		onDidChangeRepos.emit({ repos: {}, numRepos: 1, loadRepo: null });
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);
@@ -100,22 +107,25 @@ describe('StatusBarItem', () => {
 		statusBarItem.dispose();
 	});
 
-	it('Should hide the Status Bar Item the extension setting easy-graph.showStatusBarItem becomes disabled', () => {
+	it("Should hide the Status Bar Item the extension setting easy-graph.showStatusBarItem becomes disabled", () => {
 		// Setup
-		vscode.mockExtensionSettingReturnValue('showStatusBarItem', true);
+		vscode.mockExtensionSettingReturnValue("showStatusBarItem", true);
 
 		// Run
-		const statusBarItem = new StatusBarItem(1, onDidChangeRepos.subscribe, onDidChangeConfiguration.subscribe, logger);
+		const statusBarItem = new StatusBarItem(
+			1,
+			onDidChangeRepos.subscribe,
+			onDidChangeConfiguration.subscribe,
+			logger
+		);
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);
 		expect(vscodeStatusBarItem.hide).toHaveBeenCalledTimes(0);
 
 		// Run
-		vscode.mockExtensionSettingReturnValue('showStatusBarItem', false);
-		onDidChangeConfiguration.emit({
-			affectsConfiguration: () => true
-		});
+		vscode.mockExtensionSettingReturnValue("showStatusBarItem", false);
+		onDidChangeConfiguration.emit({ affectsConfiguration: () => true });
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);
@@ -125,21 +135,24 @@ describe('StatusBarItem', () => {
 		statusBarItem.dispose();
 	});
 
-	it('Should ignore extension setting changes unrelated to easy-graph.showStatusBarItem', () => {
+	it("Should ignore extension setting changes unrelated to easy-graph.showStatusBarItem", () => {
 		// Setup
-		vscode.mockExtensionSettingReturnValue('showStatusBarItem', true);
+		vscode.mockExtensionSettingReturnValue("showStatusBarItem", true);
 
 		// Run
-		const statusBarItem = new StatusBarItem(1, onDidChangeRepos.subscribe, onDidChangeConfiguration.subscribe, logger);
+		const statusBarItem = new StatusBarItem(
+			1,
+			onDidChangeRepos.subscribe,
+			onDidChangeConfiguration.subscribe,
+			logger
+		);
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);
 		expect(vscodeStatusBarItem.hide).toHaveBeenCalledTimes(0);
 
 		// Run
-		onDidChangeConfiguration.emit({
-			affectsConfiguration: () => false
-		});
+		onDidChangeConfiguration.emit({ affectsConfiguration: () => false });
 
 		// Assert
 		expect(vscodeStatusBarItem.show).toHaveBeenCalledTimes(1);

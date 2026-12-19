@@ -1,18 +1,35 @@
-import * as cp from 'child_process';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as vscode from 'vscode';
-import { GITLAB_COM_TOKEN_ENV, getConfig, getGitProcessEnvironment } from './config';
-import { DataSource } from './dataSource';
-import { DiffDocProvider, DiffSide, decodeDiffDocUri, encodeDiffDocUri, encodePatchDocUri } from './diffDocProvider';
-import { ExtensionState } from './extensionState';
-import { ApplyPatchMode, ErrorInfo, GitCommitStash, GitFileChange, GitFileStatus, GitRepoSet, PullRequestConfig, PullRequestProvider, RepoDropdownOrder, UncommittedGroup } from './types';
+import * as cp from "child_process";
+import * as fs from "fs";
+import * as path from "path";
+import * as vscode from "vscode";
+import { GITLAB_COM_TOKEN_ENV, getConfig, getGitProcessEnvironment } from "./config";
+import { DataSource } from "./dataSource";
+import {
+	DiffDocProvider,
+	DiffSide,
+	decodeDiffDocUri,
+	encodeDiffDocUri,
+	encodePatchDocUri,
+} from "./diffDocProvider";
+import { ExtensionState } from "./extensionState";
+import {
+	ApplyPatchMode,
+	ErrorInfo,
+	GitCommitStash,
+	GitFileChange,
+	GitFileStatus,
+	GitRepoSet,
+	PullRequestConfig,
+	PullRequestProvider,
+	RepoDropdownOrder,
+	UncommittedGroup,
+} from "./types";
 
-export const UNCOMMITTED = '*';
+export const UNCOMMITTED = "*";
 // The revision of the index (staging area), as used by "git show :<path>"
-export const INDEX = '';
-export const UNABLE_TO_FIND_GIT_MSG = 'Unable to find a Git executable. Either: Set the Visual Studio Code Setting "git.path" to the path and filename of an existing Git executable, or install Git and restart Visual Studio Code.';
-
+export const INDEX = "";
+export const UNABLE_TO_FIND_GIT_MSG =
+	'Unable to find a Git executable. Either: Set the Visual Studio Code Setting "git.path" to the path and filename of an existing Git executable, or install Git and restart Visual Studio Code.';
 
 /* Path Manipulation */
 
@@ -33,7 +50,7 @@ export function getPathFromUri(uri: vscode.Uri) {
  * @returns The normalised path.
  */
 export function getPathFromStr(str: string) {
-	return process.platform === 'win32' ? str.replace(FS_REGEX, '/') : str;
+	return process.platform === "win32" ? str.replace(FS_REGEX, "/") : str;
 }
 
 /**
@@ -42,7 +59,7 @@ export function getPathFromStr(str: string) {
  * @returns The path with a trailing slash.
  */
 export function pathWithTrailingSlash(path: string) {
-	return path.endsWith('/') ? path : path + '/';
+	return path.endsWith("/") ? path : path + "/";
 }
 
 /**
@@ -51,8 +68,10 @@ export function pathWithTrailingSlash(path: string) {
  * @returns TRUE => Path is in workspace, FALSE => Path isn't in workspace.
  */
 export function isPathInWorkspace(path: string) {
-	let rootsExact = [], rootsFolder = [], workspaceFolders = vscode.workspace.workspaceFolders;
-	if (typeof workspaceFolders !== 'undefined') {
+	let rootsExact = [],
+		rootsFolder = [],
+		workspaceFolders = vscode.workspace.workspaceFolders;
+	if (typeof workspaceFolders !== "undefined") {
 		for (let i = 0; i < workspaceFolders.length; i++) {
 			let tmpPath = getPathFromUri(workspaceFolders[i].uri);
 			rootsExact.push(tmpPath);
@@ -69,8 +88,10 @@ export function isPathInWorkspace(path: string) {
  * @returns The normalised canonical absolute path.
  */
 export function realpath(path: string, native: boolean = false) {
-	return new Promise<string>((resolve) => {
-		(native ? fs.realpath.native : fs.realpath)(path, (err, resolvedPath) => resolve(err !== null ? path : getPathFromUri(vscode.Uri.file(resolvedPath))));
+	return new Promise<string>(resolve => {
+		(native ? fs.realpath.native : fs.realpath)(path, (err, resolvedPath) =>
+			resolve(err !== null ? path : getPathFromUri(vscode.Uri.file(resolvedPath)))
+		);
 	});
 }
 
@@ -81,20 +102,20 @@ export function realpath(path: string, native: boolean = false) {
  */
 export async function resolveToSymbolicPath(path: string) {
 	let workspaceFolders = vscode.workspace.workspaceFolders;
-	if (typeof workspaceFolders !== 'undefined') {
+	if (typeof workspaceFolders !== "undefined") {
 		for (let i = 0; i < workspaceFolders.length; i++) {
 			let rootSymPath = getPathFromUri(workspaceFolders[i].uri);
 			let rootCanonicalPath = await realpath(rootSymPath);
 			if (path === rootCanonicalPath) {
 				return rootSymPath;
-			} else if (path.startsWith(rootCanonicalPath + '/')) {
+			} else if (path.startsWith(rootCanonicalPath + "/")) {
 				return rootSymPath + path.substring(rootCanonicalPath.length);
-			} else if (rootCanonicalPath.startsWith(path + '/')) {
+			} else if (rootCanonicalPath.startsWith(path + "/")) {
 				let symPath = rootSymPath;
-				let first = symPath.indexOf('/');
+				let first = symPath.indexOf("/");
 				while (true) {
-					if (path === symPath || path === await realpath(symPath)) return symPath;
-					let next = symPath.lastIndexOf('/');
+					if (path === symPath || path === (await realpath(symPath))) return symPath;
+					let next = symPath.lastIndexOf("/");
 					if (first !== next && next > -1) {
 						symPath = symPath.substring(0, next);
 					} else {
@@ -113,11 +134,10 @@ export async function resolveToSymbolicPath(path: string) {
  * @returns Promise resolving to a boolean: TRUE => File exists, FALSE => File doesn't exist.
  */
 export function doesFileExist(path: string) {
-	return new Promise<boolean>((resolve) => {
-		fs.access(path, fs.constants.R_OK, (err) => resolve(err === null));
+	return new Promise<boolean>(resolve => {
+		fs.access(path, fs.constants.R_OK, err => resolve(err === null));
 	});
 }
-
 
 /* General Methods */
 
@@ -133,7 +153,7 @@ export const DEFAULT_ABBREV_LENGTH = 7;
  * @returns The abbreviated commit hash.
  */
 export function abbrevCommit(commitHash: string) {
-	return commitHash.substring(0, getConfig().builtin['core.abbrev'] ?? DEFAULT_ABBREV_LENGTH);
+	return commitHash.substring(0, getConfig().builtin["core.abbrev"] ?? DEFAULT_ABBREV_LENGTH);
 }
 
 /**
@@ -143,7 +163,7 @@ export function abbrevCommit(commitHash: string) {
  * @returns The abbreviated string.
  */
 export function abbrevText(text: string, toChars: number) {
-	return text.length <= toChars ? text : text.substring(0, toChars - 1) + '...';
+	return text.length <= toChars ? text : text.substring(0, toChars - 1) + "...";
 }
 
 /**
@@ -152,30 +172,31 @@ export function abbrevText(text: string, toChars: number) {
  * @returns The relative time difference (e.g. 12 minutes ago).
  */
 export function getRelativeTimeDiff(unixTimestamp: number) {
-	let diff = Math.round((new Date()).getTime() / 1000) - unixTimestamp, unit;
+	let diff = Math.round(new Date().getTime() / 1000) - unixTimestamp,
+		unit;
 	if (diff < 60) {
-		unit = 'second';
+		unit = "second";
 	} else if (diff < 3600) {
-		unit = 'minute';
+		unit = "minute";
 		diff /= 60;
 	} else if (diff < 86400) {
-		unit = 'hour';
+		unit = "hour";
 		diff /= 3600;
 	} else if (diff < 604800) {
-		unit = 'day';
+		unit = "day";
 		diff /= 86400;
 	} else if (diff < 2629800) {
-		unit = 'week';
+		unit = "week";
 		diff /= 604800;
 	} else if (diff < 31557600) {
-		unit = 'month';
+		unit = "month";
 		diff /= 2629800;
 	} else {
-		unit = 'year';
+		unit = "year";
 		diff /= 31557600;
 	}
 	diff = Math.round(diff);
-	return diff + ' ' + unit + (diff !== 1 ? 's' : '') + ' ago';
+	return diff + " " + unit + (diff !== 1 ? "s" : "") + " ago";
 }
 
 /**
@@ -185,7 +206,7 @@ export function getRelativeTimeDiff(unixTimestamp: number) {
  */
 export function getExtensionVersion(extensionContext: vscode.ExtensionContext) {
 	return new Promise<string>((resolve, reject) => {
-		fs.readFile(path.join(extensionContext.extensionPath, 'package.json'), (err, data) => {
+		fs.readFile(path.join(extensionContext.extensionPath, "package.json"), (err, data) => {
 			if (err) {
 				reject();
 			} else {
@@ -204,8 +225,8 @@ export function getExtensionVersion(extensionContext: vscode.ExtensionContext) {
  * @returns The nonce.
  */
 export function getNonce() {
-	let text = '';
-	const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+	let text = "";
+	const possible = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 	for (let i = 0; i < 32; i++) {
 		text += possible.charAt(Math.floor(Math.random() * possible.length));
 	}
@@ -218,12 +239,12 @@ export function getNonce() {
  * @returns The short name.
  */
 export function getRepoName(path: string) {
-	const firstSep = path.indexOf('/');
+	const firstSep = path.indexOf("/");
 	if (firstSep === path.length - 1 || firstSep === -1) {
 		return path; // Path has no slashes, or a single trailing slash ==> use the path
 	} else {
-		const p = path.endsWith('/') ? path.substring(0, path.length - 1) : path; // Remove trailing slash if it exists
-		return p.substring(p.lastIndexOf('/') + 1);
+		const p = path.endsWith("/") ? path.substring(0, path.length - 1) : path; // Remove trailing slash if it exists
+		return p.substring(p.lastIndexOf("/") + 1);
 	}
 }
 
@@ -233,26 +254,32 @@ export function getRepoName(path: string) {
  * @param order The order to sort the repositories.
  * @returns An array of ordered repository paths.
  */
-export function getSortedRepositoryPaths(repos: GitRepoSet, order: RepoDropdownOrder): ReadonlyArray<string> {
+export function getSortedRepositoryPaths(
+	repos: GitRepoSet,
+	order: RepoDropdownOrder
+): ReadonlyArray<string> {
 	const repoPaths = Object.keys(repos);
 	if (order === RepoDropdownOrder.WorkspaceFullPath) {
-		return repoPaths.sort((a, b) => repos[a].workspaceFolderIndex === repos[b].workspaceFolderIndex
-			? a.localeCompare(b)
-			: repos[a].workspaceFolderIndex === null
-				? 1
-				: repos[b].workspaceFolderIndex === null
-					? -1
-					: repos[a].workspaceFolderIndex! - repos[b].workspaceFolderIndex!
+		return repoPaths.sort((a, b) =>
+			repos[a].workspaceFolderIndex === repos[b].workspaceFolderIndex
+				? a.localeCompare(b)
+				: repos[a].workspaceFolderIndex === null
+					? 1
+					: repos[b].workspaceFolderIndex === null
+						? -1
+						: repos[a].workspaceFolderIndex! - repos[b].workspaceFolderIndex!
 		);
 	} else if (order === RepoDropdownOrder.FullPath) {
 		return repoPaths.sort((a, b) => a.localeCompare(b));
 	} else {
-		return repoPaths.map((path) => ({ name: repos[path].name || getRepoName(path), path: path }))
-			.sort((a, b) => a.name !== b.name ? a.name.localeCompare(b.name) : a.path.localeCompare(b.path))
-			.map((x) => x.path);
+		return repoPaths
+			.map(path => ({ name: repos[path].name || getRepoName(path), path: path }))
+			.sort((a, b) =>
+				a.name !== b.name ? a.name.localeCompare(b.name) : a.path.localeCompare(b.path)
+			)
+			.map(x => x.path);
 	}
 }
-
 
 /* Visual Studio Code Command Wrappers */
 
@@ -264,25 +291,33 @@ export function getSortedRepositoryPaths(repos: GitRepoSet, order: RepoDropdownO
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
 export function archive(repo: string, ref: string, dataSource: DataSource): Thenable<ErrorInfo> {
-	return vscode.window.showSaveDialog({
-		defaultUri: vscode.Uri.file(repo),
-		saveLabel: 'Create Archive',
-		filters: { 'TAR Archive': ['tar'], 'ZIP Archive': ['zip'] }
-	}).then(
-		(uri) => {
-			if (uri) {
-				const extension = uri.fsPath.substring(uri.fsPath.lastIndexOf('.') + 1).toLowerCase();
-				if (extension === 'tar' || extension === 'zip') {
-					return dataSource.archive(repo, ref, uri.fsPath, extension);
+	return vscode.window
+		.showSaveDialog({
+			defaultUri: vscode.Uri.file(repo),
+			saveLabel: "Create Archive",
+			filters: { "TAR Archive": ["tar"], "ZIP Archive": ["zip"] },
+		})
+		.then(
+			uri => {
+				if (uri) {
+					const extension = uri.fsPath
+						.substring(uri.fsPath.lastIndexOf(".") + 1)
+						.toLowerCase();
+					if (extension === "tar" || extension === "zip") {
+						return dataSource.archive(repo, ref, uri.fsPath, extension);
+					} else {
+						return (
+							'Invalid file extension "*.' +
+							extension +
+							'". The archive file must have a *.tar or *.zip extension.'
+						);
+					}
 				} else {
-					return 'Invalid file extension "*.' + extension + '". The archive file must have a *.tar or *.zip extension.';
+					return "No file name was provided for the archive.";
 				}
-			} else {
-				return 'No file name was provided for the archive.';
-			}
-		},
-		() => 'Visual Studio Code was unable to display the save dialog.'
-	);
+			},
+			() => "Visual Studio Code was unable to display the save dialog."
+		);
 }
 
 /**
@@ -292,16 +327,31 @@ export function archive(repo: string, ref: string, dataSource: DataSource): Then
  * @param dataSource The DataSource instance.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export function savePatch(repo: string, commitHashes: ReadonlyArray<string>, dataSource: DataSource): Thenable<ErrorInfo> {
-	const fileName = commitHashes.length === 1 ? abbrevCommit(commitHashes[0]) + '.patch' : abbrevCommit(commitHashes[commitHashes.length - 1]) + '-' + abbrevCommit(commitHashes[0]) + '.patch';
-	return vscode.window.showSaveDialog({
-		defaultUri: vscode.Uri.file(path.join(repo, fileName)),
-		saveLabel: 'Save Patch',
-		filters: commitHashes.length === 1 ? { 'Mailbox Patch': ['patch'], 'Git Diff': ['diff'] } : { 'Mailbox Patch': ['patch'] }
-	}).then(
-		(uri) => uri ? dataSource.savePatch(repo, commitHashes, uri.fsPath) : null,
-		() => 'Visual Studio Code was unable to display the save dialog.'
-	);
+export function savePatch(
+	repo: string,
+	commitHashes: ReadonlyArray<string>,
+	dataSource: DataSource
+): Thenable<ErrorInfo> {
+	const fileName =
+		commitHashes.length === 1
+			? abbrevCommit(commitHashes[0]) + ".patch"
+			: abbrevCommit(commitHashes[commitHashes.length - 1]) +
+				"-" +
+				abbrevCommit(commitHashes[0]) +
+				".patch";
+	return vscode.window
+		.showSaveDialog({
+			defaultUri: vscode.Uri.file(path.join(repo, fileName)),
+			saveLabel: "Save Patch",
+			filters:
+				commitHashes.length === 1
+					? { "Mailbox Patch": ["patch"], "Git Diff": ["diff"] }
+					: { "Mailbox Patch": ["patch"] },
+		})
+		.then(
+			uri => (uri ? dataSource.savePatch(repo, commitHashes, uri.fsPath) : null),
+			() => "Visual Studio Code was unable to display the save dialog."
+		);
 }
 
 /**
@@ -312,20 +362,29 @@ export function savePatch(repo: string, commitHashes: ReadonlyArray<string>, dat
  * @param dataSource The DataSource instance.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export function applyPatch(repo: string, mode: ApplyPatchMode, threeWay: boolean, dataSource: DataSource): Thenable<ErrorInfo> {
-	return vscode.window.showOpenDialog({
-		defaultUri: vscode.Uri.file(repo),
-		openLabel: 'Apply Patch',
-		canSelectFiles: true,
-		canSelectFolders: false,
-		canSelectMany: false,
-		filters: { 'Patch': ['patch', 'diff', 'eml', 'mbox'], 'All Files': ['*'] }
-	}).then(
-		(uris) => uris && uris.length > 0 ? dataSource.applyPatch(repo, uris[0].fsPath, mode, threeWay) : null,
-		() => 'Visual Studio Code was unable to display the open dialog.'
-	);
+export function applyPatch(
+	repo: string,
+	mode: ApplyPatchMode,
+	threeWay: boolean,
+	dataSource: DataSource
+): Thenable<ErrorInfo> {
+	return vscode.window
+		.showOpenDialog({
+			defaultUri: vscode.Uri.file(repo),
+			openLabel: "Apply Patch",
+			canSelectFiles: true,
+			canSelectFolders: false,
+			canSelectMany: false,
+			filters: { Patch: ["patch", "diff", "eml", "mbox"], "All Files": ["*"] },
+		})
+		.then(
+			uris =>
+				uris && uris.length > 0
+					? dataSource.applyPatch(repo, uris[0].fsPath, mode, threeWay)
+					: null,
+			() => "Visual Studio Code was unable to display the open dialog."
+		);
 }
-
 
 /**
  * Copy the path of a file in a repository to the clipboard.
@@ -346,7 +405,7 @@ export function copyFilePathToClipboard(repo: string, filePath: string, absolute
 export function copyToClipboard(text: string): Thenable<ErrorInfo> {
 	return vscode.env.clipboard.writeText(text).then(
 		() => null,
-		() => 'Visual Studio Code was unable to write to the Clipboard.'
+		() => "Visual Studio Code was unable to write to the Clipboard."
 	);
 }
 
@@ -359,7 +418,11 @@ export function copyToClipboard(text: string): Thenable<ErrorInfo> {
  */
 export function getCommitWebUrl(remoteUrl: string, commitHash: string): string | null {
 	let host: string, repoPath: string, match: RegExpMatchArray | null;
-	if ((match = remoteUrl.match(/^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/)) !== null) {
+	if (
+		(match = remoteUrl.match(
+			/^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/
+		)) !== null
+	) {
 		host = match[1];
 		repoPath = match[2];
 	} else if ((match = remoteUrl.match(/^(?:[^@/]+@)?([^/:]+):(.+)$/)) !== null) {
@@ -368,18 +431,37 @@ export function getCommitWebUrl(remoteUrl: string, commitHash: string): string |
 	} else {
 		return null;
 	}
-	repoPath = repoPath.replace(/\/+$/, '').replace(/\.git$/, '').replace(/^\/+/, '');
-	if (repoPath === '') return null;
+	repoPath = repoPath
+		.replace(/\/+$/, "")
+		.replace(/\.git$/, "")
+		.replace(/^\/+/, "");
+	if (repoPath === "") return null;
 
-	if (host === 'ssh.dev.azure.com' || host.endsWith('.visualstudio.com') && repoPath.startsWith('v3/')) {
+	if (
+		host === "ssh.dev.azure.com" ||
+		(host.endsWith(".visualstudio.com") && repoPath.startsWith("v3/"))
+	) {
 		// Azure DevOps SSH: v3/<organization>/<project>/<repository>
-		const parts = repoPath.replace(/^v3\//, '').split('/');
+		const parts = repoPath.replace(/^v3\//, "").split("/");
 		if (parts.length !== 3) return null;
-		return 'https://dev.azure.com/' + parts[0] + '/' + parts[1] + '/_git/' + parts[2] + '/commit/' + commitHash;
+		return (
+			"https://dev.azure.com/" +
+			parts[0] +
+			"/" +
+			parts[1] +
+			"/_git/" +
+			parts[2] +
+			"/commit/" +
+			commitHash
+		);
 	}
-	if (host.startsWith('ssh.')) host = host.substring(4);
-	const commitPath = host.includes('bitbucket') ? '/commits/' : host.includes('gitlab') ? '/-/commit/' : '/commit/';
-	return 'https://' + host + '/' + repoPath + commitPath + commitHash;
+	if (host.startsWith("ssh.")) host = host.substring(4);
+	const commitPath = host.includes("bitbucket")
+		? "/commits/"
+		: host.includes("gitlab")
+			? "/-/commit/"
+			: "/commit/";
+	return "https://" + host + "/" + repoPath + commitPath + commitHash;
 }
 
 /**
@@ -390,33 +472,47 @@ export function getCommitWebUrl(remoteUrl: string, commitHash: string): string |
  * @param sourceBranch The source branch the Pull Request should be created from.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export function createPullRequest(config: PullRequestConfig, sourceOwner: string, sourceRepo: string, sourceBranch: string) {
+export function createPullRequest(
+	config: PullRequestConfig,
+	sourceOwner: string,
+	sourceRepo: string,
+	sourceBranch: string
+) {
 	let templateUrl;
 	switch (config.provider) {
 		case PullRequestProvider.Bitbucket:
-			templateUrl = '$1/$2/$3/pull-requests/new?source=$2/$3::$4&dest=$5/$6::$8';
+			templateUrl = "$1/$2/$3/pull-requests/new?source=$2/$3::$4&dest=$5/$6::$8";
 			break;
 		case PullRequestProvider.Custom:
 			templateUrl = config.custom.templateUrl;
 			break;
 		case PullRequestProvider.GitHub:
-			templateUrl = '$1/$5/$6/compare/$8...$2:$4';
+			templateUrl = "$1/$5/$6/compare/$8...$2:$4";
 			break;
 		case PullRequestProvider.GitLab:
-			templateUrl = '$1/$2/$3/-/merge_requests/new?merge_request[source_branch]=$4&merge_request[target_branch]=$8' +
-				(config.destProjectId !== '' ? '&merge_request[target_project_id]=$7' : '');
+			templateUrl =
+				"$1/$2/$3/-/merge_requests/new?merge_request[source_branch]=$4&merge_request[target_branch]=$8" +
+				(config.destProjectId !== "" ? "&merge_request[target_project_id]=$7" : "");
 			break;
 	}
 
 	const urlFieldValues = [
 		config.hostRootUrl,
-		sourceOwner, sourceRepo, sourceBranch,
-		config.destOwner, config.destRepo, config.destProjectId, config.destBranch
+		sourceOwner,
+		sourceRepo,
+		sourceBranch,
+		config.destOwner,
+		config.destRepo,
+		config.destProjectId,
+		config.destBranch,
 	];
 
-	const url = templateUrl.replace(/\$([1-8])/g, (_, index) => urlFieldValues[parseInt(index) - 1]);
+	const url = templateUrl.replace(
+		/\$([1-8])/g,
+		(_, index) => urlFieldValues[parseInt(index) - 1]
+	);
 
-	return openExternalUrl(url, 'Pull Request URL');
+	return openExternalUrl(url, "Pull Request URL");
 }
 
 /**
@@ -424,10 +520,12 @@ export function createPullRequest(config: PullRequestConfig, sourceOwner: string
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
 export function openExtensionSettings(): Thenable<ErrorInfo> {
-	return vscode.commands.executeCommand('workbench.action.openSettings', '@ext:heavensky.easy-graph').then(
-		() => null,
-		() => 'Visual Studio Code was unable to open the Easy Graph Extension Settings.'
-	);
+	return vscode.commands
+		.executeCommand("workbench.action.openSettings", "@ext:heavensky.easy-graph")
+		.then(
+			() => null,
+			() => "Visual Studio Code was unable to open the Easy Graph Extension Settings."
+		);
 }
 
 /**
@@ -436,13 +534,12 @@ export function openExtensionSettings(): Thenable<ErrorInfo> {
  * @param type The type of URL being opened (defaults to "External URL").
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export function openExternalUrl(url: string, type: string = 'External URL'): Thenable<ErrorInfo> {
-	const getErrorMessage = () => 'Visual Studio Code was unable to open the ' + type + ': ' + url;
+export function openExternalUrl(url: string, type: string = "External URL"): Thenable<ErrorInfo> {
+	const getErrorMessage = () => "Visual Studio Code was unable to open the " + type + ": " + url;
 	try {
-		return vscode.env.openExternal(vscode.Uri.parse(url)).then(
-			(success) => success ? null : getErrorMessage(),
-			getErrorMessage
-		);
+		return vscode.env
+			.openExternal(vscode.Uri.parse(url))
+			.then(success => (success ? null : getErrorMessage()), getErrorMessage);
 	} catch {
 		return Promise.resolve(getErrorMessage());
 	}
@@ -457,7 +554,13 @@ export function openExternalUrl(url: string, type: string = 'External URL'): The
  * @param viewColumn An optional ViewColumn that the file should be opened in.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export async function openFile(repo: string, filePath: string, hash: string | null = null, dataSource: DataSource | null = null, viewColumn: vscode.ViewColumn | null = null) {
+export async function openFile(
+	repo: string,
+	filePath: string,
+	hash: string | null = null,
+	dataSource: DataSource | null = null,
+	viewColumn: vscode.ViewColumn | null = null
+) {
 	let newFilePath = filePath;
 	let newAbsoluteFilePath = path.join(repo, newFilePath);
 	let fileExists = await doesFileExist(newAbsoluteFilePath);
@@ -474,15 +577,17 @@ export async function openFile(repo: string, filePath: string, hash: string | nu
 	}
 
 	if (fileExists) {
-		return vscode.commands.executeCommand('vscode.open', vscode.Uri.file(newAbsoluteFilePath), {
-			preview: true,
-			viewColumn: viewColumn === null ? getConfig().openNewTabEditorGroup : viewColumn
-		}).then(
-			() => null,
-			() => 'Visual Studio Code was unable to open ' + newFilePath + '.'
-		);
+		return vscode.commands
+			.executeCommand("vscode.open", vscode.Uri.file(newAbsoluteFilePath), {
+				preview: true,
+				viewColumn: viewColumn === null ? getConfig().openNewTabEditorGroup : viewColumn,
+			})
+			.then(
+				() => null,
+				() => "Visual Studio Code was unable to open " + newFilePath + "."
+			);
 	} else {
-		return 'The file ' + newFilePath + ' doesn\'t currently exist in this repository.';
+		return "The file " + newFilePath + " doesn't currently exist in this repository.";
 	}
 }
 
@@ -497,24 +602,59 @@ export async function openFile(repo: string, filePath: string, hash: string | nu
  * @param dataSource An optional DataSource instance, that's used to open the revisions with the `git` scheme of the Visual Studio Code Git Extension (so that its features, e.g. blame, work in the Diff View).
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export async function viewDiff(repo: string, fromHash: string, toHash: string, oldFilePath: string, newFilePath: string, type: GitFileStatus, dataSource: DataSource | null = null): Promise<ErrorInfo> {
+export async function viewDiff(
+	repo: string,
+	fromHash: string,
+	toHash: string,
+	oldFilePath: string,
+	newFilePath: string,
+	type: GitFileStatus,
+	dataSource: DataSource | null = null
+): Promise<ErrorInfo> {
 	if (type !== GitFileStatus.Untracked) {
-		let abbrevFromHash = fromHash === INDEX ? 'Index' : abbrevCommit(fromHash), abbrevToHash = toHash === UNCOMMITTED ? 'Present' : toHash === INDEX ? 'Index' : abbrevCommit(toHash), pathComponents = newFilePath.split('/');
-		let desc = fromHash === toHash
-			? fromHash === UNCOMMITTED
-				? 'Uncommitted'
-				: (type === GitFileStatus.Added ? 'Added in ' + abbrevToHash : type === GitFileStatus.Deleted ? 'Deleted in ' + abbrevToHash : abbrevFromHash + '^ ↔ ' + abbrevToHash)
-			: (type === GitFileStatus.Added ? 'Added between ' + abbrevFromHash + ' & ' + abbrevToHash : type === GitFileStatus.Deleted ? 'Deleted between ' + abbrevFromHash + ' & ' + abbrevToHash : abbrevFromHash + ' ↔ ' + abbrevToHash);
-		let title = pathComponents[pathComponents.length - 1] + ' (' + desc + ')';
+		let abbrevFromHash = fromHash === INDEX ? "Index" : abbrevCommit(fromHash),
+			abbrevToHash =
+				toHash === UNCOMMITTED
+					? "Present"
+					: toHash === INDEX
+						? "Index"
+						: abbrevCommit(toHash),
+			pathComponents = newFilePath.split("/");
+		let desc =
+			fromHash === toHash
+				? fromHash === UNCOMMITTED
+					? "Uncommitted"
+					: type === GitFileStatus.Added
+						? "Added in " + abbrevToHash
+						: type === GitFileStatus.Deleted
+							? "Deleted in " + abbrevToHash
+							: abbrevFromHash + "^ ↔ " + abbrevToHash
+				: type === GitFileStatus.Added
+					? "Added between " + abbrevFromHash + " & " + abbrevToHash
+					: type === GitFileStatus.Deleted
+						? "Deleted between " + abbrevFromHash + " & " + abbrevToHash
+						: abbrevFromHash + " ↔ " + abbrevToHash;
+		let title = pathComponents[pathComponents.length - 1] + " (" + desc + ")";
 
-		const { oldUri, newUri } = await getDiffUris(repo, fromHash, toHash, oldFilePath, newFilePath, type, dataSource);
-		return vscode.commands.executeCommand('vscode.diff', oldUri, newUri, title, {
-			preview: true,
-			viewColumn: getConfig().openNewTabEditorGroup
-		}).then(
-			() => null,
-			() => 'Visual Studio Code was unable to load the diff editor for ' + newFilePath + '.'
+		const { oldUri, newUri } = await getDiffUris(
+			repo,
+			fromHash,
+			toHash,
+			oldFilePath,
+			newFilePath,
+			type,
+			dataSource
 		);
+		return vscode.commands
+			.executeCommand("vscode.diff", oldUri, newUri, title, {
+				preview: true,
+				viewColumn: getConfig().openNewTabEditorGroup,
+			})
+			.then(
+				() => null,
+				() =>
+					"Visual Studio Code was unable to load the diff editor for " + newFilePath + "."
+			);
 	} else {
 		return openFile(repo, newFilePath);
 	}
@@ -531,9 +671,24 @@ export async function viewDiff(repo: string, fromHash: string, toHash: string, o
  * @param dataSource A DataSource instance (to resolve revisions to commit hashes), or NULL to always use the DiffDocProvider.
  * @returns The URIs of the left-side and right-side.
  */
-async function getDiffUris(repo: string, fromHash: string, toHash: string, oldFilePath: string, newFilePath: string, type: GitFileStatus, dataSource: Pick<DataSource, 'resolveCommit'> | null) {
-	if (fromHash === UNCOMMITTED) fromHash = 'HEAD';
-	const oldUri = await getDiffUri(repo, oldFilePath, fromHash === toHash ? fromHash + '~1' : fromHash, type, DiffSide.Old, dataSource);
+async function getDiffUris(
+	repo: string,
+	fromHash: string,
+	toHash: string,
+	oldFilePath: string,
+	newFilePath: string,
+	type: GitFileStatus,
+	dataSource: Pick<DataSource, "resolveCommit"> | null
+) {
+	if (fromHash === UNCOMMITTED) fromHash = "HEAD";
+	const oldUri = await getDiffUri(
+		repo,
+		oldFilePath,
+		fromHash === toHash ? fromHash + "~1" : fromHash,
+		type,
+		DiffSide.Old,
+		dataSource
+	);
 	const newUri = await getDiffUri(repo, newFilePath, toHash, type, DiffSide.New, dataSource);
 	return { oldUri, newUri };
 }
@@ -550,68 +705,132 @@ async function getDiffUris(repo: string, fromHash: string, toHash: string, oldFi
  * @param stash The stash, if the single commit is a stash (its changes are from its base commit, and include its untracked files).
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export async function viewAllChanges(repo: string, fromHash: string, toHash: string, hasParents: boolean, dataSource: DataSource, uncommittedGroup: UncommittedGroup = 'all', stash: GitCommitStash | null = null): Promise<ErrorInfo> {
+export async function viewAllChanges(
+	repo: string,
+	fromHash: string,
+	toHash: string,
+	hasParents: boolean,
+	dataSource: DataSource,
+	uncommittedGroup: UncommittedGroup = "all",
+	stash: GitCommitStash | null = null
+): Promise<ErrorInfo> {
 	// The revisions of each file are the same as when its diff is viewed from the Commit Details View
-	let fileChanges: ReadonlyArray<{ file: GitFileChange, fromHash: string, toHash: string }>, title: string;
+	let fileChanges: ReadonlyArray<{ file: GitFileChange; fromHash: string; toHash: string }>,
+		title: string;
 	if (fromHash === toHash && toHash === UNCOMMITTED) {
 		const result = await dataSource.getUncommittedDetails(repo, uncommittedGroup);
 		if (result.commitDetails === null) return result.error;
 		// Staged changes are from HEAD to the index, unstaged changes (including the untracked files) are from the index to the working tree
-		const revs = uncommittedGroup === 'staged' ? ['HEAD', INDEX] : uncommittedGroup === 'unstaged' ? [INDEX, UNCOMMITTED] : [UNCOMMITTED, UNCOMMITTED];
-		fileChanges = result.commitDetails.fileChanges.map((file) => ({ file: file, fromHash: revs[0], toHash: revs[1] }));
-		title = uncommittedGroup === 'staged' ? 'Staged Changes' : uncommittedGroup === 'unstaged' ? 'Unstaged Changes' : 'Uncommitted Changes';
+		const revs =
+			uncommittedGroup === "staged"
+				? ["HEAD", INDEX]
+				: uncommittedGroup === "unstaged"
+					? [INDEX, UNCOMMITTED]
+					: [UNCOMMITTED, UNCOMMITTED];
+		fileChanges = result.commitDetails.fileChanges.map(file => ({
+			file: file,
+			fromHash: revs[0],
+			toHash: revs[1],
+		}));
+		title =
+			uncommittedGroup === "staged"
+				? "Staged Changes"
+				: uncommittedGroup === "unstaged"
+					? "Unstaged Changes"
+					: "Uncommitted Changes";
 	} else if (fromHash === toHash && stash !== null) {
 		const [result, subject] = await Promise.all([
 			dataSource.getStashDetails(repo, toHash, stash),
-			dataSource.getCommitSubject(repo, toHash)
+			dataSource.getCommitSubject(repo, toHash),
 		]);
 		if (result.commitDetails === null) return result.error;
 		// The untracked files are added by the third parent of the stash, the other changes are from its base commit
-		fileChanges = result.commitDetails.fileChanges.map((file) => file.type === GitFileStatus.Untracked && stash.untrackedFilesHash !== null
-			? { file: file, fromHash: stash.untrackedFilesHash, toHash: stash.untrackedFilesHash }
-			: { file: file, fromHash: stash.baseHash, toHash: toHash });
+		fileChanges = result.commitDetails.fileChanges.map(file =>
+			file.type === GitFileStatus.Untracked && stash.untrackedFilesHash !== null
+				? {
+						file: file,
+						fromHash: stash.untrackedFilesHash,
+						toHash: stash.untrackedFilesHash,
+					}
+				: { file: file, fromHash: stash.baseHash, toHash: toHash }
+		);
 		// A dropped stash (found by the Dangling scope) isn't in the stash list, its selector is its hash
-		title = (stash.selector.startsWith('refs/') ? stash.selector.substring(5) : 'dropped stash ' + abbrevCommit(toHash)) + (subject ? ': ' + subject : '');
+		title =
+			(stash.selector.startsWith("refs/")
+				? stash.selector.substring(5)
+				: "dropped stash " + abbrevCommit(toHash)) + (subject ? ": " + subject : "");
 	} else if (fromHash === toHash) {
 		// The diff from the first parent ('~1' rather than '^', see DataSource.getCommitDetails), or of a root commit from the empty tree
 		const [result, subject] = await Promise.all([
-			dataSource.getCommitComparison(repo, hasParents ? fromHash + '~1' : fromHash, toHash),
-			dataSource.getCommitSubject(repo, toHash)
+			dataSource.getCommitComparison(repo, hasParents ? fromHash + "~1" : fromHash, toHash),
+			dataSource.getCommitSubject(repo, toHash),
 		]);
 		if (result.error !== null) return result.error;
-		fileChanges = result.fileChanges.map((file) => ({ file: file, fromHash: fromHash, toHash: toHash }));
-		title = abbrevCommit(toHash) + (subject ? ': ' + subject : '');
+		fileChanges = result.fileChanges.map(file => ({
+			file: file,
+			fromHash: fromHash,
+			toHash: toHash,
+		}));
+		title = abbrevCommit(toHash) + (subject ? ": " + subject : "");
 	} else {
 		const result = await dataSource.getCommitComparison(repo, fromHash, toHash);
 		if (result.error !== null) return result.error;
-		fileChanges = result.fileChanges.map((file) => ({ file: file, fromHash: fromHash, toHash: toHash }));
-		title = abbrevCommit(fromHash) + ' ↔ ' + (toHash === UNCOMMITTED ? 'Present' : abbrevCommit(toHash));
+		fileChanges = result.fileChanges.map(file => ({
+			file: file,
+			fromHash: fromHash,
+			toHash: toHash,
+		}));
+		title =
+			abbrevCommit(fromHash) +
+			" ↔ " +
+			(toHash === UNCOMMITTED ? "Present" : abbrevCommit(toHash));
 	}
-	if (fileChanges.length === 0) return 'There are no file changes to view.';
+	if (fileChanges.length === 0) return "There are no file changes to view.";
 
 	// Each revision only needs to be resolved to a commit hash once, rather than for every file
 	const resolvedCommits = new Map<string, Promise<string | null>>();
-	const resolver: Pick<DataSource, 'resolveCommit'> = {
+	const resolver: Pick<DataSource, "resolveCommit"> = {
 		resolveCommit: (repo, rev) => {
 			let hash = resolvedCommits.get(rev);
-			if (typeof hash === 'undefined') {
+			if (typeof hash === "undefined") {
 				hash = dataSource.resolveCommit(repo, rev);
 				resolvedCommits.set(rev, hash);
 			}
 			return hash;
-		}
+		},
 	};
 
-	const resources = await Promise.all(fileChanges.map(async ({ file, fromHash, toHash }) => {
-		// An untracked file is displayed like an added file (an empty document on the left-side)
-		const type = file.type === GitFileStatus.Untracked ? GitFileStatus.Added : file.type;
-		const { oldUri, newUri } = await getDiffUris(repo, fromHash, toHash, file.oldFilePath, file.newFilePath, type, resolver);
-		return [vscode.Uri.file(path.join(repo, type === GitFileStatus.Deleted ? file.oldFilePath : file.newFilePath)), oldUri, newUri];
-	}));
+	const resources = await Promise.all(
+		fileChanges.map(async ({ file, fromHash, toHash }) => {
+			// An untracked file is displayed like an added file (an empty document on the left-side)
+			const type = file.type === GitFileStatus.Untracked ? GitFileStatus.Added : file.type;
+			const { oldUri, newUri } = await getDiffUris(
+				repo,
+				fromHash,
+				toHash,
+				file.oldFilePath,
+				file.newFilePath,
+				type,
+				resolver
+			);
+			return [
+				vscode.Uri.file(
+					path.join(
+						repo,
+						type === GitFileStatus.Deleted ? file.oldFilePath : file.newFilePath
+					)
+				),
+				oldUri,
+				newUri,
+			];
+		})
+	);
 
-	return vscode.commands.executeCommand('vscode.changes', title, resources).then(
+	return vscode.commands.executeCommand("vscode.changes", title, resources).then(
 		() => null,
-		(error) => 'Visual Studio Code was unable to open the changes editor (the "vscode.changes" command): ' + (error instanceof Error ? error.message : String(error))
+		error =>
+			'Visual Studio Code was unable to open the changes editor (the "vscode.changes" command): ' +
+			(error instanceof Error ? error.message : String(error))
 	);
 }
 
@@ -627,9 +846,21 @@ export async function viewAllChanges(repo: string, fromHash: string, toHash: str
  * @param dataSource A DataSource instance (to resolve `rev` to a commit hash), or NULL to always use the DiffDocProvider.
  * @returns The URI.
  */
-async function getDiffUri(repo: string, filePath: string, rev: string, type: GitFileStatus, diffSide: DiffSide, dataSource: Pick<DataSource, 'resolveCommit'> | null): Promise<vscode.Uri> {
+async function getDiffUri(
+	repo: string,
+	filePath: string,
+	rev: string,
+	type: GitFileStatus,
+	diffSide: DiffSide,
+	dataSource: Pick<DataSource, "resolveCommit"> | null
+): Promise<vscode.Uri> {
 	const uri = encodeDiffDocUri(repo, filePath, rev, type, diffSide);
-	if (dataSource === null || uri.scheme !== DiffDocProvider.scheme || !decodeDiffDocUri(uri).exists) return uri;
+	if (
+		dataSource === null ||
+		uri.scheme !== DiffDocProvider.scheme ||
+		!decodeDiffDocUri(uri).exists
+	)
+		return uri;
 
 	try {
 		const gitApi = getVsCodeGitApi();
@@ -637,9 +868,13 @@ async function getDiffUri(repo: string, filePath: string, rev: string, type: Git
 		const fileUri = vscode.Uri.file(path.join(repo, filePath));
 		// The Git Extension must know the repository itself (not only a parent repository containing it)
 		const gitRepo = gitApi.getRepository(fileUri);
-		if (!gitRepo || pathWithTrailingSlash(getPathFromUri(gitRepo.rootUri)) !== pathWithTrailingSlash(repo)) return uri;
+		if (
+			!gitRepo ||
+			pathWithTrailingSlash(getPathFromUri(gitRepo.rootUri)) !== pathWithTrailingSlash(repo)
+		)
+			return uri;
 		// The Git Extension refreshes its index documents when the index changes, unlike the cached Easy Graph documents
-		if (rev === INDEX) return gitApi.toGitUri(fileUri, '');
+		if (rev === INDEX) return gitApi.toGitUri(fileUri, "");
 		// The Git Extension only accepts a full commit hash (abbreviated hashes and revisions like "hash^" are rejected)
 		const hash = await dataSource.resolveCommit(repo, rev);
 		return hash !== null ? gitApi.toGitUri(fileUri, hash) : uri;
@@ -652,12 +887,27 @@ async function getDiffUri(repo: string, filePath: string, rev: string, type: Git
  * Get the API of the Visual Studio Code Git Extension, if it is enabled and activated.
  * @returns The API, or NULL if it isn't available.
  */
-export function getVsCodeGitApi(): { getRepository(uri: vscode.Uri): { rootUri: vscode.Uri } | null, toGitUri(uri: vscode.Uri, ref: string): vscode.Uri } | null {
-	if (vscode.workspace.getConfiguration('git').get<boolean>('enabled', true) === false || typeof vscode.extensions === 'undefined') return null;
-	const extension = vscode.extensions.getExtension('vscode.git');
-	if (!extension || !extension.isActive || !extension.exports || typeof extension.exports.getAPI !== 'function') return null;
+export function getVsCodeGitApi(): {
+	getRepository(uri: vscode.Uri): { rootUri: vscode.Uri } | null;
+	toGitUri(uri: vscode.Uri, ref: string): vscode.Uri;
+} | null {
+	if (
+		vscode.workspace.getConfiguration("git").get<boolean>("enabled", true) === false ||
+		typeof vscode.extensions === "undefined"
+	)
+		return null;
+	const extension = vscode.extensions.getExtension("vscode.git");
+	if (
+		!extension ||
+		!extension.isActive ||
+		!extension.exports ||
+		typeof extension.exports.getAPI !== "function"
+	)
+		return null;
 	const api = extension.exports.getAPI(1);
-	return api && typeof api.toGitUri === 'function' && typeof api.getRepository === 'function' ? api : null;
+	return api && typeof api.toGitUri === "function" && typeof api.getRepository === "function"
+		? api
+		: null;
 }
 
 /**
@@ -668,12 +918,17 @@ export function getVsCodeGitApi(): { getRepository(uri: vscode.Uri): { rootUri: 
  * @param dataSource A DataSource instance, that's used to check if the file has been renamed.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export async function viewDiffWithWorkingFile(repo: string, hash: string, filePath: string, dataSource: DataSource) {
+export async function viewDiffWithWorkingFile(
+	repo: string,
+	hash: string,
+	filePath: string,
+	dataSource: DataSource
+) {
 	let newFilePath = filePath;
 	let fileExists = await doesFileExist(path.join(repo, newFilePath));
 	if (!fileExists) {
 		const renamedFilePath = await dataSource.getNewPathOfRenamedFile(repo, hash, filePath);
-		if (renamedFilePath !== null && await doesFileExist(path.join(repo, renamedFilePath))) {
+		if (renamedFilePath !== null && (await doesFileExist(path.join(repo, renamedFilePath)))) {
 			newFilePath = renamedFilePath;
 			fileExists = true;
 		}
@@ -696,16 +951,26 @@ export async function viewDiffWithWorkingFile(repo: string, hash: string, filePa
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
 export function viewFileAtRevision(repo: string, hash: string, filePath: string) {
-	const pathComponents = filePath.split('/');
-	const title = abbrevCommit(hash) + ': ' + pathComponents[pathComponents.length - 1];
+	const pathComponents = filePath.split("/");
+	const title = abbrevCommit(hash) + ": " + pathComponents[pathComponents.length - 1];
 
-	return vscode.commands.executeCommand('vscode.open', encodeDiffDocUri(repo, filePath, hash, GitFileStatus.Modified, DiffSide.New).with({ path: title }), {
-		preview: true,
-		viewColumn: getConfig().openNewTabEditorGroup
-	}).then(
-		() => null,
-		() => 'Visual Studio Code was unable to open ' + filePath + ' at commit ' + abbrevCommit(hash) + '.'
-	);
+	return vscode.commands
+		.executeCommand(
+			"vscode.open",
+			encodeDiffDocUri(repo, filePath, hash, GitFileStatus.Modified, DiffSide.New).with({
+				path: title,
+			}),
+			{ preview: true, viewColumn: getConfig().openNewTabEditorGroup }
+		)
+		.then(
+			() => null,
+			() =>
+				"Visual Studio Code was unable to open " +
+				filePath +
+				" at commit " +
+				abbrevCommit(hash) +
+				"."
+		);
 }
 
 /**
@@ -715,13 +980,18 @@ export function viewFileAtRevision(repo: string, hash: string, filePath: string)
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
 export function viewCommitPatch(repo: string, commitHash: string) {
-	return vscode.commands.executeCommand('vscode.open', encodePatchDocUri(repo, commitHash), {
-		preview: true,
-		viewColumn: getConfig().openNewTabEditorGroup
-	}).then(
-		() => null,
-		() => 'Visual Studio Code was unable to open the patch of commit ' + abbrevCommit(commitHash) + '.'
-	);
+	return vscode.commands
+		.executeCommand("vscode.open", encodePatchDocUri(repo, commitHash), {
+			preview: true,
+			viewColumn: getConfig().openNewTabEditorGroup,
+		})
+		.then(
+			() => null,
+			() =>
+				"Visual Studio Code was unable to open the patch of commit " +
+				abbrevCommit(commitHash) +
+				"."
+		);
 }
 
 /**
@@ -731,17 +1001,23 @@ export function viewCommitPatch(repo: string, commitHash: string) {
  * @param dataSource A DataSource instance, that's used to list the files of the commit.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export async function browseFilesAtCommit(repo: string, commitHash: string, dataSource: DataSource): Promise<ErrorInfo> {
+export async function browseFilesAtCommit(
+	repo: string,
+	commitHash: string,
+	dataSource: DataSource
+): Promise<ErrorInfo> {
 	let files: string[];
 	try {
 		files = await dataSource.getFilesAtCommit(repo, commitHash);
 	} catch (errorMessage) {
-		return typeof errorMessage === 'string' ? errorMessage : 'Unable to list the files of commit ' + abbrevCommit(commitHash) + '.';
+		return typeof errorMessage === "string"
+			? errorMessage
+			: "Unable to list the files of commit " + abbrevCommit(commitHash) + ".";
 	}
 	const filePath = await vscode.window.showQuickPick(files, {
-		placeHolder: vscode.l10n.t('Select a file to view at commit {0}', abbrevCommit(commitHash))
+		placeHolder: vscode.l10n.t("Select a file to view at commit {0}", abbrevCommit(commitHash)),
 	});
-	return typeof filePath === 'string' ? viewFileAtRevision(repo, commitHash, filePath) : null;
+	return typeof filePath === "string" ? viewFileAtRevision(repo, commitHash, filePath) : null;
 }
 
 /**
@@ -749,9 +1025,9 @@ export async function browseFilesAtCommit(repo: string, commitHash: string, data
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
 export function viewScm(): Thenable<ErrorInfo> {
-	return vscode.commands.executeCommand('workbench.view.scm').then(
+	return vscode.commands.executeCommand("workbench.view.scm").then(
 		() => null,
-		() => 'Visual Studio Code was unable to open the Source Control View.'
+		() => "Visual Studio Code was unable to open the Source Control View."
 	);
 }
 
@@ -762,27 +1038,35 @@ export function viewScm(): Thenable<ErrorInfo> {
  * @param command The command to run.
  * @param name The name for the terminal.
  */
-export function openGitTerminal(cwd: string, gitPath: string, command: string | null, name: string, env?: { [name: string]: string }) {
-	let p = process.env['PATH'] || '', sep = isWindows() ? ';' : ':';
-	const gitDirectory = path.dirname(gitPath), terminalEnv: { [name: string]: string } = {};
+export function openGitTerminal(
+	cwd: string,
+	gitPath: string,
+	command: string | null,
+	name: string,
+	env?: { [name: string]: string }
+) {
+	let p = process.env["PATH"] || "",
+		sep = isWindows() ? ";" : ":";
+	const gitDirectory = path.dirname(gitPath),
+		terminalEnv: { [name: string]: string } = {};
 	// Setting PATH replaces the PATH of the terminal (e.g. losing the directories Visual Studio Code adds in remote / dev container
 	// environments, such as the one of the `code` CLI used by `core.editor`), so it's only set when Git isn't already on it
 	if (!p.split(sep).includes(gitDirectory)) {
-		if (p !== '' && !p.endsWith(sep)) p += sep;
-		terminalEnv['PATH'] = p + gitDirectory;
+		if (p !== "" && !p.endsWith(sep)) p += sep;
+		terminalEnv["PATH"] = p + gitDirectory;
 	}
 
 	const options: vscode.TerminalOptions = {
 		cwd: cwd,
-		name: 'Easy Graph: ' + name,
-		env: { ...terminalEnv, ...env, [GITLAB_COM_TOKEN_ENV]: null }
+		name: "Easy Graph: " + name,
+		env: { ...terminalEnv, ...env, [GITLAB_COM_TOKEN_ENV]: null },
 	};
 	const shell = getConfig().integratedTerminalShell;
-	if (shell !== '') options.shellPath = shell;
+	if (shell !== "") options.shellPath = shell;
 
 	const terminal = vscode.window.createTerminal(options);
 	if (command !== null) {
-		runCommandInTerminal(terminal, 'git ' + command);
+		runCommandInTerminal(terminal, "git " + command);
 	}
 	terminal.show();
 }
@@ -799,7 +1083,7 @@ function runCommandInTerminal(terminal: vscode.Terminal, command: string) {
 		terminal.shellIntegration.executeCommand(command);
 		return;
 	}
-	if (typeof vscode.window.onDidChangeTerminalShellIntegration !== 'function') {
+	if (typeof vscode.window.onDidChangeTerminalShellIntegration !== "function") {
 		terminal.sendText(command);
 		return;
 	}
@@ -811,7 +1095,7 @@ function runCommandInTerminal(terminal: vscode.Terminal, command: string) {
 		clearTimeout(timeout);
 		run();
 	};
-	const listener = vscode.window.onDidChangeTerminalShellIntegration((event) => {
+	const listener = vscode.window.onDidChangeTerminalShellIntegration(event => {
 		if (event.terminal === terminal) {
 			finish(() => event.shellIntegration.executeCommand(command));
 		}
@@ -824,9 +1108,12 @@ function runCommandInTerminal(terminal: vscode.Terminal, command: string) {
  * @returns TRUE => Windows-based platform, FALSE => Not a Windows-based platform.
  */
 function isWindows() {
-	return process.platform === 'win32' || process.env.OSTYPE === 'cygwin' || process.env.OSTYPE === 'msys';
+	return (
+		process.platform === "win32" ||
+		process.env.OSTYPE === "cygwin" ||
+		process.env.OSTYPE === "msys"
+	);
 }
-
 
 /* Visual Studio Code API Wrappers */
 
@@ -835,7 +1122,10 @@ function isWindows() {
  * @param message The message to show.
  */
 export function showInformationMessage(message: string) {
-	return vscode.window.showInformationMessage(message).then(() => { }, () => { });
+	return vscode.window.showInformationMessage(message).then(
+		() => {},
+		() => {}
+	);
 }
 
 /**
@@ -843,7 +1133,11 @@ export function showInformationMessage(message: string) {
  * @param message The message to show.
  */
 export function showUnableToFindGitMessage() {
-	return showErrorMessage(vscode.l10n.t('Unable to find a Git executable. Either: Set the Visual Studio Code Setting "git.path" to the path and filename of an existing Git executable, or install Git and restart Visual Studio Code.'));
+	return showErrorMessage(
+		vscode.l10n.t(
+			'Unable to find a Git executable. Either: Set the Visual Studio Code Setting "git.path" to the path and filename of an existing Git executable, or install Git and restart Visual Studio Code.'
+		)
+	);
 }
 
 /**
@@ -851,9 +1145,11 @@ export function showUnableToFindGitMessage() {
  * @param message The message to show.
  */
 export function showErrorMessage(message: string) {
-	return vscode.window.showErrorMessage(message).then(() => { }, () => { });
+	return vscode.window.showErrorMessage(message).then(
+		() => {},
+		() => {}
+	);
 }
-
 
 /* Promise Methods */
 
@@ -864,28 +1160,39 @@ export function showErrorMessage(message: string) {
  * @param createPromise A function that creates a promise from an element of `data`.
  * @returns A result array evaluated by mapping promises generated from `data`.
  */
-export function evalPromises<X, Y>(data: X[], maxParallel: number, createPromise: (val: X) => Promise<Y>) {
+export function evalPromises<X, Y>(
+	data: X[],
+	maxParallel: number,
+	createPromise: (val: X) => Promise<Y>
+) {
 	return new Promise<Y[]>((resolve, reject) => {
 		if (data.length === 1) {
-			createPromise(data[0]).then(v => resolve([v])).catch(() => reject());
+			createPromise(data[0])
+				.then(v => resolve([v]))
+				.catch(() => reject());
 		} else if (data.length === 0) {
 			resolve([]);
 		} else {
-			let results: Y[] = Array.from({ length: data.length }), nextPromise = 0, rejected = false, completed = 0;
+			let results: Y[] = Array.from({ length: data.length }),
+				nextPromise = 0,
+				rejected = false,
+				completed = 0;
 			function startNext() {
 				let cur = nextPromise;
 				nextPromise++;
-				createPromise(data[cur]).then(result => {
-					if (!rejected) {
-						results[cur] = result;
-						completed++;
-						if (nextPromise < data.length) startNext();
-						else if (completed === data.length) resolve(results);
-					}
-				}).catch(() => {
-					reject();
-					rejected = true;
-				});
+				createPromise(data[cur])
+					.then(result => {
+						if (!rejected) {
+							results[cur] = result;
+							completed++;
+							if (nextPromise < data.length) startNext();
+							else if (completed === data.length) resolve(results);
+						}
+					})
+					.catch(() => {
+						reject();
+						rejected = true;
+					});
 			}
 			for (let i = 0; i < maxParallel && i < data.length; i++) startNext();
 		}
@@ -899,22 +1206,22 @@ export function evalPromises<X, Y>(data: X[], maxParallel: number, createPromise
  */
 export function resolveSpawnOutput(cmd: cp.ChildProcess) {
 	return Promise.all([
-		new Promise<{ code: number, error: Error | null }>((resolve) => {
+		new Promise<{ code: number; error: Error | null }>(resolve => {
 			// status promise
 			let resolved = false;
-			cmd.on('error', (error) => {
+			cmd.on("error", error => {
 				if (resolved) return;
 				resolve({ code: -1, error: error });
 				resolved = true;
 			});
-			cmd.on('exit', (code) => {
+			cmd.on("exit", code => {
 				if (resolved) return;
 				// The exit code is NULL when the process was terminated by a signal
 				resolve({ code: code !== null ? code : -1, error: null });
 				resolved = true;
 			});
 		}),
-		new Promise<Buffer>((resolve) => {
+		new Promise<Buffer>(resolve => {
 			// stdout promise (the stream only exists when stdout is piped, which is the default of spawn)
 			const stdout = cmd.stdout;
 			if (stdout === null) {
@@ -922,23 +1229,26 @@ export function resolveSpawnOutput(cmd: cp.ChildProcess) {
 				return;
 			}
 			let buffers: Buffer[] = [];
-			stdout.on('data', (b: Buffer) => { buffers.push(b); });
-			stdout.on('close', () => resolve(Buffer.concat(buffers)));
+			stdout.on("data", (b: Buffer) => {
+				buffers.push(b);
+			});
+			stdout.on("close", () => resolve(Buffer.concat(buffers)));
 		}),
-		new Promise<string>((resolve) => {
+		new Promise<string>(resolve => {
 			// stderr promise
 			const stderrStream = cmd.stderr;
 			if (stderrStream === null) {
-				resolve('');
+				resolve("");
 				return;
 			}
-			let stderr = '';
-			stderrStream.on('data', (d) => { stderr += d; });
-			stderrStream.on('close', () => resolve(stderr));
-		})
+			let stderr = "";
+			stderrStream.on("data", d => {
+				stderr += d;
+			});
+			stderrStream.on("close", () => resolve(stderr));
+		}),
 	]);
 }
-
 
 /* Find Git Executable */
 
@@ -964,23 +1274,23 @@ export async function findGit(extensionState: ExtensionState) {
 	if (configGitPaths.length > 0) {
 		try {
 			return await getGitExecutableFromPaths(configGitPaths);
-		} catch { }
+		} catch {}
 	}
 
 	const lastKnownPath = extensionState.getLastKnownGitPath();
 	if (lastKnownPath !== null) {
 		try {
 			return await getGitExecutable(lastKnownPath);
-		} catch { }
+		} catch {}
 	}
 
 	switch (process.platform) {
-		case 'darwin':
+		case "darwin":
 			return findGitOnDarwin();
-		case 'win32':
+		case "win32":
 			return findGitOnWin32();
 		default:
-			return getGitExecutable('git');
+			return getGitExecutable("git");
 	}
 }
 
@@ -991,20 +1301,26 @@ export async function findGit(extensionState: ExtensionState) {
 function findGitOnDarwin() {
 	return new Promise<GitExecutable>((resolve, reject) => {
 		const options = { env: getGitProcessEnvironment(), timeout: 120000 };
-		cp.exec('which git', options, (err, stdout) => {
+		cp.exec("which git", options, (err, stdout) => {
 			if (err) return reject();
 
 			const path = stdout.trim();
-			if (path !== '/usr/bin/git') {
-				getGitExecutable(path).then((exec) => resolve(exec), () => reject());
+			if (path !== "/usr/bin/git") {
+				getGitExecutable(path).then(
+					exec => resolve(exec),
+					() => reject()
+				);
 			} else {
 				// must check if XCode is installed
-				cp.exec('xcode-select -p', options, (err: any) => {
+				cp.exec("xcode-select -p", options, (err: any) => {
 					if (err && err.code === 2) {
 						// git is not installed, and launching /usr/bin/git will prompt the user to install it
 						reject();
 					} else {
-						getGitExecutable(path).then((exec) => resolve(exec), () => reject());
+						getGitExecutable(path).then(
+							exec => resolve(exec),
+							() => reject()
+						);
 					}
 				});
 			}
@@ -1017,27 +1333,33 @@ function findGitOnDarwin() {
  * @returns A Git executable.
  */
 function findGitOnWin32() {
-	return findSystemGitWin32(process.env['ProgramW6432'])
-		.then(undefined, () => findSystemGitWin32(process.env['ProgramFiles(x86)']))
-		.then(undefined, () => findSystemGitWin32(process.env['ProgramFiles']))
-		.then(undefined, () => findSystemGitWin32(process.env['LocalAppData'] ? path.join(process.env['LocalAppData']!, 'Programs') : undefined))
+	return findSystemGitWin32(process.env["ProgramW6432"])
+		.then(undefined, () => findSystemGitWin32(process.env["ProgramFiles(x86)"]))
+		.then(undefined, () => findSystemGitWin32(process.env["ProgramFiles"]))
+		.then(undefined, () =>
+			findSystemGitWin32(
+				process.env["LocalAppData"]
+					? path.join(process.env["LocalAppData"]!, "Programs")
+					: undefined
+			)
+		)
 		.then(undefined, () => findGitWin32InPath());
 }
 function findSystemGitWin32(pathBase?: string) {
 	return pathBase
-		? getGitExecutable(path.join(pathBase, 'Git', 'cmd', 'git.exe'))
+		? getGitExecutable(path.join(pathBase, "Git", "cmd", "git.exe"))
 		: Promise.reject<GitExecutable>();
 }
 async function findGitWin32InPath() {
-	let dirs = (process.env['PATH'] || '').split(';');
+	let dirs = (process.env["PATH"] || "").split(";");
 	dirs.unshift(process.cwd());
 
 	for (let i = 0; i < dirs.length; i++) {
-		let file = path.join(dirs[i], 'git.exe');
+		let file = path.join(dirs[i], "git.exe");
 		if (await isExecutable(file)) {
 			try {
 				return await getGitExecutable(file);
-			} catch { }
+			} catch {}
 		}
 	}
 	return Promise.reject<GitExecutable>();
@@ -1063,9 +1385,17 @@ function isExecutable(path: string) {
  */
 export function getGitExecutable(path: string) {
 	return new Promise<GitExecutable>((resolve, reject) => {
-		resolveSpawnOutput(cp.spawn(path, ['--version'], { env: getGitProcessEnvironment(), timeout: 120000 })).then((values) => {
+		resolveSpawnOutput(
+			cp.spawn(path, ["--version"], { env: getGitProcessEnvironment(), timeout: 120000 })
+		).then(values => {
 			if (values[0].code === 0) {
-				resolve({ path: path, version: values[1].toString().trim().replace(/^git version /, '') });
+				resolve({
+					path: path,
+					version: values[1]
+						.toString()
+						.trim()
+						.replace(/^git version /, ""),
+				});
 			} else {
 				reject();
 			}
@@ -1082,23 +1412,22 @@ export async function getGitExecutableFromPaths(paths: string[]): Promise<GitExe
 	for (let i = 0; i < paths.length; i++) {
 		try {
 			return await getGitExecutable(paths[i]);
-		} catch { }
+		} catch {}
 	}
-	throw new Error('None of the provided paths are a Git executable');
+	throw new Error("None of the provided paths are a Git executable");
 }
-
 
 /* Version Handling / Requirements */
 
 export const enum GitVersionRequirement {
-	FetchAndPruneTags = '2.17.0',
-	GpgInfo = '2.4.0',
-	PushStash = '2.13.2',
-	TagDetails = '1.7.8'
+	FetchAndPruneTags = "2.17.0",
+	GpgInfo = "2.4.0",
+	PushStash = "2.13.2",
+	TagDetails = "1.7.8",
 }
 
 export const enum VsCodeVersionRequirement {
-	Codicons = '1.42.0'
+	Codicons = "1.42.0",
 }
 
 /**
@@ -1107,7 +1436,10 @@ export const enum VsCodeVersionRequirement {
  * @param requiredVersion The minimum required version.
  * @returns TRUE => `version` is at least `requiredVersion`, FALSE => `version` is older than `requiredVersion`.
  */
-export function doesVersionMeetRequirement(version: string, requiredVersion: GitVersionRequirement | VsCodeVersionRequirement) {
+export function doesVersionMeetRequirement(
+	version: string,
+	requiredVersion: GitVersionRequirement | VsCodeVersionRequirement
+) {
 	const v1 = parseVersion(version);
 	const v2 = parseVersion(requiredVersion);
 
@@ -1140,11 +1472,11 @@ function parseVersion(version: string) {
 		return null;
 	}
 
-	const comps = match[0].split('.');
+	const comps = match[0].split(".");
 	return {
 		major: parseInt(comps[0], 10),
 		minor: comps.length > 1 ? parseInt(comps[1], 10) : 0,
-		patch: comps.length > 2 ? parseInt(comps[2], 10) : 0
+		patch: comps.length > 2 ? parseInt(comps[2], 10) : 0,
 	};
 }
 
@@ -1155,6 +1487,18 @@ function parseVersion(version: string) {
  * @param feature An optional name for the feature.
  * @returns The message for the user.
  */
-export function constructIncompatibleGitVersionMessage(executable: GitExecutable, version: GitVersionRequirement, feature?: string) {
-	return 'A newer version of Git (>= ' + version + ') is required for ' + (feature ? feature : 'this feature') + '. Git ' + executable.version + ' is currently installed. Please install a newer version of Git to use this feature.';
+export function constructIncompatibleGitVersionMessage(
+	executable: GitExecutable,
+	version: GitVersionRequirement,
+	feature?: string
+) {
+	return (
+		"A newer version of Git (>= " +
+		version +
+		") is required for " +
+		(feature ? feature : "this feature") +
+		". Git " +
+		executable.version +
+		" is currently installed. Please install a newer version of Git to use this feature."
+	);
 }

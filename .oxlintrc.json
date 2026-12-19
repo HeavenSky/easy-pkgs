@@ -1,7 +1,16 @@
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
-	"ignorePatterns": ["packages/*/test/fixtures/**"],
+	"ignorePatterns": [
+		"**/*.min.*",
+		"packages/*/test/fixtures/**",
+		"packages/easy-comb/test/core/process-directory/fixture/**"
+	],
 	"overrides": [
-		{ "files": ["packages/easy-graph/web/*.ts"], "rules": { "no-unused-vars": "off" } }
+		{
+			"files": ["packages/easy-graph/web/*.ts"],
+			"rules": {
+				"no-unused-vars": ["warn", { "vars": "local", "caughtErrorsIgnorePattern": "^_$" }]
+			}
+		}
 	]
 }

@@ -1,14 +1,31 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
-import './mocks/date';
-import * as vscode from './mocks/vscode';
-vi.mock('vscode', () => import('./mocks/vscode'));
-vi.mock('fs');
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	type MockInstance,
+	vi,
+} from "vitest";
+import "./mocks/date";
+import * as vscode from "./mocks/vscode";
+vi.mock("vscode", () => import("./mocks/vscode"));
+vi.mock("fs");
 
-import * as fs from 'fs';
-import { ExtensionState } from '../src/extensionState';
-import { BooleanOverride, FileViewType, GitGraphViewGlobalState, GitGraphViewWorkspaceState, GitRepoState, RepoCommitOrdering } from '../src/types';
-import { GitExecutable } from '../src/utils';
-import { EventEmitter } from '../src/utils/event';
+import * as fs from "fs";
+import { ExtensionState } from "../src/extensionState";
+import {
+	BooleanOverride,
+	FileViewType,
+	GitGraphViewGlobalState,
+	GitGraphViewWorkspaceState,
+	GitRepoState,
+	RepoCommitOrdering,
+} from "../src/types";
+import { GitExecutable } from "../src/utils";
+import { EventEmitter } from "../src/utils/event";
 
 let extensionContext = vscode.mocks.extensionContext;
 let workspaceConfiguration = vscode.mocks.workspaceConfiguration;
@@ -22,7 +39,7 @@ afterAll(() => {
 	onDidChangeGitExecutable.dispose();
 });
 
-describe('ExtensionState', () => {
+describe("ExtensionState", () => {
 	let extensionState: ExtensionState;
 	beforeEach(() => {
 		extensionState = new ExtensionState(extensionContext, onDidChangeGitExecutable.subscribe);
@@ -31,31 +48,34 @@ describe('ExtensionState', () => {
 		extensionState.dispose();
 	});
 
-	describe('GitExecutable Change Event Processing', () => {
-		it('Should subscribe to GitExecutable change events', () => {
+	describe("GitExecutable Change Event Processing", () => {
+		it("Should subscribe to GitExecutable change events", () => {
 			// Assert
-			expect(onDidChangeGitExecutable['listeners']).toHaveLength(1);
+			expect(onDidChangeGitExecutable["listeners"]).toHaveLength(1);
 		});
 
-		it('Should unsubscribe from GitExecutable change events after disposal', () => {
+		it("Should unsubscribe from GitExecutable change events after disposal", () => {
 			// Run
 			extensionState.dispose();
 
 			// Assert
-			expect(onDidChangeGitExecutable['listeners']).toHaveLength(0);
+			expect(onDidChangeGitExecutable["listeners"]).toHaveLength(0);
 		});
 
-		it('Should save the last known git executable path received from GitExecutable change events', () => {
+		it("Should save the last known git executable path received from GitExecutable change events", () => {
 			// Run
-			onDidChangeGitExecutable.emit({ path: '/path/to/git', version: '1.2.3' });
+			onDidChangeGitExecutable.emit({ path: "/path/to/git", version: "1.2.3" });
 
 			// Assert
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('lastKnownGitPath', '/path/to/git');
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith(
+				"lastKnownGitPath",
+				"/path/to/git"
+			);
 		});
 	});
 
-	describe('getRepos', () => {
-		it('Should return the stored repositories', () => {
+	describe("getRepos", () => {
+		it("Should return the stored repositories", () => {
 			// Setup
 			const repoState: GitRepoState = {
 				cdvDivider: 0.5,
@@ -68,11 +88,11 @@ describe('ExtensionState', () => {
 				includeCommitsMentionedByReflogs: BooleanOverride.Enabled,
 				issueLinkingConfig: null,
 				lastImportAt: 0,
-				name: 'Custom Name',
+				name: "Custom Name",
 				onlyFollowFirstParent: BooleanOverride.Disabled,
 				hideMergeCommits: false,
 				onRepoLoadShowCheckedOutBranch: BooleanOverride.Enabled,
-				onRepoLoadShowSpecificBranches: ['master'],
+				onRepoLoadShowSpecificBranches: ["master"],
 				pullRequestConfig: null,
 				scope: null,
 				showRemoteBranches: true,
@@ -82,12 +102,49 @@ describe('ExtensionState', () => {
 				showTags: BooleanOverride.Enabled,
 				pathFilter: null,
 				authorFilter: null,
-				customLogArgs: '',
+				customLogArgs: "",
 				workspaceFolderIndex: 0,
-				isCdvSummaryHidden: false
+				isCdvSummaryHidden: false,
 			};
+			extensionContext.workspaceState.get.mockReturnValueOnce({ "/path/to/repo": repoState });
+
+			// Run
+			const result = extensionState.getRepos();
+
+			// Assert
+			expect(result).toStrictEqual({ "/path/to/repo": repoState });
+		});
+
+		it("Should migrate the Remotes & Reflog overrides into the Scope", () => {
+			// Setup
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': repoState
+				"/path/to/repo1": {
+					showRemoteBranchesV2: BooleanOverride.Disabled,
+					includeCommitsMentionedByReflogs: BooleanOverride.Enabled,
+				},
+				"/path/to/repo2": { includeCommitsMentionedByReflogs: BooleanOverride.Disabled },
+				"/path/to/repo3": {
+					showRemoteBranchesV2: BooleanOverride.Enabled,
+					scope: ["reflog"],
+				},
+				"/path/to/repo4": {},
+			});
+			vscode.mockExtensionSettingReturnValue("repository.showRemoteBranches", true);
+
+			// Run
+			const result = extensionState.getRepos();
+
+			// Assert
+			expect(result["/path/to/repo1"].scope).toStrictEqual(["local", "reflog"]);
+			expect(result["/path/to/repo2"].scope).toStrictEqual(["local", "remote"]);
+			expect(result["/path/to/repo3"].scope).toStrictEqual(["reflog"]);
+			expect(result["/path/to/repo4"].scope).toBeNull();
+		});
+
+		it("Should assign missing repository state variables to their default values", () => {
+			// Setup
+			extensionContext.workspaceState.get.mockReturnValueOnce({
+				"/path/to/repo": { columnWidths: null, hideRemotes: [] },
 			});
 
 			// Run
@@ -95,45 +152,7 @@ describe('ExtensionState', () => {
 
 			// Assert
 			expect(result).toStrictEqual({
-				'/path/to/repo': repoState
-			});
-		});
-
-		it('Should migrate the Remotes & Reflog overrides into the Scope', () => {
-			// Setup
-			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo1': { showRemoteBranchesV2: BooleanOverride.Disabled, includeCommitsMentionedByReflogs: BooleanOverride.Enabled },
-				'/path/to/repo2': { includeCommitsMentionedByReflogs: BooleanOverride.Disabled },
-				'/path/to/repo3': { showRemoteBranchesV2: BooleanOverride.Enabled, scope: ['reflog'] },
-				'/path/to/repo4': {}
-			});
-			vscode.mockExtensionSettingReturnValue('repository.showRemoteBranches', true);
-
-			// Run
-			const result = extensionState.getRepos();
-
-			// Assert
-			expect(result['/path/to/repo1'].scope).toStrictEqual(['local', 'reflog']);
-			expect(result['/path/to/repo2'].scope).toStrictEqual(['local', 'remote']);
-			expect(result['/path/to/repo3'].scope).toStrictEqual(['reflog']);
-			expect(result['/path/to/repo4'].scope).toBeNull();
-		});
-
-		it('Should assign missing repository state variables to their default values', () => {
-			// Setup
-			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': {
-					columnWidths: null,
-					hideRemotes: []
-				}
-			});
-
-			// Run
-			const result = extensionState.getRepos();
-
-			// Assert
-			expect(result).toStrictEqual({
-				'/path/to/repo': {
+				"/path/to/repo": {
 					cdvDivider: 0.5,
 					cdvHeight: 250,
 					columnWidths: null,
@@ -158,28 +177,26 @@ describe('ExtensionState', () => {
 					showTags: BooleanOverride.Default,
 					pathFilter: null,
 					authorFilter: null,
-					customLogArgs: '',
+					customLogArgs: "",
 					workspaceFolderIndex: null,
-					isCdvSummaryHidden: false
-				}
+					isCdvSummaryHidden: false,
+				},
 			});
 		});
 
-		it('Should migrate showRemoteBranches = TRUE from boolean to enum (repository.showRemoteBranches = TRUE)', () => {
+		it("Should migrate showRemoteBranches = TRUE from boolean to enum (repository.showRemoteBranches = TRUE)", () => {
 			// Setup
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': {
-					showRemoteBranches: true
-				}
+				"/path/to/repo": { showRemoteBranches: true },
 			});
-			vscode.mockExtensionSettingReturnValue('repository.showRemoteBranches', true);
+			vscode.mockExtensionSettingReturnValue("repository.showRemoteBranches", true);
 
 			// Run
 			const result = extensionState.getRepos();
 
 			// Assert
 			expect(result).toStrictEqual({
-				'/path/to/repo': {
+				"/path/to/repo": {
 					cdvDivider: 0.5,
 					cdvHeight: 250,
 					columnWidths: null,
@@ -204,28 +221,26 @@ describe('ExtensionState', () => {
 					showTags: BooleanOverride.Default,
 					pathFilter: null,
 					authorFilter: null,
-					customLogArgs: '',
+					customLogArgs: "",
 					workspaceFolderIndex: null,
-					isCdvSummaryHidden: false
-				}
+					isCdvSummaryHidden: false,
+				},
 			});
 		});
 
-		it('Should migrate showRemoteBranches = FALSE from boolean to enum (repository.showRemoteBranches = TRUE)', () => {
+		it("Should migrate showRemoteBranches = FALSE from boolean to enum (repository.showRemoteBranches = TRUE)", () => {
 			// Setup
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': {
-					showRemoteBranches: false
-				}
+				"/path/to/repo": { showRemoteBranches: false },
 			});
-			vscode.mockExtensionSettingReturnValue('repository.showRemoteBranches', true);
+			vscode.mockExtensionSettingReturnValue("repository.showRemoteBranches", true);
 
 			// Run
 			const result = extensionState.getRepos();
 
 			// Assert
 			expect(result).toStrictEqual({
-				'/path/to/repo': {
+				"/path/to/repo": {
 					cdvDivider: 0.5,
 					cdvHeight: 250,
 					columnWidths: null,
@@ -242,7 +257,7 @@ describe('ExtensionState', () => {
 					onRepoLoadShowCheckedOutBranch: BooleanOverride.Default,
 					onRepoLoadShowSpecificBranches: null,
 					pullRequestConfig: null,
-					scope: ['local'],
+					scope: ["local"],
 					showRemoteBranches: false,
 					showRemoteBranchesV2: BooleanOverride.Disabled,
 					simplifyByDecoration: BooleanOverride.Default,
@@ -250,28 +265,26 @@ describe('ExtensionState', () => {
 					showTags: BooleanOverride.Default,
 					pathFilter: null,
 					authorFilter: null,
-					customLogArgs: '',
+					customLogArgs: "",
 					workspaceFolderIndex: null,
-					isCdvSummaryHidden: false
-				}
+					isCdvSummaryHidden: false,
+				},
 			});
 		});
 
-		it('Should migrate showRemoteBranches = FALSE from boolean to enum (repository.showRemoteBranches = FALSE)', () => {
+		it("Should migrate showRemoteBranches = FALSE from boolean to enum (repository.showRemoteBranches = FALSE)", () => {
 			// Setup
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': {
-					showRemoteBranches: false
-				}
+				"/path/to/repo": { showRemoteBranches: false },
 			});
-			vscode.mockExtensionSettingReturnValue('repository.showRemoteBranches', false);
+			vscode.mockExtensionSettingReturnValue("repository.showRemoteBranches", false);
 
 			// Run
 			const result = extensionState.getRepos();
 
 			// Assert
 			expect(result).toStrictEqual({
-				'/path/to/repo': {
+				"/path/to/repo": {
 					cdvDivider: 0.5,
 					cdvHeight: 250,
 					columnWidths: null,
@@ -296,28 +309,26 @@ describe('ExtensionState', () => {
 					showTags: BooleanOverride.Default,
 					pathFilter: null,
 					authorFilter: null,
-					customLogArgs: '',
+					customLogArgs: "",
 					workspaceFolderIndex: null,
-					isCdvSummaryHidden: false
-				}
+					isCdvSummaryHidden: false,
+				},
 			});
 		});
 
-		it('Should migrate showRemoteBranches = TRUE from boolean to enum (repository.showRemoteBranches = FALSE)', () => {
+		it("Should migrate showRemoteBranches = TRUE from boolean to enum (repository.showRemoteBranches = FALSE)", () => {
 			// Setup
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': {
-					showRemoteBranches: true
-				}
+				"/path/to/repo": { showRemoteBranches: true },
 			});
-			vscode.mockExtensionSettingReturnValue('repository.showRemoteBranches', false);
+			vscode.mockExtensionSettingReturnValue("repository.showRemoteBranches", false);
 
 			// Run
 			const result = extensionState.getRepos();
 
 			// Assert
 			expect(result).toStrictEqual({
-				'/path/to/repo': {
+				"/path/to/repo": {
 					cdvDivider: 0.5,
 					cdvHeight: 250,
 					columnWidths: null,
@@ -334,7 +345,7 @@ describe('ExtensionState', () => {
 					onRepoLoadShowCheckedOutBranch: BooleanOverride.Default,
 					onRepoLoadShowSpecificBranches: null,
 					pullRequestConfig: null,
-					scope: ['local', 'remote'],
+					scope: ["local", "remote"],
 					showRemoteBranches: true,
 					showRemoteBranchesV2: BooleanOverride.Enabled,
 					simplifyByDecoration: BooleanOverride.Default,
@@ -342,31 +353,27 @@ describe('ExtensionState', () => {
 					showTags: BooleanOverride.Default,
 					pathFilter: null,
 					authorFilter: null,
-					customLogArgs: '',
+					customLogArgs: "",
 					workspaceFolderIndex: null,
-					isCdvSummaryHidden: false
-				}
+					isCdvSummaryHidden: false,
+				},
 			});
 		});
 
-		it('Should migrate multiple showRemoteBranches from boolean to enum (repository.showRemoteBranches = TRUE)', () => {
+		it("Should migrate multiple showRemoteBranches from boolean to enum (repository.showRemoteBranches = TRUE)", () => {
 			// Setup
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo-1': {
-					showRemoteBranches: true
-				},
-				'/path/to/repo-2': {
-					showRemoteBranches: false
-				}
+				"/path/to/repo-1": { showRemoteBranches: true },
+				"/path/to/repo-2": { showRemoteBranches: false },
 			});
-			vscode.mockExtensionSettingReturnValue('repository.showRemoteBranches', true);
+			vscode.mockExtensionSettingReturnValue("repository.showRemoteBranches", true);
 
 			// Run
 			const result = extensionState.getRepos();
 
 			// Assert
 			expect(result).toStrictEqual({
-				'/path/to/repo-1': {
+				"/path/to/repo-1": {
 					cdvDivider: 0.5,
 					cdvHeight: 250,
 					columnWidths: null,
@@ -391,11 +398,11 @@ describe('ExtensionState', () => {
 					showTags: BooleanOverride.Default,
 					pathFilter: null,
 					authorFilter: null,
-					customLogArgs: '',
+					customLogArgs: "",
 					workspaceFolderIndex: null,
-					isCdvSummaryHidden: false
+					isCdvSummaryHidden: false,
 				},
-				'/path/to/repo-2': {
+				"/path/to/repo-2": {
 					cdvDivider: 0.5,
 					cdvHeight: 250,
 					columnWidths: null,
@@ -412,7 +419,7 @@ describe('ExtensionState', () => {
 					onRepoLoadShowCheckedOutBranch: BooleanOverride.Default,
 					onRepoLoadShowSpecificBranches: null,
 					pullRequestConfig: null,
-					scope: ['local'],
+					scope: ["local"],
 					showRemoteBranches: false,
 					showRemoteBranchesV2: BooleanOverride.Disabled,
 					simplifyByDecoration: BooleanOverride.Default,
@@ -420,17 +427,19 @@ describe('ExtensionState', () => {
 					showTags: BooleanOverride.Default,
 					pathFilter: null,
 					authorFilter: null,
-					customLogArgs: '',
+					customLogArgs: "",
 					workspaceFolderIndex: null,
-					isCdvSummaryHidden: false
-				}
+					isCdvSummaryHidden: false,
+				},
 			});
 			expect(workspaceConfiguration.get).toHaveBeenCalledTimes(2);
 		});
 
-		it('Should return the default value if it is not defined', () => {
+		it("Should return the default value if it is not defined", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.workspaceState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getRepos();
@@ -440,8 +449,8 @@ describe('ExtensionState', () => {
 		});
 	});
 
-	describe('saveRepos', () => {
-		it('Should store the provided repositories in the workspace state', () => {
+	describe("saveRepos", () => {
+		it("Should store the provided repositories in the workspace state", () => {
 			// Setup
 			const repos = {};
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
@@ -450,70 +459,81 @@ describe('ExtensionState', () => {
 			extensionState.saveRepos(repos);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('repoStates', repos);
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith(
+				"repoStates",
+				repos
+			);
 		});
 	});
 
-	describe('transferRepo', () => {
-		it('Should update the last active repo and code reviews with the new repository path', () => {
+	describe("transferRepo", () => {
+		it("Should update the last active repo and code reviews with the new repository path", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockReturnValueOnce('/path/to/repo');
+			extensionContext.workspaceState.get.mockReturnValueOnce("/path/to/repo");
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			});
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
-			extensionState.transferRepo('/path/to/repo', '/new/path/to/repo');
+			extensionState.transferRepo("/path/to/repo", "/new/path/to/repo");
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenNthCalledWith(1, 'lastActiveRepo', '/new/path/to/repo');
-			expect(extensionContext.workspaceState.update).toHaveBeenNthCalledWith(2, 'codeReviews', {
-				'/new/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
-						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
+			expect(extensionContext.workspaceState.update).toHaveBeenNthCalledWith(
+				1,
+				"lastActiveRepo",
+				"/new/path/to/repo"
+			);
+			expect(extensionContext.workspaceState.update).toHaveBeenNthCalledWith(
+				2,
+				"codeReviews",
+				{
+					"/new/path/to/repo": {
+						a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
+							lastActive: 1587559258000,
+							lastViewedFile: "file1.txt",
+							remainingFiles: ["file2.txt", "file3.txt"],
+						},
+					},
 				}
-			});
+			);
 		});
 
-		it('Shouldn\'t update the last active repo or code reviews when no match is found with the transfer repository', () => {
+		it("Shouldn't update the last active repo or code reviews when no match is found with the transfer repository", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockReturnValueOnce('/path/to/repo');
+			extensionContext.workspaceState.get.mockReturnValueOnce("/path/to/repo");
 			extensionContext.workspaceState.get.mockReturnValueOnce({
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			});
 
 			// Run
-			extensionState.transferRepo('/path/to/repo1', '/new/path/to/repo');
+			extensionState.transferRepo("/path/to/repo1", "/new/path/to/repo");
 
 			// Assert
 			expect(extensionContext.workspaceState.update).toHaveBeenCalledTimes(0);
 		});
 	});
 
-	describe('getGlobalViewState', () => {
-		it('Should return the stored global view state', () => {
+	describe("getGlobalViewState", () => {
+		it("Should return the stored global view state", () => {
 			// Setup
 			const globalViewState: GitGraphViewGlobalState = {
 				alwaysAcceptCheckoutCommit: true,
 				issueLinkingConfig: null,
-				pushTagSkipRemoteCheck: false
+				pushTagSkipRemoteCheck: false,
 			};
 			extensionContext.globalState.get.mockReturnValueOnce(globalViewState);
 
@@ -521,52 +541,61 @@ describe('ExtensionState', () => {
 			const result = extensionState.getGlobalViewState();
 
 			// Assert
-			expect(extensionContext.globalState.get).toHaveBeenCalledWith('globalViewState', expect.anything());
+			expect(extensionContext.globalState.get).toHaveBeenCalledWith(
+				"globalViewState",
+				expect.anything()
+			);
 			expect(result).toStrictEqual(globalViewState);
 		});
 
-		it('Should assign missing global view state variables to their default values', () => {
+		it("Should assign missing global view state variables to their default values", () => {
 			// Setup
-			extensionContext.globalState.get.mockReturnValueOnce({
-				issueLinkingConfig: null
-			});
+			extensionContext.globalState.get.mockReturnValueOnce({ issueLinkingConfig: null });
 
 			// Run
 			const result = extensionState.getGlobalViewState();
 
 			// Assert
-			expect(extensionContext.globalState.get).toHaveBeenCalledWith('globalViewState', expect.anything());
+			expect(extensionContext.globalState.get).toHaveBeenCalledWith(
+				"globalViewState",
+				expect.anything()
+			);
 			expect(result).toStrictEqual({
 				alwaysAcceptCheckoutCommit: false,
 				issueLinkingConfig: null,
-				pushTagSkipRemoteCheck: false
+				pushTagSkipRemoteCheck: false,
 			});
 		});
 
-		it('Should return the default global view state if it is not defined', () => {
+		it("Should return the default global view state if it is not defined", () => {
 			// Setup
-			extensionContext.globalState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.globalState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getGlobalViewState();
 
 			// Assert
-			expect(extensionContext.globalState.get).toHaveBeenCalledWith('globalViewState', expect.anything());
+			expect(extensionContext.globalState.get).toHaveBeenCalledWith(
+				"globalViewState",
+				expect.anything()
+			);
 			expect(result).toStrictEqual({
 				alwaysAcceptCheckoutCommit: false,
 				issueLinkingConfig: null,
-				pushTagSkipRemoteCheck: false
+				pushTagSkipRemoteCheck: false,
 			});
 		});
 	});
 
-	describe('setGlobalViewState', () => {
-		it('Should successfully store the global view state', async () => {
+	describe("setGlobalViewState", () => {
+		it("Should successfully store the global view state", async () => {
 			// Setup
 			const globalViewState: GitGraphViewGlobalState = {
 				alwaysAcceptCheckoutCommit: true,
 				issueLinkingConfig: null,
-				pushTagSkipRemoteCheck: false
+				pushTagSkipRemoteCheck: false,
 			};
 			extensionContext.globalState.update.mockResolvedValueOnce(null);
 
@@ -574,16 +603,19 @@ describe('ExtensionState', () => {
 			const result = await extensionState.setGlobalViewState(globalViewState);
 
 			// Assert
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('globalViewState', globalViewState);
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith(
+				"globalViewState",
+				globalViewState
+			);
 			expect(result).toBe(null);
 		});
 
-		it('Should return an error message when vscode is unable to store the global view state', async () => {
+		it("Should return an error message when vscode is unable to store the global view state", async () => {
 			// Setup
 			const globalViewState: GitGraphViewGlobalState = {
 				alwaysAcceptCheckoutCommit: true,
 				issueLinkingConfig: null,
-				pushTagSkipRemoteCheck: false
+				pushTagSkipRemoteCheck: false,
 			};
 			extensionContext.globalState.update.mockRejectedValueOnce(null);
 
@@ -591,19 +623,24 @@ describe('ExtensionState', () => {
 			const result = await extensionState.setGlobalViewState(globalViewState);
 
 			// Assert
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('globalViewState', globalViewState);
-			expect(result).toBe('Visual Studio Code was unable to save the Easy Graph Global State Memento.');
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith(
+				"globalViewState",
+				globalViewState
+			);
+			expect(result).toBe(
+				"Visual Studio Code was unable to save the Easy Graph Global State Memento."
+			);
 		});
 	});
 
-	describe('getWorkspaceViewState', () => {
-		it('Should return the stored workspace view state', () => {
+	describe("getWorkspaceViewState", () => {
+		it("Should return the stored workspace view state", () => {
 			// Setup
 			const workspaceViewState: GitGraphViewWorkspaceState = {
 				findIsCaseSensitive: true,
 				findIsRegex: false,
 				findIsWholeWord: true,
-				findOpenCommitDetailsView: true
+				findOpenCommitDetailsView: true,
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(workspaceViewState);
 
@@ -611,56 +648,67 @@ describe('ExtensionState', () => {
 			const result = extensionState.getWorkspaceViewState();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('workspaceViewState', expect.anything());
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith(
+				"workspaceViewState",
+				expect.anything()
+			);
 			expect(result).toStrictEqual(workspaceViewState);
 		});
 
-		it('Should assign missing workspace view state variables to their default values', () => {
+		it("Should assign missing workspace view state variables to their default values", () => {
 			// Setup
 			extensionContext.workspaceState.get.mockReturnValueOnce({
 				findIsCaseSensitive: true,
-				findIsRegex: false
+				findIsRegex: false,
 			});
 
 			// Run
 			const result = extensionState.getWorkspaceViewState();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('workspaceViewState', expect.anything());
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith(
+				"workspaceViewState",
+				expect.anything()
+			);
 			expect(result).toStrictEqual({
 				findIsCaseSensitive: true,
 				findIsRegex: false,
 				findIsWholeWord: false,
-				findOpenCommitDetailsView: false
+				findOpenCommitDetailsView: false,
 			});
 		});
 
-		it('Should return the default workspace view state if it is not defined', () => {
+		it("Should return the default workspace view state if it is not defined", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.workspaceState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getWorkspaceViewState();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('workspaceViewState', expect.anything());
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith(
+				"workspaceViewState",
+				expect.anything()
+			);
 			expect(result).toStrictEqual({
 				findIsCaseSensitive: false,
 				findIsRegex: false,
 				findIsWholeWord: false,
-				findOpenCommitDetailsView: false
+				findOpenCommitDetailsView: false,
 			});
 		});
 	});
 
-	describe('setWorkspaceViewState', () => {
-		it('Should successfully store the workspace view state', async () => {
+	describe("setWorkspaceViewState", () => {
+		it("Should successfully store the workspace view state", async () => {
 			// Setup
 			const workspaceViewState: GitGraphViewWorkspaceState = {
 				findIsCaseSensitive: true,
 				findIsRegex: false,
 				findIsWholeWord: false,
-				findOpenCommitDetailsView: true
+				findOpenCommitDetailsView: true,
 			};
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
@@ -668,17 +716,20 @@ describe('ExtensionState', () => {
 			const result = await extensionState.setWorkspaceViewState(workspaceViewState);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('workspaceViewState', workspaceViewState);
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith(
+				"workspaceViewState",
+				workspaceViewState
+			);
 			expect(result).toBe(null);
 		});
 
-		it('Should return an error message when vscode is unable to store the workspace view state', async () => {
+		it("Should return an error message when vscode is unable to store the workspace view state", async () => {
 			// Setup
 			const workspaceViewState: GitGraphViewWorkspaceState = {
 				findIsCaseSensitive: true,
 				findIsRegex: false,
 				findIsWholeWord: false,
-				findOpenCommitDetailsView: true
+				findOpenCommitDetailsView: true,
 			};
 			extensionContext.workspaceState.update.mockRejectedValueOnce(null);
 
@@ -686,200 +737,262 @@ describe('ExtensionState', () => {
 			const result = await extensionState.setWorkspaceViewState(workspaceViewState);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('workspaceViewState', workspaceViewState);
-			expect(result).toBe('Visual Studio Code was unable to save the Easy Graph Workspace State Memento.');
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith(
+				"workspaceViewState",
+				workspaceViewState
+			);
+			expect(result).toBe(
+				"Visual Studio Code was unable to save the Easy Graph Workspace State Memento."
+			);
 		});
 	});
 
-	describe('getIgnoredRepos', () => {
-		it('Should return the stored ignored repositories', () => {
+	describe("getIgnoredRepos", () => {
+		it("Should return the stored ignored repositories", () => {
 			// Setup
-			const ignoredRepos = ['/ignored-repo1'];
+			const ignoredRepos = ["/ignored-repo1"];
 			extensionContext.workspaceState.get.mockReturnValueOnce(ignoredRepos);
 
 			// Run
 			const result = extensionState.getIgnoredRepos();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('ignoredRepos', []);
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith("ignoredRepos", []);
 			expect(result).toBe(ignoredRepos);
 		});
 
-		it('Should return the default value if not defined', () => {
+		it("Should return the default value if not defined", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.workspaceState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getIgnoredRepos();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('ignoredRepos', []);
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith("ignoredRepos", []);
 			expect(result).toStrictEqual([]);
 		});
 	});
 
-	describe('setIgnoredRepos', () => {
-		it('Should successfully store the ignored repositories', async () => {
+	describe("setIgnoredRepos", () => {
+		it("Should successfully store the ignored repositories", async () => {
 			// Setup
-			const ignoreRepos = ['/path/to/ignore'];
+			const ignoreRepos = ["/path/to/ignore"];
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
 			const result = await extensionState.setIgnoredRepos(ignoreRepos);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('ignoredRepos', ignoreRepos);
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith(
+				"ignoredRepos",
+				ignoreRepos
+			);
 			expect(result).toBe(null);
 		});
 
-		it('Should return an error message when vscode is unable to store the ignored repositories', async () => {
+		it("Should return an error message when vscode is unable to store the ignored repositories", async () => {
 			// Setup
-			const ignoreRepos = ['/path/to/ignore'];
+			const ignoreRepos = ["/path/to/ignore"];
 			extensionContext.workspaceState.update.mockRejectedValueOnce(null);
 
 			// Run
 			const result = await extensionState.setIgnoredRepos(ignoreRepos);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('ignoredRepos', ignoreRepos);
-			expect(result).toBe('Visual Studio Code was unable to save the Easy Graph Workspace State Memento.');
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith(
+				"ignoredRepos",
+				ignoreRepos
+			);
+			expect(result).toBe(
+				"Visual Studio Code was unable to save the Easy Graph Workspace State Memento."
+			);
 		});
 	});
 
-	describe('getLastActiveRepo', () => {
-		it('Should return the stored last active repository', () => {
+	describe("getLastActiveRepo", () => {
+		it("Should return the stored last active repository", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockReturnValueOnce('/last/active/repo');
+			extensionContext.workspaceState.get.mockReturnValueOnce("/last/active/repo");
 
 			// Run
 			const result = extensionState.getLastActiveRepo();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('lastActiveRepo', null);
-			expect(result).toBe('/last/active/repo');
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith(
+				"lastActiveRepo",
+				null
+			);
+			expect(result).toBe("/last/active/repo");
 		});
 
-		it('Should return the default value if not defined', () => {
+		it("Should return the default value if not defined", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.workspaceState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getLastActiveRepo();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('lastActiveRepo', null);
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith(
+				"lastActiveRepo",
+				null
+			);
 			expect(result).toBe(null);
 		});
 	});
 
-	describe('setLastActiveRepo', () => {
-		it('Should store the last active repository', () => {
+	describe("setLastActiveRepo", () => {
+		it("Should store the last active repository", () => {
 			// Setup
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
-			extensionState.setLastActiveRepo('/path/to/repo');
+			extensionState.setLastActiveRepo("/path/to/repo");
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('lastActiveRepo', '/path/to/repo');
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith(
+				"lastActiveRepo",
+				"/path/to/repo"
+			);
 		});
 	});
 
-	describe('getLastKnownGitPath', () => {
-		it('Should return the stored last active repository', () => {
+	describe("getLastKnownGitPath", () => {
+		it("Should return the stored last active repository", () => {
 			// Setup
-			extensionContext.globalState.get.mockReturnValueOnce('/path/to/git');
+			extensionContext.globalState.get.mockReturnValueOnce("/path/to/git");
 
 			// Run
 			const result = extensionState.getLastKnownGitPath();
 
 			// Assert
-			expect(extensionContext.globalState.get).toHaveBeenCalledWith('lastKnownGitPath', null);
-			expect(result).toBe('/path/to/git');
+			expect(extensionContext.globalState.get).toHaveBeenCalledWith("lastKnownGitPath", null);
+			expect(result).toBe("/path/to/git");
 		});
 
-		it('Should return the default value if not defined', () => {
+		it("Should return the default value if not defined", () => {
 			// Setup
-			extensionContext.globalState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.globalState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getLastKnownGitPath();
 
 			// Assert
-			expect(extensionContext.globalState.get).toHaveBeenCalledWith('lastKnownGitPath', null);
+			expect(extensionContext.globalState.get).toHaveBeenCalledWith("lastKnownGitPath", null);
 			expect(result).toBe(null);
 		});
 	});
 
-	describe('isAvatarStorageAvailable', () => {
-		it('Should return TRUE if the avatar storage folder existed on startup', () => {
+	describe("isAvatarStorageAvailable", () => {
+		it("Should return TRUE if the avatar storage folder existed on startup", () => {
 			// Setup
-			const spyOnStat: MockInstance = vi.spyOn(fs, 'stat');
-			spyOnStat.mockImplementationOnce((_: fs.PathLike, callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void) => callback(null, {} as fs.Stats));
-			const extensionState = new ExtensionState(extensionContext, onDidChangeGitExecutable.subscribe);
+			const spyOnStat: MockInstance = vi.spyOn(fs, "stat");
+			spyOnStat.mockImplementationOnce(
+				(
+					_: fs.PathLike,
+					callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void
+				) => callback(null, {} as fs.Stats)
+			);
+			const extensionState = new ExtensionState(
+				extensionContext,
+				onDidChangeGitExecutable.subscribe
+			);
 
 			// Run
 			const result = extensionState.isAvatarStorageAvailable();
 
 			// Assert
-			expect(spyOnStat.mock.calls[0][0]).toBe('/path/to/globalStorage/avatars');
+			expect(spyOnStat.mock.calls[0][0]).toBe("/path/to/globalStorage/avatars");
 			expect(result).toBe(true);
 
 			// Teardown
 			extensionState.dispose();
 		});
 
-		it('Should return TRUE if the avatar storage folder was successfully created', () => {
+		it("Should return TRUE if the avatar storage folder was successfully created", () => {
 			// Setup
-			(vi.spyOn(fs, 'stat') as MockInstance).mockImplementationOnce((_: fs.PathLike, callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void) => callback(new Error(), {} as fs.Stats));
-			const spyOnMkdir = vi.spyOn(fs, 'mkdir');
+			(vi.spyOn(fs, "stat") as MockInstance).mockImplementationOnce(
+				(
+					_: fs.PathLike,
+					callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void
+				) => callback(new Error(), {} as fs.Stats)
+			);
+			const spyOnMkdir = vi.spyOn(fs, "mkdir");
 			spyOnMkdir.mockImplementation((_, callback) => callback(null));
-			const extensionState = new ExtensionState(extensionContext, onDidChangeGitExecutable.subscribe);
+			const extensionState = new ExtensionState(
+				extensionContext,
+				onDidChangeGitExecutable.subscribe
+			);
 
 			// Run
 			const result = extensionState.isAvatarStorageAvailable();
 
 			// Assert
-			expect(spyOnMkdir.mock.calls[0][0]).toBe('/path/to/globalStorage');
-			expect(spyOnMkdir.mock.calls[1][0]).toBe('/path/to/globalStorage/avatars');
+			expect(spyOnMkdir.mock.calls[0][0]).toBe("/path/to/globalStorage");
+			expect(spyOnMkdir.mock.calls[1][0]).toBe("/path/to/globalStorage/avatars");
 			expect(result).toBe(true);
 
 			// Teardown
 			extensionState.dispose();
 		});
 
-		it('Should return TRUE if the avatar storage folder was created after the initial stat check', () => {
+		it("Should return TRUE if the avatar storage folder was created after the initial stat check", () => {
 			// Setup
-			(vi.spyOn(fs, 'stat') as MockInstance).mockImplementationOnce((_: fs.PathLike, callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void) => callback(new Error(), {} as fs.Stats));
-			const spyOnMkdir = vi.spyOn(fs, 'mkdir');
-			spyOnMkdir.mockImplementation((_, callback) => callback({ code: 'EEXIST' } as NodeJS.ErrnoException));
-			const extensionState = new ExtensionState(extensionContext, onDidChangeGitExecutable.subscribe);
+			(vi.spyOn(fs, "stat") as MockInstance).mockImplementationOnce(
+				(
+					_: fs.PathLike,
+					callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void
+				) => callback(new Error(), {} as fs.Stats)
+			);
+			const spyOnMkdir = vi.spyOn(fs, "mkdir");
+			spyOnMkdir.mockImplementation((_, callback) =>
+				callback({ code: "EEXIST" } as NodeJS.ErrnoException)
+			);
+			const extensionState = new ExtensionState(
+				extensionContext,
+				onDidChangeGitExecutable.subscribe
+			);
 
 			// Run
 			const result = extensionState.isAvatarStorageAvailable();
 
 			// Assert
-			expect(spyOnMkdir.mock.calls[0][0]).toBe('/path/to/globalStorage');
-			expect(spyOnMkdir.mock.calls[1][0]).toBe('/path/to/globalStorage/avatars');
+			expect(spyOnMkdir.mock.calls[0][0]).toBe("/path/to/globalStorage");
+			expect(spyOnMkdir.mock.calls[1][0]).toBe("/path/to/globalStorage/avatars");
 			expect(result).toBe(true);
 
 			// Teardown
 			extensionState.dispose();
 		});
 
-		it('Should return FALSE if the avatar storage folder could not be created', () => {
+		it("Should return FALSE if the avatar storage folder could not be created", () => {
 			// Setup
-			(vi.spyOn(fs, 'stat') as MockInstance).mockImplementationOnce((_: fs.PathLike, callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void) => callback(new Error(), {} as fs.Stats));
-			const spyOnMkdir = vi.spyOn(fs, 'mkdir');
+			(vi.spyOn(fs, "stat") as MockInstance).mockImplementationOnce(
+				(
+					_: fs.PathLike,
+					callback: (err: NodeJS.ErrnoException | null, stats: fs.Stats) => void
+				) => callback(new Error(), {} as fs.Stats)
+			);
+			const spyOnMkdir = vi.spyOn(fs, "mkdir");
 			spyOnMkdir.mockImplementation((_, callback) => callback({} as NodeJS.ErrnoException));
-			const extensionState = new ExtensionState(extensionContext, onDidChangeGitExecutable.subscribe);
+			const extensionState = new ExtensionState(
+				extensionContext,
+				onDidChangeGitExecutable.subscribe
+			);
 
 			// Run
 			const result = extensionState.isAvatarStorageAvailable();
 
 			// Assert
-			expect(spyOnMkdir.mock.calls[0][0]).toBe('/path/to/globalStorage');
-			expect(spyOnMkdir.mock.calls[1][0]).toBe('/path/to/globalStorage/avatars');
+			expect(spyOnMkdir.mock.calls[0][0]).toBe("/path/to/globalStorage");
+			expect(spyOnMkdir.mock.calls[1][0]).toBe("/path/to/globalStorage/avatars");
 			expect(result).toBe(false);
 
 			// Teardown
@@ -887,18 +1000,18 @@ describe('ExtensionState', () => {
 		});
 	});
 
-	describe('getAvatarStoragePath', () => {
-		it('Should return the avatar storage path', () => {
+	describe("getAvatarStoragePath", () => {
+		it("Should return the avatar storage path", () => {
 			// Run
 			const result = extensionState.getAvatarStoragePath();
 
 			// Assert
-			expect(result).toBe('/path/to/globalStorage/avatars');
+			expect(result).toBe("/path/to/globalStorage/avatars");
 		});
 	});
 
-	describe('getAvatarCache', () => {
-		it('Should return the stored avatar cache', () => {
+	describe("getAvatarCache", () => {
+		it("Should return the stored avatar cache", () => {
 			// Setup
 			const cache = {};
 			extensionContext.globalState.get.mockReturnValueOnce(cache);
@@ -907,67 +1020,75 @@ describe('ExtensionState', () => {
 			const result = extensionState.getAvatarCache();
 
 			// Assert
-			expect(extensionContext.globalState.get).toHaveBeenCalledWith('avatarCache', {});
+			expect(extensionContext.globalState.get).toHaveBeenCalledWith("avatarCache", {});
 			expect(result).toBe(cache);
 		});
 
-		it('Should return the default value if not defined', () => {
+		it("Should return the default value if not defined", () => {
 			// Setup
-			extensionContext.globalState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.globalState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getAvatarCache();
 
 			// Assert
-			expect(extensionContext.globalState.get).toHaveBeenCalledWith('avatarCache', {});
+			expect(extensionContext.globalState.get).toHaveBeenCalledWith("avatarCache", {});
 			expect(result).toStrictEqual({});
 		});
 	});
 
-	describe('saveAvatar', () => {
-		it('Should save the avatar to the avatar cache', () => {
+	describe("saveAvatar", () => {
+		it("Should save the avatar to the avatar cache", () => {
 			// Setup
-			const avatar = { image: 'name.jpg', timestamp: 0, identicon: false };
+			const avatar = { image: "name.jpg", timestamp: 0, identicon: false };
 			extensionContext.globalState.get.mockReturnValueOnce({});
 			extensionContext.globalState.update.mockResolvedValueOnce(null);
 
 			// Run
-			extensionState.saveAvatar('test@example.com', avatar);
+			extensionState.saveAvatar("test@example.com", avatar);
 
 			// Assert
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('avatarCache', { 'test@example.com': avatar });
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith("avatarCache", {
+				"test@example.com": avatar,
+			});
 		});
 	});
 
-	describe('removeAvatarFromCache', () => {
-		it('Should remove an avatar from the cache', () => {
+	describe("removeAvatarFromCache", () => {
+		it("Should remove an avatar from the cache", () => {
 			// Setup
-			const avatar = { image: 'name.jpg', timestamp: 0, identicon: false };
+			const avatar = { image: "name.jpg", timestamp: 0, identicon: false };
 			extensionContext.globalState.get.mockReturnValueOnce({
-				'test1@example.com': avatar,
-				'test2@example.com': avatar
+				"test1@example.com": avatar,
+				"test2@example.com": avatar,
 			});
 			extensionContext.globalState.update.mockResolvedValueOnce(null);
 
 			// Run
-			extensionState.removeAvatarFromCache('test1@example.com');
+			extensionState.removeAvatarFromCache("test1@example.com");
 
 			// Assert
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('avatarCache', { 'test2@example.com': avatar });
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith("avatarCache", {
+				"test2@example.com": avatar,
+			});
 		});
 	});
 
-	describe('clearAvatarCache', () => {
+	describe("clearAvatarCache", () => {
 		let spyOnReaddir: MockInstance, spyOnUnlink: MockInstance;
 		beforeAll(() => {
-			spyOnReaddir = vi.spyOn(fs, 'readdir');
-			spyOnUnlink = vi.spyOn(fs, 'unlink');
+			spyOnReaddir = vi.spyOn(fs, "readdir");
+			spyOnUnlink = vi.spyOn(fs, "unlink");
 		});
 
-		it('Should clear all avatars from the cache and delete all avatars that are currently stored on the file system', async () => {
+		it("Should clear all avatars from the cache and delete all avatars that are currently stored on the file system", async () => {
 			// Setup
 			extensionContext.globalState.update.mockResolvedValueOnce(null);
-			spyOnReaddir.mockImplementationOnce((_, callback) => callback(null, ['file1.jpg', 'file2.jpg']));
+			spyOnReaddir.mockImplementationOnce((_, callback) =>
+				callback(null, ["file1.jpg", "file2.jpg"])
+			);
 			spyOnUnlink.mockImplementationOnce((_, callback) => callback(null));
 			spyOnUnlink.mockImplementationOnce((_, callback) => callback(null));
 
@@ -976,31 +1097,49 @@ describe('ExtensionState', () => {
 
 			// Assert
 			expect(result).toBeNull();
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('avatarCache', {});
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith("avatarCache", {});
 			expect(spyOnReaddir).toHaveBeenCalledTimes(1);
-			expect(spyOnReaddir).toHaveBeenNthCalledWith(1, '/path/to/globalStorage/avatars', expect.anything());
+			expect(spyOnReaddir).toHaveBeenNthCalledWith(
+				1,
+				"/path/to/globalStorage/avatars",
+				expect.anything()
+			);
 			expect(spyOnUnlink).toHaveBeenCalledTimes(2);
-			expect(spyOnUnlink).toHaveBeenNthCalledWith(1, '/path/to/globalStorage/avatars/file1.jpg', expect.anything());
-			expect(spyOnUnlink).toHaveBeenNthCalledWith(2, '/path/to/globalStorage/avatars/file2.jpg', expect.anything());
+			expect(spyOnUnlink).toHaveBeenNthCalledWith(
+				1,
+				"/path/to/globalStorage/avatars/file1.jpg",
+				expect.anything()
+			);
+			expect(spyOnUnlink).toHaveBeenNthCalledWith(
+				2,
+				"/path/to/globalStorage/avatars/file2.jpg",
+				expect.anything()
+			);
 		});
 
-		it('Should skip deleting avatars on the file system if they could not be listed from the file system', async () => {
+		it("Should skip deleting avatars on the file system if they could not be listed from the file system", async () => {
 			// Setup
 			extensionContext.globalState.update.mockResolvedValueOnce(null);
-			spyOnReaddir.mockImplementationOnce((_, callback) => callback(new Error(), ['file1.jpg', 'file2.jpg']));
+			spyOnReaddir.mockImplementationOnce((_, callback) =>
+				callback(new Error(), ["file1.jpg", "file2.jpg"])
+			);
 
 			// Run
 			const result = await extensionState.clearAvatarCache();
 
 			// Assert
 			expect(result).toBeNull();
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('avatarCache', {});
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith("avatarCache", {});
 			expect(spyOnReaddir).toHaveBeenCalledTimes(1);
-			expect(spyOnReaddir).toHaveBeenNthCalledWith(1, '/path/to/globalStorage/avatars', expect.anything());
+			expect(spyOnReaddir).toHaveBeenNthCalledWith(
+				1,
+				"/path/to/globalStorage/avatars",
+				expect.anything()
+			);
 			expect(spyOnUnlink).toHaveBeenCalledTimes(0);
 		});
 
-		it('Shouldn\'t delete avatars on the file system if globalState.update rejects, and return the error message', async () => {
+		it("Shouldn't delete avatars on the file system if globalState.update rejects, and return the error message", async () => {
 			// Setup
 			extensionContext.globalState.update.mockRejectedValueOnce(null);
 
@@ -1008,290 +1147,332 @@ describe('ExtensionState', () => {
 			const result = await extensionState.clearAvatarCache();
 
 			// Assert
-			expect(result).toBe('Visual Studio Code was unable to save the Easy Graph Global State Memento.');
-			expect(extensionContext.globalState.update).toHaveBeenCalledWith('avatarCache', {});
+			expect(result).toBe(
+				"Visual Studio Code was unable to save the Easy Graph Global State Memento."
+			);
+			expect(extensionContext.globalState.update).toHaveBeenCalledWith("avatarCache", {});
 			expect(spyOnReaddir).not.toHaveBeenCalled();
 		});
 	});
 
-	describe('startCodeReview', () => {
-		it('Should store the code review (in a repository with no prior code reviews)', async () => {
+	describe("startCodeReview", () => {
+		it("Should store the code review (in a repository with no prior code reviews)", async () => {
 			// Setup
 			const codeReviews = {};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
-			const result = await extensionState.startCodeReview('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', ['file2.txt', 'file3.txt'], 'file1.txt');
+			const result = await extensionState.startCodeReview(
+				"/path/to/repo",
+				"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+				["file2.txt", "file3.txt"],
+				"file1.txt"
+			);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			});
 			expect(result).toStrictEqual({
 				codeReview: {
-					id: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+					id: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
 					lastActive: 1587559258000,
-					lastViewedFile: 'file1.txt',
-					remainingFiles: ['file2.txt', 'file3.txt']
+					lastViewedFile: "file1.txt",
+					remainingFiles: ["file2.txt", "file3.txt"],
 				},
-				error: null
+				error: null,
 			});
 		});
 
-		it('Should store the code review (in a repository with a prior code review)', async () => {
+		it("Should store the code review (in a repository with a prior code review)", async () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
-			const result = await extensionState.startCodeReview('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', ['file5.txt', 'file6.txt'], 'file4.txt');
+			const result = await extensionState.startCodeReview(
+				"/path/to/repo",
+				"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+				["file5.txt", "file6.txt"],
+				"file4.txt"
+			);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
 					},
-					'1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b': {
+					"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b": {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file4.txt',
-						remainingFiles: ['file5.txt', 'file6.txt']
-					}
-				}
+						lastViewedFile: "file4.txt",
+						remainingFiles: ["file5.txt", "file6.txt"],
+					},
+				},
 			});
 			expect(result).toStrictEqual({
 				codeReview: {
-					id: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					lastActive: 1587559258000,
-					lastViewedFile: 'file4.txt',
-					remainingFiles: ['file5.txt', 'file6.txt']
+					lastViewedFile: "file4.txt",
+					remainingFiles: ["file5.txt", "file6.txt"],
 				},
-				error: null
+				error: null,
 			});
 		});
 
-		it('Should return an error message when vscode is unable to store the code reviews', async () => {
+		it("Should return an error message when vscode is unable to store the code reviews", async () => {
 			// Setup
 			const codeReviews = {};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockRejectedValueOnce(null);
 
 			// Run
-			const result = await extensionState.startCodeReview('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', ['file2.txt', 'file3.txt'], 'file1.txt');
+			const result = await extensionState.startCodeReview(
+				"/path/to/repo",
+				"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+				["file2.txt", "file3.txt"],
+				"file1.txt"
+			);
 
 			// Assert
-			expect(result.error).toBe('Visual Studio Code was unable to save the Easy Graph Workspace State Memento.');
+			expect(result.error).toBe(
+				"Visual Studio Code was unable to save the Easy Graph Workspace State Memento."
+			);
 		});
 	});
 
-	describe('endCodeReview', () => {
-		it('Should store the updated code reviews, without the code review that was ended (no more code reviews in repo)', async () => {
+	describe("endCodeReview", () => {
+		it("Should store the updated code reviews, without the code review that was ended (no more code reviews in repo)", async () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
-			};
-			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
-			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
-
-			// Run
-			const result = await extensionState.endCodeReview('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2');
-
-			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {});
-			expect(result).toBe(null);
-		});
-
-		it('Should store the updated code reviews, without the code review that was ended (more code reviews in repo)', async () => {
-			// Setup
-			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
-						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
 					},
-					'1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b': {
-						lastActive: 1587559258000,
-						lastViewedFile: 'file4.txt',
-						remainingFiles: ['file5.txt', 'file6.txt']
-					}
-				}
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
-			const result = await extensionState.endCodeReview('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2');
+			const result = await extensionState.endCodeReview(
+				"/path/to/repo",
+				"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+			);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
-				'/path/to/repo': {
-					'1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b': {
-						lastActive: 1587559258000,
-						lastViewedFile: 'file4.txt',
-						remainingFiles: ['file5.txt', 'file6.txt']
-					}
-				}
-			});
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {});
 			expect(result).toBe(null);
 		});
 
-		it('Should not make changes to the stored code reviews if the code review that was ended no longer exists', async () => {
+		it("Should store the updated code reviews, without the code review that was ended (more code reviews in repo)", async () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+					"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b": {
+						lastActive: 1587559258000,
+						lastViewedFile: "file4.txt",
+						remainingFiles: ["file5.txt", "file6.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
-			const result = await extensionState.endCodeReview('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+			const result = await extensionState.endCodeReview(
+				"/path/to/repo",
+				"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+			);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
+				"/path/to/repo": {
+					"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b": {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file4.txt",
+						remainingFiles: ["file5.txt", "file6.txt"],
+					},
+				},
 			});
 			expect(result).toBe(null);
 		});
 
-		it('Should return an error message when vscode is unable to store the code reviews', async () => {
+		it("Should not make changes to the stored code reviews if the code review that was ended no longer exists", async () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
+			};
+			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
+			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
+
+			// Run
+			const result = await extensionState.endCodeReview(
+				"/path/to/repo",
+				"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+			);
+
+			// Assert
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
+						lastActive: 1587559258000,
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
+			});
+			expect(result).toBe(null);
+		});
+
+		it("Should return an error message when vscode is unable to store the code reviews", async () => {
+			// Setup
+			const codeReviews = {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
+						lastActive: 1587559258000,
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockRejectedValueOnce(null);
 
 			// Run
-			const result = await extensionState.endCodeReview('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2');
+			const result = await extensionState.endCodeReview(
+				"/path/to/repo",
+				"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+			);
 
 			// Assert
-			expect(result).toBe('Visual Studio Code was unable to save the Easy Graph Workspace State Memento.');
+			expect(result).toBe(
+				"Visual Studio Code was unable to save the Easy Graph Workspace State Memento."
+			);
 		});
 	});
 
-	describe('getCodeReview', () => {
-		it('Should return the code review, and update its last active timestamp', () => {
+	describe("getCodeReview", () => {
+		it("Should return the code review, and update its last active timestamp", () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559257000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
 			// Run
-			const result = extensionState.getCodeReview('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2');
+			const result = extensionState.getCodeReview(
+				"/path/to/repo",
+				"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+			);
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			});
 			expect(result).toStrictEqual({
-				id: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+				id: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
 				lastActive: 1587559258000,
-				lastViewedFile: 'file1.txt',
-				remainingFiles: ['file2.txt', 'file3.txt']
+				lastViewedFile: "file1.txt",
+				remainingFiles: ["file2.txt", "file3.txt"],
 			});
 		});
 
-		it('Should return NULL if no code review could be found in the specified repository', () => {
+		it("Should return NULL if no code review could be found in the specified repository", () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559257000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 
 			// Run
-			const result = extensionState.getCodeReview('/path/to/repo1', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2');
+			const result = extensionState.getCodeReview(
+				"/path/to/repo1",
+				"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+			);
 
 			// Assert
 			expect(result).toBe(null);
 		});
 
-		it('Should return NULL if no code review could be found with the specified id', () => {
+		it("Should return NULL if no code review could be found with the specified id", () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559257000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 
 			// Run
-			const result = extensionState.getCodeReview('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+			const result = extensionState.getCodeReview(
+				"/path/to/repo",
+				"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+			);
 
 			// Assert
 			expect(result).toBe(null);
 		});
 	});
 
-	describe('updateCodeReview', () => {
-		const repo = '/path/to/repo';
-		const id = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+	describe("updateCodeReview", () => {
+		const repo = "/path/to/repo";
+		const id = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
 		const startTime = 1587559257000;
 		const endTime = startTime + 1000;
 
@@ -1300,147 +1481,179 @@ describe('ExtensionState', () => {
 				[repo]: {
 					[id]: {
 						lastActive: startTime,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 		});
 
-		it('Should update the reviewed files and change the last viewed file', async () => {
+		it("Should update the reviewed files and change the last viewed file", async () => {
 			// Run
-			const result = await extensionState.updateCodeReview(repo, id, ['file3.txt'], 'file2.txt');
+			const result = await extensionState.updateCodeReview(
+				repo,
+				id,
+				["file3.txt"],
+				"file2.txt"
+			);
 
 			// Asset
 			expect(result).toBeNull();
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
 				[repo]: {
 					[id]: {
 						lastActive: endTime,
-						lastViewedFile: 'file2.txt',
-						remainingFiles: ['file3.txt']
-					}
-				}
+						lastViewedFile: "file2.txt",
+						remainingFiles: ["file3.txt"],
+					},
+				},
 			});
 		});
 
-		it('Should update the reviewed files without changing the last viewed file', async () => {
+		it("Should update the reviewed files without changing the last viewed file", async () => {
 			// Run
-			const result = await extensionState.updateCodeReview(repo, id, ['file3.txt'], null);
+			const result = await extensionState.updateCodeReview(repo, id, ["file3.txt"], null);
 
 			// Assert
 			expect(result).toBeNull();
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
 				[repo]: {
 					[id]: {
 						lastActive: endTime,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file3.txt"],
+					},
+				},
 			});
 		});
 
-		it('Should update the not reviewed files without changing the last viewed file', async () => {
+		it("Should update the not reviewed files without changing the last viewed file", async () => {
 			// Run
-			const result = await extensionState.updateCodeReview(repo, id, ['file2.txt', 'file3.txt', 'file4.txt'], null);
+			const result = await extensionState.updateCodeReview(
+				repo,
+				id,
+				["file2.txt", "file3.txt", "file4.txt"],
+				null
+			);
 
 			// Assert
 			expect(result).toBeNull();
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
 				[repo]: {
 					[id]: {
 						lastActive: endTime,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt', 'file4.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt", "file4.txt"],
+					},
+				},
 			});
 		});
 
-		it('Should set the last viewed file', async () => {
+		it("Should set the last viewed file", async () => {
 			// Run
-			const result = await extensionState.updateCodeReview(repo, id, ['file2.txt', 'file3.txt'], 'file2.txt');
+			const result = await extensionState.updateCodeReview(
+				repo,
+				id,
+				["file2.txt", "file3.txt"],
+				"file2.txt"
+			);
 
 			// Assert
 			expect(result).toBeNull();
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
 				[repo]: {
 					[id]: {
 						lastActive: endTime,
-						lastViewedFile: 'file2.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file2.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			});
 		});
 
-		it('Should remove the code review the last file in it has been reviewed', async () => {
+		it("Should remove the code review the last file in it has been reviewed", async () => {
 			// Run
 			const result = await extensionState.updateCodeReview(repo, id, [], null);
 
 			// Assert
 			expect(result).toBeNull();
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {});
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {});
 		});
 
-		it('Shouldn\'t change the state if no code review could be found in the specified repository', async () => {
+		it("Shouldn't change the state if no code review could be found in the specified repository", async () => {
 			// Run
-			const result = await extensionState.updateCodeReview(repo + '1', id, ['file3.txt'], null);
+			const result = await extensionState.updateCodeReview(
+				repo + "1",
+				id,
+				["file3.txt"],
+				null
+			);
 
 			// Assert
-			expect(result).toBe('The Code Review could not be found.');
+			expect(result).toBe("The Code Review could not be found.");
 			expect(extensionContext.workspaceState.update).toHaveBeenCalledTimes(0);
 		});
 
-		it('Shouldn\'t change the state if no code review could be found with the specified id', async () => {
+		it("Shouldn't change the state if no code review could be found with the specified id", async () => {
 			// Run
-			const result = await extensionState.updateCodeReview(repo, id + '1', ['file3.txt'], null);
+			const result = await extensionState.updateCodeReview(
+				repo,
+				id + "1",
+				["file3.txt"],
+				null
+			);
 
 			// Assert
-			expect(result).toBe('The Code Review could not be found.');
+			expect(result).toBe("The Code Review could not be found.");
 			expect(extensionContext.workspaceState.update).toHaveBeenCalledTimes(0);
 		});
 
-		it('Should return an error message when workspaceState.update rejects', async () => {
+		it("Should return an error message when workspaceState.update rejects", async () => {
 			// Setup
 			extensionContext.workspaceState.update.mockReset();
 			extensionContext.workspaceState.update.mockRejectedValueOnce(null);
 
 			// Run
-			const result = await extensionState.updateCodeReview(repo, id, ['file3.txt'], 'file2.txt');
+			const result = await extensionState.updateCodeReview(
+				repo,
+				id,
+				["file3.txt"],
+				"file2.txt"
+			);
 
 			// Asset
-			expect(result).toBe('Visual Studio Code was unable to save the Easy Graph Workspace State Memento.');
+			expect(result).toBe(
+				"Visual Studio Code was unable to save the Easy Graph Workspace State Memento."
+			);
 		});
 	});
 
-	describe('expireOldCodeReviews', () => {
-		it('Should delete all code reviews that have expired', () => {
+	describe("expireOldCodeReviews", () => {
+		it("Should delete all code reviews that have expired", () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo1': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo1": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
 					},
-					'1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b': {
+					"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b": {
 						lastActive: 0,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
 				},
-				'/path/to/repo2': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo2": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 0,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
@@ -1449,39 +1662,39 @@ describe('ExtensionState', () => {
 			extensionState.expireOldCodeReviews();
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {
-				'/path/to/repo1': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
+				"/path/to/repo1": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			});
 		});
 
-		it('Shouldn\'t make any changes when no repositories have expired', () => {
+		it("Shouldn't make any changes when no repositories have expired", () => {
 			// Setup
 			const codeReviews = {
-				'/path/to/repo1': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo1": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
 					},
-					'1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b': {
+					"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b": {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
 				},
-				'/path/to/repo2': {
-					'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2': {
+				"/path/to/repo2": {
+					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
 						lastActive: 1587559258000,
-						lastViewedFile: 'file1.txt',
-						remainingFiles: ['file2.txt', 'file3.txt']
-					}
-				}
+						lastViewedFile: "file1.txt",
+						remainingFiles: ["file2.txt", "file3.txt"],
+					},
+				},
 			};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
 
@@ -1493,8 +1706,8 @@ describe('ExtensionState', () => {
 		});
 	});
 
-	describe('endAllWorkspaceCodeReviews', () => {
-		it('Should store the last active repository', () => {
+	describe("endAllWorkspaceCodeReviews", () => {
+		it("Should store the last active repository", () => {
 			// Setup
 			extensionContext.workspaceState.update.mockResolvedValueOnce(null);
 
@@ -1502,12 +1715,12 @@ describe('ExtensionState', () => {
 			extensionState.endAllWorkspaceCodeReviews();
 
 			// Assert
-			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith('codeReviews', {});
+			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {});
 		});
 	});
 
-	describe('getCodeReviews', () => {
-		it('Should return the stored code reviews', () => {
+	describe("getCodeReviews", () => {
+		it("Should return the stored code reviews", () => {
 			// Setup
 			const codeReviews = {};
 			extensionContext.workspaceState.get.mockReturnValueOnce(codeReviews);
@@ -1516,19 +1729,21 @@ describe('ExtensionState', () => {
 			const result = extensionState.getCodeReviews();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('codeReviews', {});
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith("codeReviews", {});
 			expect(result).toBe(codeReviews);
 		});
 
-		it('Should return the default value if not defined', () => {
+		it("Should return the default value if not defined", () => {
 			// Setup
-			extensionContext.workspaceState.get.mockImplementationOnce((_, defaultValue) => defaultValue);
+			extensionContext.workspaceState.get.mockImplementationOnce(
+				(_, defaultValue) => defaultValue
+			);
 
 			// Run
 			const result = extensionState.getCodeReviews();
 
 			// Assert
-			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith('codeReviews', {});
+			expect(extensionContext.workspaceState.get).toHaveBeenCalledWith("codeReviews", {});
 			expect(result).toStrictEqual({});
 		});
 	});

@@ -48,13 +48,13 @@ export interface GitCommitDetails {
 }
 
 export const enum GitSignatureStatus {
-	GoodAndValid = 'G',
-	GoodWithUnknownValidity = 'U',
-	GoodButExpired = 'X',
-	GoodButMadeByExpiredKey = 'Y',
-	GoodButMadeByRevokedKey = 'R',
-	CannotBeChecked = 'E',
-	Bad = 'B'
+	GoodAndValid = "G",
+	GoodWithUnknownValidity = "U",
+	GoodButExpired = "X",
+	GoodButMadeByExpiredKey = "Y",
+	GoodButMadeByRevokedKey = "R",
+	CannotBeChecked = "E",
+	Bad = "B",
 }
 
 export interface GitSignature {
@@ -64,9 +64,9 @@ export interface GitSignature {
 }
 
 export const enum GitConfigLocation {
-	Local = 'local',
-	Global = 'global',
-	System = 'system'
+	Local = "local",
+	Global = "global",
+	System = "system",
 }
 
 export interface GitFileChange {
@@ -78,17 +78,17 @@ export interface GitFileChange {
 }
 
 export const enum GitFileStatus {
-	Added = 'A',
-	Modified = 'M',
-	Deleted = 'D',
-	Renamed = 'R',
-	Untracked = 'U'
+	Added = "A",
+	Modified = "M",
+	Deleted = "D",
+	Renamed = "R",
+	Untracked = "U",
 }
 
 export const enum GitPushBranchMode {
-	Normal = '',
-	Force = 'force',
-	ForceWithLease = 'force-with-lease'
+	Normal = "",
+	Force = "force",
+	ForceWithLease = "force-with-lease",
 }
 
 export interface GitRepoConfig {
@@ -99,14 +99,8 @@ export interface GitRepoConfig {
 	readonly pushDefault: string | null;
 	readonly remotes: ReadonlyArray<GitRepoSettingsRemote>;
 	readonly user: {
-		readonly name: {
-			readonly local: string | null,
-			readonly global: string | null
-		},
-		readonly email: {
-			readonly local: string | null,
-			readonly global: string | null
-		}
+		readonly name: { readonly local: string | null; readonly global: string | null };
+		readonly email: { readonly local: string | null; readonly global: string | null };
 	};
 }
 
@@ -115,7 +109,7 @@ export interface ActionedUser {
 	name: string;
 	email: string;
 	readonly id?: string; // Author filter identity
-};
+}
 export interface GitRepoConfigBranch {
 	readonly pushRemote: string | null;
 	readonly remote: string | null;
@@ -129,9 +123,9 @@ export interface GitRepoSettingsRemote {
 }
 
 export const enum GitResetMode {
-	Soft = 'soft',
-	Mixed = 'mixed',
-	Hard = 'hard'
+	Soft = "soft",
+	Mixed = "mixed",
+	Hard = "hard",
 }
 
 export interface GitStash {
@@ -153,7 +147,6 @@ export interface GitTagDetails {
 	readonly message: string;
 	readonly signature: GitSignature | null;
 }
-
 
 /* Git Repo State */
 
@@ -194,7 +187,7 @@ export const enum PullRequestProvider {
 	Bitbucket,
 	Custom,
 	GitHub,
-	GitLab
+	GitLab,
 }
 
 interface PullRequestConfigBuiltIn extends PullRequestConfigBase {
@@ -204,10 +197,7 @@ interface PullRequestConfigBuiltIn extends PullRequestConfigBase {
 
 interface PullRequestConfigCustom extends PullRequestConfigBase {
 	readonly provider: PullRequestProvider.Custom;
-	readonly custom: {
-		readonly name: string,
-		readonly templateUrl: string
-	};
+	readonly custom: { readonly name: string; readonly templateUrl: string };
 }
 
 export type PullRequestConfig = PullRequestConfigBuiltIn | PullRequestConfigCustom;
@@ -242,7 +232,6 @@ export interface GitRepoState {
 	isCdvSummaryHidden: boolean;
 }
 
-
 /* Git Graph View Types */
 
 export interface GitGraphViewInitialState {
@@ -276,7 +265,7 @@ export interface GitGraphViewConfig {
 	readonly graph: GraphConfig;
 	readonly includeCommitsMentionedByReflogs: boolean;
 	readonly initialLoadCommits: number;
-	readonly keybindings: KeybindingConfig
+	readonly keybindings: KeybindingConfig;
 	readonly loadMoreCommits: number;
 	readonly loadMoreCommitsAutomatically: boolean;
 	readonly markdown: boolean;
@@ -321,7 +310,7 @@ export interface CommitDetailsViewConfig {
 export interface GraphConfig {
 	readonly colours: ReadonlyArray<string>;
 	readonly style: GraphStyle;
-	readonly grid: { x: number, y: number, offsetX: number, offsetY: number, expandY: number };
+	readonly grid: { x: number; y: number; offsetX: number; offsetY: number; expandY: number };
 	readonly uncommittedChanges: GraphUncommittedChangesStyle;
 }
 
@@ -330,20 +319,20 @@ export interface KeybindingConfig {
 }
 
 export const enum KeybindingModifier {
-	CtrlOrCmd = 'ctrlOrCmd',
-	Ctrl = 'ctrl',
-	Cmd = 'cmd'
+	CtrlOrCmd = "ctrlOrCmd",
+	Ctrl = "ctrl",
+	Cmd = "cmd",
 }
 
 export type LoadGitGraphViewTo = {
-	readonly repo: string,
+	readonly repo: string;
 	readonly commitDetails?: {
-		readonly commitHash: string,
-		readonly compareWithHash: string | null
-	},
-	readonly runCommandOnLoad?: 'fetch',
-	readonly pathFilter?: string | readonly string[],
-	readonly scrollToCommit?: string // Scroll to (and flash) this commit, loading more commits if needed
+		readonly commitHash: string;
+		readonly compareWithHash: string | null;
+	};
+	readonly runCommandOnLoad?: "fetch";
+	readonly pathFilter?: string | readonly string[];
+	readonly scrollToCommit?: string; // Scroll to (and flash) this commit, loading more commits if needed
 } | null;
 
 export interface MuteCommitsConfig {
@@ -363,7 +352,6 @@ export interface ReferenceLabelsConfig {
 	readonly tagLabelsOnRight: boolean;
 }
 
-
 /* Extension Settings Types */
 
 /**
@@ -373,29 +361,28 @@ export interface ReferenceLabelsConfig {
  * - reflog: Commits only mentioned by reflogs
  * - dangling: Commits in the object database that no reference reaches, ignoring reflogs (e.g. of deleted branches & dropped stashes)
  */
-export type RepoScope = 'local' | 'remote' | 'reflog' | 'dangling';
+export type RepoScope = "local" | "remote" | "reflog" | "dangling";
 
 /**
  * An option of the Scope dropdown: 'all' => every scope.
  */
-export type RepoScopeOption = 'all' | RepoScope;
+export type RepoScopeOption = "all" | RepoScope;
 
 export const enum BooleanOverride {
 	Default,
 	Enabled,
-	Disabled
+	Disabled,
 }
 
 export const enum CommitDetailsViewLocation {
 	Inline,
-	DockedToBottom
+	DockedToBottom,
 }
 
-
 export const enum CommitOrdering {
-	Date = 'date',
-	AuthorDate = 'author-date',
-	Topological = 'topo'
+	Date = "date",
+	AuthorDate = "author-date",
+	Topological = "topo",
 }
 
 export interface ContextMenuActionsVisibility {
@@ -528,12 +515,12 @@ export const enum DateFormatType {
 	DateAndTime,
 	DateOnly,
 	Relative,
-	Custom
+	Custom,
 }
 
 export const enum DateType {
 	Author,
-	Commit
+	Commit,
 }
 
 export interface DefaultColumnVisibility {
@@ -545,7 +532,7 @@ export interface DefaultColumnVisibility {
 /**
  * The columns that the Find Widget searches. "Description" covers the commit message and the branch, tag & stash labels.
  */
-export type FindSearchColumn = 'Description' | 'Date' | 'Author' | 'Commit';
+export type FindSearchColumn = "Description" | "Date" | "Author" | "Commit";
 
 export interface ToolbarButtonVisibility {
 	readonly display: boolean;
@@ -554,105 +541,72 @@ export interface ToolbarButtonVisibility {
 }
 
 export interface DialogDefaults {
-	readonly addTag: {
-		readonly pushToRemote: boolean,
-		readonly type: TagType
-	};
-	readonly applyStash: {
-		readonly reinstateIndex: boolean
-	};
-	readonly cherryPick: {
-		readonly noCommit: boolean,
-		readonly recordOrigin: boolean
-	};
-	readonly createBranch: {
-		readonly checkout: boolean
-	};
-	readonly deleteBranch: {
-		readonly forceDelete: boolean,
-		readonly deleteOnRemote: boolean
-	};
-	readonly fetchIntoLocalBranch: {
-		readonly forceFetch: boolean
-	};
-	readonly general: {
-		readonly referenceInputSpaceSubstitution: string | null
-	};
+	readonly addTag: { readonly pushToRemote: boolean; readonly type: TagType };
+	readonly applyStash: { readonly reinstateIndex: boolean };
+	readonly cherryPick: { readonly noCommit: boolean; readonly recordOrigin: boolean };
+	readonly createBranch: { readonly checkout: boolean };
+	readonly deleteBranch: { readonly forceDelete: boolean; readonly deleteOnRemote: boolean };
+	readonly fetchIntoLocalBranch: { readonly forceFetch: boolean };
+	readonly general: { readonly referenceInputSpaceSubstitution: string | null };
 	readonly merge: {
-		readonly noCommit: boolean,
-		readonly allowUnrelatedHistories: boolean,
-		readonly squash: boolean
+		readonly noCommit: boolean;
+		readonly allowUnrelatedHistories: boolean;
+		readonly squash: boolean;
 	};
-	readonly popStash: {
-		readonly reinstateIndex: boolean
-	};
-	readonly pullBranch: {
-		readonly squash: boolean
-	};
-	readonly pushBranch: {
-		readonly mode: GitPushBranchMode
-	};
-	readonly rebase: {
-		readonly ignoreDate: boolean,
-		readonly interactive: boolean
-	};
-	readonly resetCommit: {
-		readonly mode: GitResetMode
-	};
-	readonly resetUncommitted: {
-		readonly mode: Exclude<GitResetMode, GitResetMode.Soft>
-	};
-	readonly stashUncommittedChanges: {
-		readonly includeUntracked: boolean
-	};
+	readonly popStash: { readonly reinstateIndex: boolean };
+	readonly pullBranch: { readonly squash: boolean };
+	readonly pushBranch: { readonly mode: GitPushBranchMode };
+	readonly rebase: { readonly ignoreDate: boolean; readonly interactive: boolean };
+	readonly resetCommit: { readonly mode: GitResetMode };
+	readonly resetUncommitted: { readonly mode: Exclude<GitResetMode, GitResetMode.Soft> };
+	readonly stashUncommittedChanges: { readonly includeUntracked: boolean };
 }
 
 export const enum FileViewType {
 	Default,
 	Tree,
-	List
+	List,
 }
 
 export const enum GraphStyle {
 	Rounded,
-	Angular
+	Angular,
 }
 
 export const enum GraphUncommittedChangesStyle {
 	OpenCircleAtTheUncommittedChanges,
-	OpenCircleAtTheCheckedOutCommit
+	OpenCircleAtTheCheckedOutCommit,
 }
 
 export const enum RefLabelAlignment {
 	Normal,
 	BranchesOnLeftAndTagsOnRight,
-	BranchesAlignedToGraphAndTagsOnRight
+	BranchesAlignedToGraphAndTagsOnRight,
 }
 
 export const enum RepoCommitOrdering {
-	Default = 'default',
-	Date = 'date',
-	AuthorDate = 'author-date',
-	Topological = 'topo'
+	Default = "default",
+	Date = "date",
+	AuthorDate = "author-date",
+	Topological = "topo",
 }
 
 export const enum RepoDropdownOrder {
 	FullPath,
 	Name,
-	WorkspaceFullPath
+	WorkspaceFullPath,
 }
 
 export const enum SquashMessageFormat {
 	Default,
 	GitSquashMsg,
-	BranchAndCommitSubjects
+	BranchAndCommitSubjects,
 }
 
 export const enum TagType {
 	Annotated,
-	Lightweight
+	Lightweight,
 }
-
 
 /* Base Interfaces for Request / Response Messages */
 
@@ -675,24 +629,24 @@ export interface ResponseWithMultiErrorInfo extends BaseMessage {
 export type ErrorInfo = string | null; // null => no error, otherwise => error message
 
 export const enum ErrorInfoExtensionPrefix {
-	PushTagCommitNotOnRemote = 'VSCODE_GIT_GRAPH:PUSH_TAG:COMMIT_NOT_ON_REMOTE:'
+	PushTagCommitNotOnRemote = "VSCODE_GIT_GRAPH:PUSH_TAG:COMMIT_NOT_ON_REMOTE:",
 }
 
 /* Request / Response Messages */
 
 export interface RequestAddRemote extends RepoRequest {
-	readonly command: 'addRemote';
+	readonly command: "addRemote";
 	readonly name: string;
 	readonly url: string;
 	readonly pushUrl: string | null;
 	readonly fetch: boolean;
 }
 export interface ResponseAddRemote extends ResponseWithErrorInfo {
-	readonly command: 'addRemote';
+	readonly command: "addRemote";
 }
 
 export interface RequestAddTag extends RepoRequest {
-	readonly command: 'addTag';
+	readonly command: "addTag";
 	readonly commitHash: string;
 	readonly tagName: string;
 	readonly type: TagType;
@@ -702,7 +656,7 @@ export interface RequestAddTag extends RepoRequest {
 	readonly force: boolean;
 }
 export interface ResponseAddTag extends ResponseWithMultiErrorInfo {
-	readonly command: 'addTag';
+	readonly command: "addTag";
 	readonly repo: string;
 	readonly tagName: string;
 	readonly pushToRemote: string | null;
@@ -710,27 +664,27 @@ export interface ResponseAddTag extends ResponseWithMultiErrorInfo {
 }
 
 export interface RequestApplyStash extends RepoRequest {
-	readonly command: 'applyStash';
+	readonly command: "applyStash";
 	readonly selector: string;
 	readonly stashHash: string;
 	readonly reinstateIndex: boolean;
 }
 export interface ResponseApplyStash extends ResponseWithErrorInfo {
-	readonly command: 'applyStash';
+	readonly command: "applyStash";
 }
 
 export interface RequestBranchFromStash extends RepoRequest {
-	readonly command: 'branchFromStash';
+	readonly command: "branchFromStash";
 	readonly selector: string;
 	readonly stashHash: string;
 	readonly branchName: string;
 }
 export interface ResponseBranchFromStash extends ResponseWithErrorInfo {
-	readonly command: 'branchFromStash';
+	readonly command: "branchFromStash";
 }
 
 export interface RequestCheckoutBranch extends RepoRequest {
-	readonly command: 'checkoutBranch';
+	readonly command: "checkoutBranch";
 	readonly branchName: string;
 	readonly remoteBranch: string | null;
 	readonly pullAfterwards: {
@@ -743,26 +697,23 @@ export interface RequestCheckoutBranch extends RepoRequest {
 	readonly stashFirst?: boolean; // Stash the uncommitted changes before checking out
 }
 export interface ResponseCheckoutBranch extends ResponseWithMultiErrorInfo {
-	readonly command: 'checkoutBranch';
-	readonly pullAfterwards: {
-		readonly branchName: string;
-		readonly remote: string;
-	} | null; // NULL => Don't pull after checking out
+	readonly command: "checkoutBranch";
+	readonly pullAfterwards: { readonly branchName: string; readonly remote: string } | null; // NULL => Don't pull after checking out
 	readonly request: RequestCheckoutBranch;
 }
 
 export interface RequestCheckoutCommit extends RepoRequest {
-	readonly command: 'checkoutCommit';
+	readonly command: "checkoutCommit";
 	readonly commitHash: string;
 	readonly stashFirst?: boolean; // Stash the uncommitted changes before checking out
 }
 export interface ResponseCheckoutCommit extends ResponseWithErrorInfo {
-	readonly command: 'checkoutCommit';
+	readonly command: "checkoutCommit";
 	readonly request: RequestCheckoutCommit;
 }
 
 export interface RequestCherrypickCommit extends RepoRequest {
-	readonly command: 'cherrypickCommit';
+	readonly command: "cherrypickCommit";
 	readonly commitHash: string;
 	readonly parentIndex: number;
 	readonly recordOrigin: boolean;
@@ -770,24 +721,24 @@ export interface RequestCherrypickCommit extends RepoRequest {
 	readonly allowEmpty?: boolean;
 }
 export interface ResponseCherrypickCommit extends ResponseWithMultiErrorInfo {
-	readonly command: 'cherrypickCommit';
+	readonly command: "cherrypickCommit";
 }
 
 export interface RequestCleanUntrackedFiles extends RepoRequest {
-	readonly command: 'cleanUntrackedFiles';
+	readonly command: "cleanUntrackedFiles";
 	readonly directories: boolean;
 }
 export interface ResponseCleanUntrackedFiles extends ResponseWithErrorInfo {
-	readonly command: 'cleanUntrackedFiles';
+	readonly command: "cleanUntrackedFiles";
 }
 
 export interface RequestLoadCommitParents extends RepoRequest {
-	readonly command: 'loadCommitParents';
+	readonly command: "loadCommitParents";
 	readonly commitHash: string;
 	readonly requestId: number;
 }
 export interface ResponseLoadCommitParents extends BaseMessage {
-	readonly command: 'loadCommitParents';
+	readonly command: "loadCommitParents";
 	readonly repo: string;
 	readonly commitHash: string;
 	readonly requestId: number;
@@ -795,7 +746,7 @@ export interface ResponseLoadCommitParents extends BaseMessage {
 }
 
 export interface RequestCommitDetails extends RepoRequest {
-	readonly command: 'commitDetails';
+	readonly command: "commitDetails";
 	readonly requestId: number;
 	readonly commitHash: string;
 	readonly hasParents: boolean;
@@ -807,7 +758,7 @@ export interface RequestCommitDetails extends RepoRequest {
 export interface ResponseCommitDetails extends ResponseWithErrorInfo {
 	readonly repo: string;
 	readonly uncommittedGroup: UncommittedGroup;
-	readonly command: 'commitDetails';
+	readonly command: "commitDetails";
 	readonly requestId: number;
 	readonly commitDetails: GitCommitDetails | null;
 	readonly avatar: string | null;
@@ -818,10 +769,10 @@ export interface ResponseCommitDetails extends ResponseWithErrorInfo {
 /**
  * The groups of uncommitted changes that can be displayed in the Commit Details View.
  */
-export type UncommittedGroup = 'all' | 'staged' | 'unstaged';
+export type UncommittedGroup = "all" | "staged" | "unstaged";
 
 export interface RequestCompareCommits extends RepoRequest {
-	readonly command: 'compareCommits';
+	readonly command: "compareCommits";
 	readonly commitHash: string;
 	readonly compareWithHash: string;
 	readonly fromHash: string;
@@ -829,7 +780,7 @@ export interface RequestCompareCommits extends RepoRequest {
 	readonly refresh: boolean;
 }
 export interface ResponseCompareCommits extends ResponseWithErrorInfo {
-	readonly command: 'compareCommits';
+	readonly command: "compareCommits";
 	readonly commitHash: string;
 	readonly compareWithHash: string;
 	readonly fileChanges: ReadonlyArray<GitFileChange>;
@@ -838,63 +789,63 @@ export interface ResponseCompareCommits extends ResponseWithErrorInfo {
 }
 
 export interface RequestCopyFilePath extends RepoRequest {
-	readonly command: 'copyFilePath';
+	readonly command: "copyFilePath";
 	readonly filePath: string;
 	readonly absolute: boolean;
 }
 export interface ResponseCopyFilePath extends ResponseWithErrorInfo {
-	readonly command: 'copyFilePath';
+	readonly command: "copyFilePath";
 }
 
 export interface RequestCopyToClipboard extends BaseMessage {
-	readonly command: 'copyToClipboard';
+	readonly command: "copyToClipboard";
 	readonly type: string;
 	readonly data: string;
 }
 export interface ResponseCopyToClipboard extends ResponseWithErrorInfo {
-	readonly command: 'copyToClipboard';
+	readonly command: "copyToClipboard";
 	readonly type: string;
 }
 
 export interface RequestCreateArchive extends RepoRequest {
-	readonly command: 'createArchive';
+	readonly command: "createArchive";
 	readonly ref: string;
 }
 export interface ResponseCreateArchive extends ResponseWithErrorInfo {
-	readonly command: 'createArchive';
+	readonly command: "createArchive";
 }
 
 export interface RequestSavePatch extends RepoRequest {
-	readonly command: 'savePatch';
+	readonly command: "savePatch";
 	readonly commitHashes: ReadonlyArray<string>; // Ordered newest to oldest
 }
 export interface ResponseSavePatch extends ResponseWithErrorInfo {
-	readonly command: 'savePatch';
+	readonly command: "savePatch";
 }
 
-export type ApplyPatchMode = 'am' | 'apply' | 'applyIndex';
+export type ApplyPatchMode = "am" | "apply" | "applyIndex";
 export interface RequestApplyPatch extends RepoRequest {
-	readonly command: 'applyPatch';
+	readonly command: "applyPatch";
 	readonly mode: ApplyPatchMode;
 	readonly threeWay: boolean;
 }
 export interface ResponseApplyPatch extends ResponseWithErrorInfo {
-	readonly command: 'applyPatch';
+	readonly command: "applyPatch";
 }
 
 export interface RequestCreateBranch extends RepoRequest {
-	readonly command: 'createBranch';
+	readonly command: "createBranch";
 	readonly commitHash: string;
 	readonly branchName: string;
 	readonly checkout: boolean;
 	readonly force: boolean;
 }
 export interface ResponseCreateBranch extends ResponseWithMultiErrorInfo {
-	readonly command: 'createBranch';
+	readonly command: "createBranch";
 }
 
 export interface RequestCreatePullRequest extends RepoRequest {
-	readonly command: 'createPullRequest';
+	readonly command: "createPullRequest";
 	readonly config: PullRequestConfig;
 	readonly sourceRemote: string;
 	readonly sourceOwner: string;
@@ -903,107 +854,107 @@ export interface RequestCreatePullRequest extends RepoRequest {
 	readonly push: boolean;
 }
 export interface ResponseCreatePullRequest extends ResponseWithMultiErrorInfo {
-	readonly command: 'createPullRequest';
+	readonly command: "createPullRequest";
 	readonly push: boolean;
 }
 
 export interface RequestDeleteBranch extends RepoRequest {
-	readonly command: 'deleteBranch';
+	readonly command: "deleteBranch";
 	readonly branchName: string;
 	readonly forceDelete: boolean;
 	readonly deleteOnRemotes: ReadonlyArray<string>;
 }
 export interface ResponseDeleteBranch extends ResponseWithMultiErrorInfo {
-	readonly command: 'deleteBranch';
+	readonly command: "deleteBranch";
 	readonly repo: string;
 	readonly branchName: string;
 	readonly deleteOnRemotes: ReadonlyArray<string>;
 }
 
 export interface RequestDeleteBranches extends RepoRequest {
-	readonly command: 'deleteBranches';
+	readonly command: "deleteBranches";
 	readonly branchNames: ReadonlyArray<string>;
 	readonly forceDelete: boolean;
 	readonly deleteOnRemotes: { readonly [branchName: string]: ReadonlyArray<string> }; // The remotes to also delete each branch on
 }
 export interface ResponseDeleteBranches extends ResponseWithMultiErrorInfo {
-	readonly command: 'deleteBranches';
+	readonly command: "deleteBranches";
 }
 
 export interface RequestDeleteRemote extends RepoRequest {
-	readonly command: 'deleteRemote';
+	readonly command: "deleteRemote";
 	readonly name: string;
 }
 export interface ResponseDeleteRemote extends ResponseWithErrorInfo {
-	readonly command: 'deleteRemote';
+	readonly command: "deleteRemote";
 }
 
 export interface RequestDeleteRemoteBranch extends RepoRequest {
-	readonly command: 'deleteRemoteBranch';
+	readonly command: "deleteRemoteBranch";
 	readonly branchName: string;
 	readonly remote: string;
 	readonly trackingRef?: string;
 }
 export interface ResponseDeleteRemoteBranch extends ResponseWithErrorInfo {
-	readonly command: 'deleteRemoteBranch';
+	readonly command: "deleteRemoteBranch";
 }
 
 export interface RequestDeleteTag extends RepoRequest {
-	readonly command: 'deleteTag';
+	readonly command: "deleteTag";
 	readonly tagName: string;
 	readonly deleteOnRemote: string | null; // null => don't delete on remote, otherwise => remote to delete on
 }
 export interface ResponseDeleteTag extends ResponseWithErrorInfo {
-	readonly command: 'deleteTag';
+	readonly command: "deleteTag";
 }
 
 export interface RequestDeleteUserDetails extends RepoRequest {
-	readonly command: 'deleteUserDetails';
+	readonly command: "deleteUserDetails";
 	readonly name: boolean; // TRUE => Delete Name, FALSE => Don't Delete Name
 	readonly email: boolean; // TRUE => Delete Email, FALSE => Don't Delete Email
 	readonly location: GitConfigLocation.Global | GitConfigLocation.Local;
 }
 export interface ResponseDeleteUserDetails extends ResponseWithMultiErrorInfo {
-	readonly command: 'deleteUserDetails';
+	readonly command: "deleteUserDetails";
 }
 
 export interface RequestDropCommit extends RepoRequest {
-	readonly command: 'dropCommit';
+	readonly command: "dropCommit";
 	readonly commitHash: string;
 }
 export interface ResponseDropCommit extends ResponseWithErrorInfo {
-	readonly command: 'dropCommit';
+	readonly command: "dropCommit";
 }
 
 export interface RequestDropCommits extends RepoRequest {
-	readonly command: 'dropCommits';
+	readonly command: "dropCommits";
 	readonly commits: ReadonlyArray<string>;
 }
 export interface ResponseDropCommits extends ResponseWithErrorInfo {
-	readonly command: 'dropCommits';
+	readonly command: "dropCommits";
 }
 
 export interface RequestSquashCommits extends RepoRequest {
-	readonly command: 'squashCommits';
+	readonly command: "squashCommits";
 	readonly commits: ReadonlyArray<string>;
 	readonly commitMessage: string;
 	readonly noVerify: boolean;
 }
 export interface ResponseSquashCommits extends ResponseWithErrorInfo {
-	readonly command: 'squashCommits';
+	readonly command: "squashCommits";
 }
 
 export interface RequestDropStash extends RepoRequest {
-	readonly command: 'dropStash';
+	readonly command: "dropStash";
 	readonly selector: string;
 	readonly stashHash: string;
 }
 export interface ResponseDropStash extends ResponseWithErrorInfo {
-	readonly command: 'dropStash';
+	readonly command: "dropStash";
 }
 
 export interface RequestEditRemote extends RepoRequest {
-	readonly command: 'editRemote';
+	readonly command: "editRemote";
 	readonly nameOld: string;
 	readonly nameNew: string;
 	readonly urlOld: string | null;
@@ -1012,11 +963,11 @@ export interface RequestEditRemote extends RepoRequest {
 	readonly pushUrlNew: string | null;
 }
 export interface ResponseEditRemote extends ResponseWithErrorInfo {
-	readonly command: 'editRemote';
+	readonly command: "editRemote";
 }
 
 export interface RequestEditUserDetails extends RepoRequest {
-	readonly command: 'editUserDetails';
+	readonly command: "editUserDetails";
 	readonly name: string;
 	readonly email: string;
 	readonly location: GitConfigLocation.Global | GitConfigLocation.Local;
@@ -1024,46 +975,46 @@ export interface RequestEditUserDetails extends RepoRequest {
 	readonly deleteLocalEmail: boolean; // TRUE => Delete Local Email, FALSE => Don't Delete Local Email
 }
 export interface ResponseEditUserDetails extends ResponseWithMultiErrorInfo {
-	readonly command: 'editUserDetails';
+	readonly command: "editUserDetails";
 }
 
 export interface RequestEndCodeReview extends RepoRequest {
-	readonly command: 'endCodeReview';
+	readonly command: "endCodeReview";
 	readonly id: string;
 }
 
 export interface RequestExportRepoConfig extends RepoRequest {
-	readonly command: 'exportRepoConfig';
+	readonly command: "exportRepoConfig";
 }
 export interface ResponseExportRepoConfig extends ResponseWithErrorInfo {
-	readonly command: 'exportRepoConfig';
+	readonly command: "exportRepoConfig";
 }
 
 export interface RequestFetch extends RepoRequest {
-	readonly command: 'fetch';
+	readonly command: "fetch";
 	readonly name: string | null; // null => Fetch all remotes
 	readonly prune: boolean | null; // null => Follow `fetch.prune` (Git config, or its override in `easy-graph.builtin`)
 	readonly pruneTags: boolean | null; // null => Follow `fetch.pruneTags`
 	readonly noTags?: boolean;
 }
 export interface ResponseFetch extends ResponseWithErrorInfo {
-	readonly command: 'fetch';
+	readonly command: "fetch";
 }
 
 export interface RequestFetchAvatar extends RepoRequest {
-	readonly command: 'fetchAvatar';
+	readonly command: "fetchAvatar";
 	readonly remote: string | null;
 	readonly email: string;
 	readonly commits: string[];
 }
 export interface ResponseFetchAvatar extends BaseMessage {
-	readonly command: 'fetchAvatar';
+	readonly command: "fetchAvatar";
 	readonly email: string;
 	readonly image: string;
 }
 
 export interface RequestFetchIntoLocalBranch extends RepoRequest {
-	readonly command: 'fetchIntoLocalBranch';
+	readonly command: "fetchIntoLocalBranch";
 	readonly remote: string;
 	readonly remoteBranch: string;
 	readonly localBranch: string;
@@ -1071,11 +1022,11 @@ export interface RequestFetchIntoLocalBranch extends RepoRequest {
 	readonly trackingRef?: string;
 }
 export interface ResponseFetchIntoLocalBranch extends ResponseWithErrorInfo {
-	readonly command: 'fetchIntoLocalBranch';
+	readonly command: "fetchIntoLocalBranch";
 }
 
 export interface RequestLoadCommits extends RepoRequest {
-	readonly command: 'loadCommits';
+	readonly command: "loadCommits";
 	readonly refreshId: number;
 	readonly branches: ReadonlyArray<string> | null; // null => Show All
 	readonly authors: ReadonlyArray<string> | null; // null => Show All
@@ -1101,7 +1052,7 @@ export interface LogFilter {
 	readonly customLogArgs?: string; // Extra arguments passed to git log
 }
 export interface ResponseLoadCommits extends ResponseWithErrorInfo {
-	readonly command: 'loadCommits';
+	readonly command: "loadCommits";
 	readonly refreshId: number;
 	readonly commits: GitCommit[];
 	readonly head: string | null;
@@ -1113,27 +1064,27 @@ export interface ResponseLoadCommits extends ResponseWithErrorInfo {
 }
 
 export interface RequestResolveCommit extends RepoRequest {
-	readonly command: 'resolveCommit';
+	readonly command: "resolveCommit";
 	readonly ref: string; // A (possibly abbreviated) commit hash, or any other revision
 }
 export interface ResponseResolveCommit extends BaseMessage {
-	readonly command: 'resolveCommit';
+	readonly command: "resolveCommit";
 	readonly ref: string;
 	readonly hash: string | null; // NULL => The revision doesn't resolve to a commit
 }
 
 export interface RequestLoadConfig extends RepoRequest {
-	readonly command: 'loadConfig';
+	readonly command: "loadConfig";
 	readonly remotes: ReadonlyArray<string>;
 }
 export interface ResponseLoadConfig extends ResponseWithErrorInfo {
-	readonly command: 'loadConfig';
+	readonly command: "loadConfig";
 	readonly repo: string;
 	readonly config: GitRepoConfig | null;
 }
 
 export interface RequestLoadRepoInfo extends RepoRequest {
-	readonly command: 'loadRepoInfo';
+	readonly command: "loadRepoInfo";
 	readonly refreshId: number;
 	readonly showRemoteBranches: boolean;
 	readonly simplifyByDecoration: boolean;
@@ -1141,7 +1092,7 @@ export interface RequestLoadRepoInfo extends RepoRequest {
 	readonly hideRemotes: ReadonlyArray<string>;
 }
 export interface ResponseLoadRepoInfo extends ResponseWithErrorInfo {
-	readonly command: 'loadRepoInfo';
+	readonly command: "loadRepoInfo";
 	readonly refreshId: number;
 	readonly branches: ReadonlyArray<string>;
 	readonly head: string | null;
@@ -1153,11 +1104,11 @@ export interface ResponseLoadRepoInfo extends ResponseWithErrorInfo {
 }
 
 export interface RequestLoadRepos extends BaseMessage {
-	readonly command: 'loadRepos';
+	readonly command: "loadRepos";
 	readonly check: boolean;
 }
 export interface ResponseLoadRepos extends BaseMessage {
-	readonly command: 'loadRepos';
+	readonly command: "loadRepos";
 	readonly repos: GitRepoSet;
 	readonly lastActiveRepo: string | null;
 	readonly loadViewTo: LoadGitGraphViewTo;
@@ -1165,12 +1116,12 @@ export interface ResponseLoadRepos extends BaseMessage {
 }
 
 export const enum MergeActionOn {
-	Branch = 'Branch',
-	RemoteTrackingBranch = 'Remote-tracking Branch',
-	Commit = 'Commit'
+	Branch = "Branch",
+	RemoteTrackingBranch = "Remote-tracking Branch",
+	Commit = "Commit",
 }
 export interface RequestMerge extends RepoRequest {
-	readonly command: 'merge';
+	readonly command: "merge";
 	readonly obj: string;
 	readonly actionOn: MergeActionOn;
 	readonly createNewCommit: boolean;
@@ -1180,29 +1131,29 @@ export interface RequestMerge extends RepoRequest {
 	readonly noCommit: boolean;
 }
 export interface ResponseMerge extends ResponseWithErrorInfo {
-	readonly command: 'merge';
+	readonly command: "merge";
 	readonly actionOn: MergeActionOn;
 }
 
 export interface RequestOpenExtensionSettings extends BaseMessage {
-	readonly command: 'openExtensionSettings';
+	readonly command: "openExtensionSettings";
 }
 export interface ResponseOpenExtensionSettings extends ResponseWithErrorInfo {
-	readonly command: 'openExtensionSettings';
+	readonly command: "openExtensionSettings";
 }
 
 export interface RequestOpenExternalDirDiff extends RepoRequest {
-	readonly command: 'openExternalDirDiff';
+	readonly command: "openExternalDirDiff";
 	readonly fromHash: string;
 	readonly toHash: string;
 	readonly isGui: boolean;
 }
 export interface ResponseOpenExternalDirDiff extends ResponseWithErrorInfo {
-	readonly command: 'openExternalDirDiff';
+	readonly command: "openExternalDirDiff";
 }
 
 export interface RequestOpenExternalFileDiff extends RepoRequest {
-	readonly command: 'openExternalFileDiff';
+	readonly command: "openExternalFileDiff";
 	readonly fromHash: string;
 	readonly toHash: string;
 	readonly oldFilePath: string;
@@ -1210,59 +1161,59 @@ export interface RequestOpenExternalFileDiff extends RepoRequest {
 	readonly isGui: boolean;
 }
 export interface ResponseOpenExternalFileDiff extends ResponseWithErrorInfo {
-	readonly command: 'openExternalFileDiff';
+	readonly command: "openExternalFileDiff";
 }
 
 export interface RequestOpenExternalUrl extends BaseMessage {
-	readonly command: 'openExternalUrl';
+	readonly command: "openExternalUrl";
 	readonly url: string;
 }
 export interface ResponseOpenExternalUrl extends ResponseWithErrorInfo {
-	readonly command: 'openExternalUrl';
+	readonly command: "openExternalUrl";
 }
 
 export interface RequestOpenFile extends RepoRequest {
-	readonly command: 'openFile';
+	readonly command: "openFile";
 	readonly hash: string;
 	readonly filePath: string;
 }
 export interface ResponseOpenFile extends ResponseWithErrorInfo {
-	readonly command: 'openFile';
+	readonly command: "openFile";
 }
 
 export interface RequestOpenTerminal extends RepoRequest {
-	readonly command: 'openTerminal';
+	readonly command: "openTerminal";
 	readonly name: string;
 }
 export interface ResponseOpenTerminal extends ResponseWithErrorInfo {
-	readonly command: 'openTerminal';
+	readonly command: "openTerminal";
 }
 
 export interface RequestNavigateHistory extends BaseMessage {
-	readonly command: 'navigateHistory';
+	readonly command: "navigateHistory";
 	readonly forward: boolean;
 }
 
 export interface RequestPopStash extends RepoRequest {
-	readonly command: 'popStash';
+	readonly command: "popStash";
 	readonly selector: string;
 	readonly stashHash: string;
 	readonly reinstateIndex: boolean;
 }
 export interface ResponsePopStash extends ResponseWithErrorInfo {
-	readonly command: 'popStash';
+	readonly command: "popStash";
 }
 
 export interface RequestPruneRemote extends RepoRequest {
-	readonly command: 'pruneRemote';
+	readonly command: "pruneRemote";
 	readonly name: string;
 }
 export interface ResponsePruneRemote extends ResponseWithErrorInfo {
-	readonly command: 'pruneRemote';
+	readonly command: "pruneRemote";
 }
 
 export interface RequestPullBranch extends RepoRequest {
-	readonly command: 'pullBranch';
+	readonly command: "pullBranch";
 	readonly branchName: string;
 	readonly remote: string;
 	readonly createNewCommit: boolean;
@@ -1271,11 +1222,11 @@ export interface RequestPullBranch extends RepoRequest {
 	readonly trackingRef?: string;
 }
 export interface ResponsePullBranch extends ResponseWithErrorInfo {
-	readonly command: 'pullBranch';
+	readonly command: "pullBranch";
 }
 
 export interface RequestPushBranch extends RepoRequest {
-	readonly command: 'pushBranch';
+	readonly command: "pushBranch";
 	readonly branchName: string;
 	readonly remotes: string[];
 	readonly setUpstream: boolean;
@@ -1284,12 +1235,12 @@ export interface RequestPushBranch extends RepoRequest {
 	readonly willUpdateBranchConfig: boolean;
 }
 export interface ResponsePushBranch extends ResponseWithMultiErrorInfo {
-	readonly command: 'pushBranch';
+	readonly command: "pushBranch";
 	readonly willUpdateBranchConfig: boolean;
 }
 
 export interface RequestPushToCommit extends RepoRequest {
-	readonly command: 'pushToCommit';
+	readonly command: "pushToCommit";
 	readonly commitHash: string;
 	readonly remote: string;
 	readonly branchName: string;
@@ -1297,20 +1248,20 @@ export interface RequestPushToCommit extends RepoRequest {
 	readonly force: boolean;
 }
 export interface ResponsePushToCommit extends ResponseWithErrorInfo {
-	readonly command: 'pushToCommit';
+	readonly command: "pushToCommit";
 }
 
 export interface RequestPushStash extends RepoRequest {
-	readonly command: 'pushStash';
+	readonly command: "pushStash";
 	readonly message: string;
 	readonly includeUntracked: boolean;
 }
 export interface ResponsePushStash extends ResponseWithErrorInfo {
-	readonly command: 'pushStash';
+	readonly command: "pushStash";
 }
 
 export interface RequestPushTag extends RepoRequest {
-	readonly command: 'pushTag';
+	readonly command: "pushTag";
 	readonly tagName: string;
 	readonly remotes: string[];
 	readonly commitHash: string;
@@ -1318,7 +1269,7 @@ export interface RequestPushTag extends RepoRequest {
 	readonly force?: boolean;
 }
 export interface ResponsePushTag extends ResponseWithMultiErrorInfo {
-	readonly command: 'pushTag';
+	readonly command: "pushTag";
 	readonly repo: string;
 	readonly tagName: string;
 	readonly remotes: string[];
@@ -1327,16 +1278,16 @@ export interface ResponsePushTag extends ResponseWithMultiErrorInfo {
 }
 
 export const enum RebaseActionOn {
-	Branch = 'Branch',
-	Commit = 'Commit'
+	Branch = "Branch",
+	Commit = "Commit",
 }
 export const enum RebaseTodoAction {
-	Pick = 'pick',
-	Reword = 'reword',
-	Edit = 'edit',
-	Squash = 'squash',
-	Fixup = 'fixup',
-	Drop = 'drop'
+	Pick = "pick",
+	Reword = "reword",
+	Edit = "edit",
+	Squash = "squash",
+	Fixup = "fixup",
+	Drop = "drop",
 }
 export interface RebaseTodoItem {
 	readonly hash: string;
@@ -1347,7 +1298,7 @@ export interface RebaseTodoEntry {
 	readonly action: RebaseTodoAction;
 }
 export interface RequestRebase extends RepoRequest {
-	readonly command: 'rebase';
+	readonly command: "rebase";
 	readonly obj: string;
 	readonly actionOn: RebaseActionOn;
 	readonly ignoreDate: boolean;
@@ -1359,7 +1310,7 @@ export interface RequestRebase extends RepoRequest {
 	readonly nativeRebaseTarget?: RebaseTodoTarget;
 }
 export interface ResponseRebase extends ResponseWithErrorInfo {
-	readonly command: 'rebase';
+	readonly command: "rebase";
 	readonly actionOn: RebaseActionOn;
 	readonly interactive: boolean;
 }
@@ -1371,12 +1322,12 @@ export interface RebaseTodoPreview extends RebaseTodoTarget {
 	readonly commits: readonly string[];
 }
 export interface RequestGetRebaseTodoList extends RepoRequest {
-	readonly command: 'getRebaseTodoList';
+	readonly command: "getRebaseTodoList";
 	readonly obj: string;
 	readonly actionOn: RebaseActionOn;
 }
 export interface ResponseGetRebaseTodoList extends BaseMessage {
-	readonly command: 'getRebaseTodoList';
+	readonly command: "getRebaseTodoList";
 	readonly items: ReadonlyArray<RebaseTodoItem> | null;
 	readonly preview?: RebaseTodoPreview;
 	readonly nativeRebaseTarget?: RebaseTodoTarget;
@@ -1385,7 +1336,7 @@ export interface ResponseGetRebaseTodoList extends BaseMessage {
 	readonly error: ErrorInfo;
 }
 export interface RequestRebaseInteractive extends RepoRequest {
-	readonly command: 'rebaseInteractive';
+	readonly command: "rebaseInteractive";
 	readonly obj: string;
 	readonly actionOn: RebaseActionOn;
 	readonly entries: ReadonlyArray<RebaseTodoEntry>;
@@ -1394,241 +1345,241 @@ export interface RequestRebaseInteractive extends RepoRequest {
 	readonly preview: RebaseTodoPreview;
 }
 export interface ResponseRebaseInteractive extends ResponseWithErrorInfo {
-	readonly command: 'rebaseInteractive';
+	readonly command: "rebaseInteractive";
 }
 export interface RequestRebaseOnto extends RepoRequest {
-	readonly command: 'rebaseOnto';
+	readonly command: "rebaseOnto";
 	readonly newBase: string;
 	readonly upstream: string; // The commits after this commit (up to HEAD) are rebased
 }
 export interface ResponseRebaseOnto extends ResponseWithErrorInfo {
-	readonly command: 'rebaseOnto';
+	readonly command: "rebaseOnto";
 }
 
 export interface ResponseRefresh extends BaseMessage {
-	readonly command: 'refresh';
+	readonly command: "refresh";
 }
 
 export interface RequestRenameBranch extends RepoRequest {
-	readonly command: 'renameBranch';
+	readonly command: "renameBranch";
 	readonly oldName: string;
 	readonly newName: string;
 }
 export interface ResponseRenameBranch extends ResponseWithErrorInfo {
-	readonly command: 'renameBranch';
+	readonly command: "renameBranch";
 }
 
 export interface RequestRescanForRepos extends BaseMessage {
-	readonly command: 'rescanForRepos';
+	readonly command: "rescanForRepos";
 }
 
 export interface RequestResetFileToRevision extends RepoRequest {
-	readonly command: 'resetFileToRevision';
+	readonly command: "resetFileToRevision";
 	readonly commitHash: string;
 	readonly filePath: string;
 }
 export interface ResponseResetFileToRevision extends ResponseWithErrorInfo {
-	readonly command: 'resetFileToRevision';
+	readonly command: "resetFileToRevision";
 }
 
 export interface RequestResetToCommit extends RepoRequest {
-	readonly command: 'resetToCommit';
+	readonly command: "resetToCommit";
 	readonly commit: string;
 	readonly resetMode: GitResetMode;
 }
 export interface ResponseResetToCommit extends ResponseWithErrorInfo {
-	readonly command: 'resetToCommit';
+	readonly command: "resetToCommit";
 }
 
 export interface RequestRevertCommit extends RepoRequest {
-	readonly command: 'revertCommit';
+	readonly command: "revertCommit";
 	readonly commitHash: string;
 	readonly parentIndex: number;
 	readonly noCommit?: boolean;
 }
 export interface ResponseRevertCommit extends ResponseWithErrorInfo {
-	readonly command: 'revertCommit';
+	readonly command: "revertCommit";
 }
 
 export interface RequestUndoLastCommit extends RepoRequest {
-	readonly command: 'undoLastCommit';
+	readonly command: "undoLastCommit";
 }
 export interface ResponseUndoLastCommit extends ResponseWithErrorInfo {
-	readonly command: 'undoLastCommit';
+	readonly command: "undoLastCommit";
 }
 
-export type GitOperation = 'rebase' | 'merge' | 'cherry-pick' | 'revert';
-export type GitOperationAction = 'continue' | 'skip' | 'abort';
+export type GitOperation = "rebase" | "merge" | "cherry-pick" | "revert";
+export type GitOperationAction = "continue" | "skip" | "abort";
 
 export interface RequestLoadOperationInProgress extends RepoRequest {
-	readonly command: 'loadOperationInProgress';
+	readonly command: "loadOperationInProgress";
 }
 export interface ResponseLoadOperationInProgress extends BaseMessage {
-	readonly command: 'loadOperationInProgress';
+	readonly command: "loadOperationInProgress";
 	readonly repo: string;
 	readonly operation: GitOperation | null;
 }
 
 export interface RequestOperationAction extends RepoRequest {
-	readonly command: 'operationAction';
+	readonly command: "operationAction";
 	readonly operation: GitOperation;
 	readonly action: GitOperationAction;
 }
 export interface ResponseOperationAction extends ResponseWithErrorInfo {
-	readonly command: 'operationAction';
+	readonly command: "operationAction";
 	readonly operation: GitOperation;
 	readonly action: GitOperationAction;
 }
 
 export interface RequestApplyCommits extends RepoRequest {
-	readonly command: 'cherrypickCommits' | 'revertCommits';
+	readonly command: "cherrypickCommits" | "revertCommits";
 	readonly commitHashes: ReadonlyArray<string>; // Ordered newest to oldest
 	readonly allowEmpty?: boolean; // Cherry pick the commits that have no changes instead of stopping at them, ignored when reverting
 }
 export interface ResponseApplyCommits extends ResponseWithErrorInfo {
-	readonly command: 'cherrypickCommits' | 'revertCommits';
+	readonly command: "cherrypickCommits" | "revertCommits";
 }
 
 export interface RequestLoadCommitNotes extends RepoRequest {
-	readonly command: 'loadCommitNotes';
+	readonly command: "loadCommitNotes";
 	readonly commitHash: string;
 }
 export interface ResponseLoadCommitNotes extends BaseMessage {
-	readonly command: 'loadCommitNotes';
+	readonly command: "loadCommitNotes";
 	readonly commitHash: string;
 	readonly notes: string | null;
 }
 
 export interface RequestSetCommitNotes extends RepoRequest {
-	readonly command: 'setCommitNotes';
+	readonly command: "setCommitNotes";
 	readonly commitHash: string;
 	readonly notes: string; // An empty string removes the notes
 }
 export interface ResponseSetCommitNotes extends ResponseWithErrorInfo {
-	readonly command: 'setCommitNotes';
+	readonly command: "setCommitNotes";
 	readonly commitHash: string;
 }
 
 export interface RequestLoadBranchesContainingCommit extends RepoRequest {
-	readonly command: 'loadBranchesContainingCommit';
+	readonly command: "loadBranchesContainingCommit";
 	readonly commitHash: string;
 }
 export interface ResponseLoadBranchesContainingCommit extends ResponseWithErrorInfo {
-	readonly command: 'loadBranchesContainingCommit';
+	readonly command: "loadBranchesContainingCommit";
 	readonly commitHash: string;
 	readonly branches: ReadonlyArray<string>;
 }
 
 export interface RequestCreateFixupCommit extends RepoRequest {
-	readonly command: 'createFixupCommit';
+	readonly command: "createFixupCommit";
 	readonly commitHash: string;
 	readonly squash: boolean;
 }
 export interface ResponseCreateFixupCommit extends ResponseWithErrorInfo {
-	readonly command: 'createFixupCommit';
+	readonly command: "createFixupCommit";
 }
 
 export interface RequestGetCommitMessage extends RepoRequest {
-	readonly command: 'getCommitMessage';
+	readonly command: "getCommitMessage";
 	readonly commitHash: string;
-	readonly purpose: 'edit' | 'copy';
+	readonly purpose: "edit" | "copy";
 }
 export interface ResponseGetCommitMessage extends ResponseWithErrorInfo {
-	readonly command: 'getCommitMessage';
+	readonly command: "getCommitMessage";
 	readonly commitHash: string;
-	readonly purpose: 'edit' | 'copy';
+	readonly purpose: "edit" | "copy";
 	readonly message: string | null;
 }
 
 export interface RequestCopyCommitLink extends RepoRequest {
-	readonly command: 'copyCommitLink';
+	readonly command: "copyCommitLink";
 	readonly commitHash: string;
 }
 
 export interface RequestOpenCommitLink extends RepoRequest {
-	readonly command: 'openCommitLink';
+	readonly command: "openCommitLink";
 	readonly commitHash: string;
 }
 
 export interface RequestViewCommitPatch extends RepoRequest {
-	readonly command: 'viewCommitPatch';
+	readonly command: "viewCommitPatch";
 	readonly commitHash: string;
 }
 export interface ResponseViewCommitPatch extends ResponseWithErrorInfo {
-	readonly command: 'viewCommitPatch';
+	readonly command: "viewCommitPatch";
 }
 
 export interface RequestBrowseFilesAtCommit extends RepoRequest {
-	readonly command: 'browseFilesAtCommit';
+	readonly command: "browseFilesAtCommit";
 	readonly commitHash: string;
 }
 export interface ResponseBrowseFilesAtCommit extends ResponseWithErrorInfo {
-	readonly command: 'browseFilesAtCommit';
+	readonly command: "browseFilesAtCommit";
 }
 
 export interface RequestCopyCommitPatch extends RepoRequest {
-	readonly command: 'copyCommitPatch';
+	readonly command: "copyCommitPatch";
 	readonly commitHash: string;
 }
 
 export interface RequestCopyCommitSubjectsBetween extends RepoRequest {
-	readonly command: 'copyCommitSubjectsBetween';
+	readonly command: "copyCommitSubjectsBetween";
 	readonly fromHash: string; // The older commit (excluded)
 	readonly toHash: string; // The newer commit (included)
 }
 
 export interface RequestGetMergeBase extends RepoRequest {
-	readonly command: 'getMergeBase';
+	readonly command: "getMergeBase";
 	readonly commitHashes: ReadonlyArray<string>;
 }
 export interface ResponseGetMergeBase extends ResponseWithErrorInfo {
-	readonly command: 'getMergeBase';
+	readonly command: "getMergeBase";
 	readonly mergeBase: string | null;
 }
 
 export interface RequestEditCommitMessage extends RepoRequest {
-	readonly command: 'editCommitMessage';
+	readonly command: "editCommitMessage";
 	readonly commitHash: string;
 	readonly message: string;
 	readonly noVerify: boolean;
 }
 export interface ResponseEditCommitMessage extends ResponseWithErrorInfo {
-	readonly command: 'editCommitMessage';
+	readonly command: "editCommitMessage";
 }
 
 export interface RequestSetGlobalViewState extends BaseMessage {
-	readonly command: 'setGlobalViewState';
+	readonly command: "setGlobalViewState";
 	readonly state: GitGraphViewGlobalState;
 }
 export interface ResponseSetGlobalViewState extends ResponseWithErrorInfo {
-	readonly command: 'setGlobalViewState';
+	readonly command: "setGlobalViewState";
 }
 
 export interface RequestSetRepoState extends RepoRequest {
-	readonly command: 'setRepoState';
+	readonly command: "setRepoState";
 	readonly state: Partial<GitRepoState>;
 }
 export interface ResponseRepoStateChanged extends BaseMessage {
-	readonly command: 'repoStateChanged';
+	readonly command: "repoStateChanged";
 	readonly repo: string;
 	readonly state: Partial<GitRepoState>;
 }
 
 export interface RequestSetWorkspaceViewState extends BaseMessage {
-	readonly command: 'setWorkspaceViewState';
+	readonly command: "setWorkspaceViewState";
 	readonly state: GitGraphViewWorkspaceState;
 }
 export interface ResponseSetWorkspaceViewState extends ResponseWithErrorInfo {
-	readonly command: 'setWorkspaceViewState';
+	readonly command: "setWorkspaceViewState";
 }
 
 export interface RequestShowErrorDialog extends BaseMessage {
-	readonly command: 'showErrorMessage';
+	readonly command: "showErrorMessage";
 	readonly message: string;
 }
 
 export interface RequestStartCodeReview extends RepoRequest {
-	readonly command: 'startCodeReview';
+	readonly command: "startCodeReview";
 	readonly id: string;
 	readonly files: string[];
 	readonly lastViewedFile: string | null;
@@ -1636,37 +1587,37 @@ export interface RequestStartCodeReview extends RepoRequest {
 	readonly compareWithHash: string | null;
 }
 export interface ResponseStartCodeReview extends ResponseWithErrorInfo {
-	readonly command: 'startCodeReview';
+	readonly command: "startCodeReview";
 	readonly codeReview: CodeReview;
 	readonly commitHash: string;
 	readonly compareWithHash: string | null;
 }
 
 export interface RequestTagDetails extends RepoRequest {
-	readonly command: 'tagDetails';
+	readonly command: "tagDetails";
 	readonly tagName: string;
 	readonly commitHash: string;
 }
 export interface ResponseTagDetails extends ResponseWithErrorInfo {
-	readonly command: 'tagDetails';
+	readonly command: "tagDetails";
 	readonly tagName: string;
 	readonly commitHash: string;
 	readonly details: GitTagDetails | null;
 }
 
 export interface RequestUpdateCodeReview extends RepoRequest {
-	readonly command: 'updateCodeReview';
+	readonly command: "updateCodeReview";
 	readonly id: string;
 	readonly remainingFiles: string[];
 	readonly lastViewedFile: string | null;
 }
 
 export interface ResponseUpdateCodeReview extends ResponseWithErrorInfo {
-	readonly command: 'updateCodeReview';
+	readonly command: "updateCodeReview";
 }
 
 export interface RequestViewDiff extends RepoRequest {
-	readonly command: 'viewDiff';
+	readonly command: "viewDiff";
 	readonly fromHash: string;
 	readonly toHash: string;
 	readonly oldFilePath: string;
@@ -1674,11 +1625,11 @@ export interface RequestViewDiff extends RepoRequest {
 	readonly type: GitFileStatus;
 }
 export interface ResponseViewDiff extends ResponseWithErrorInfo {
-	readonly command: 'viewDiff';
+	readonly command: "viewDiff";
 }
 
 export interface RequestViewAllChanges extends RepoRequest {
-	readonly command: 'viewAllChanges';
+	readonly command: "viewAllChanges";
 	readonly fromHash: string; // Equal to toHash for a single commit, a stash, or the uncommitted changes
 	readonly toHash: string;
 	readonly hasParents: boolean; // Only used for a single commit
@@ -1686,36 +1637,36 @@ export interface RequestViewAllChanges extends RepoRequest {
 	readonly stash?: GitCommitStash | null; // Only used for a stash
 }
 export interface ResponseViewAllChanges extends ResponseWithErrorInfo {
-	readonly command: 'viewAllChanges';
+	readonly command: "viewAllChanges";
 }
 
 export interface RequestViewDiffWithWorkingFile extends RepoRequest {
-	readonly command: 'viewDiffWithWorkingFile';
+	readonly command: "viewDiffWithWorkingFile";
 	readonly hash: string;
 	readonly filePath: string;
 }
 export interface ResponseViewDiffWithWorkingFile extends ResponseWithErrorInfo {
-	readonly command: 'viewDiffWithWorkingFile';
+	readonly command: "viewDiffWithWorkingFile";
 }
 
 export interface RequestViewFileAtRevision extends RepoRequest {
-	readonly command: 'viewFileAtRevision';
+	readonly command: "viewFileAtRevision";
 	readonly hash: string;
 	readonly filePath: string;
 }
 export interface ResponseViewFileAtRevision extends ResponseWithErrorInfo {
-	readonly command: 'viewFileAtRevision';
+	readonly command: "viewFileAtRevision";
 }
 
 export interface RequestViewScm extends BaseMessage {
-	readonly command: 'viewScm';
+	readonly command: "viewScm";
 }
 export interface ResponseViewScm extends ResponseWithErrorInfo {
-	readonly command: 'viewScm';
+	readonly command: "viewScm";
 }
 
 export type RequestMessage =
-	RequestAddRemote
+	| RequestAddRemote
 	| RequestAddTag
 	| RequestApplyStash
 	| RequestBranchFromStash
@@ -1810,7 +1761,7 @@ export type RequestMessage =
 	| RequestViewScm;
 
 export type ResponseMessage =
-	ResponseAddRemote
+	| ResponseAddRemote
 	| ResponseAddTag
 	| ResponseApplyStash
 	| ResponseBranchFromStash
@@ -1897,7 +1848,6 @@ export type ResponseMessage =
 	| ResponseViewFileAtRevision
 	| ResponseViewScm;
 
-
 /** Helper Types */
 
 type PrimitiveTypes = string | number | boolean | symbol | bigint | undefined | null;
@@ -1912,35 +1862,35 @@ export type Writeable<T> = { -readonly [K in keyof T]: T[K] };
  */
 export type DeepReadonly<T> = T extends PrimitiveTypes
 	? T
-	: T extends (Array<infer U> | ReadonlyArray<infer U>)
-	? ReadonlyArray<DeepReadonly<U>>
-	: { readonly [K in keyof T]: DeepReadonly<T[K]> };
+	: T extends Array<infer U> | ReadonlyArray<infer U>
+		? ReadonlyArray<DeepReadonly<U>>
+		: { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
 /**
  * Make all properties in T recursively writeable
  */
 export type DeepWriteable<T> = T extends PrimitiveTypes
 	? T
-	: T extends (Array<infer U> | ReadonlyArray<infer U>)
-	? Array<DeepWriteable<U>>
-	: { -readonly [K in keyof T]: DeepWriteable<T[K]> };
+	: T extends Array<infer U> | ReadonlyArray<infer U>
+		? Array<DeepWriteable<U>>
+		: { -readonly [K in keyof T]: DeepWriteable<T[K]> };
 
 /**
  * The values of the `easy-graph.builtin` Extension Setting: Git config keys whose value overrides the Git config of the repository,
  * NULL follows the Git config. `fetch.tags` isn't a Git config key, it chooses between `git fetch --tags` and `--no-tags`.
  */
 export interface BuiltinGitConfig {
-	readonly 'commit.gpgSign': boolean | null;
-	readonly 'core.abbrev': number | null;
-	readonly 'fetch.prune': boolean | null;
-	readonly 'fetch.pruneTags': boolean | null;
-	readonly 'fetch.tags': boolean | null;
-	readonly 'log.mailmap': boolean | null;
-	readonly 'merge.ff': boolean | 'only' | null;
-	readonly 'pull.ff': boolean | 'only' | null;
-	readonly 'push.autoSetupRemote': boolean | null;
-	readonly 'status.showUntrackedFiles': 'no' | 'normal' | 'all' | null;
-	readonly 'tag.gpgSign': boolean | null;
+	readonly "commit.gpgSign": boolean | null;
+	readonly "core.abbrev": number | null;
+	readonly "fetch.prune": boolean | null;
+	readonly "fetch.pruneTags": boolean | null;
+	readonly "fetch.tags": boolean | null;
+	readonly "log.mailmap": boolean | null;
+	readonly "merge.ff": boolean | "only" | null;
+	readonly "pull.ff": boolean | "only" | null;
+	readonly "push.autoSetupRemote": boolean | null;
+	readonly "status.showUntrackedFiles": "no" | "normal" | "all" | null;
+	readonly "tag.gpgSign": boolean | null;
 }
 
 /**

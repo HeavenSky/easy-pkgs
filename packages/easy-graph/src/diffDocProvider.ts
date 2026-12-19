@@ -1,23 +1,26 @@
-import * as path from 'path';
-import * as vscode from 'vscode';
-import { DataSource } from './dataSource';
-import { GitFileStatus } from './types';
-import { INDEX, UNCOMMITTED, abbrevCommit, getPathFromStr, showErrorMessage } from './utils';
-import { Disposable, toDisposable } from './utils/disposable';
+import * as path from "path";
+import * as vscode from "vscode";
+import { DataSource } from "./dataSource";
+import { GitFileStatus } from "./types";
+import { INDEX, UNCOMMITTED, abbrevCommit, getPathFromStr, showErrorMessage } from "./utils";
+import { Disposable, toDisposable } from "./utils/disposable";
 
 export const enum DiffSide {
 	Old,
-	New
+	New,
 }
 
 /**
  * Manages providing a specific revision of a repository file for use in the Visual Studio Code Diff View.
  */
 export class DiffDocProvider extends Disposable implements vscode.TextDocumentContentProvider {
-	public static scheme = 'easy-graph';
+	public static scheme = "easy-graph";
 	private readonly dataSource: DataSource;
 	private readonly docs = new Map<string, DiffDocument>();
-	private readonly indexWatches = new Map<string, { uris: Map<string, vscode.Uri>, watcher?: vscode.FileSystemWatcher }>();
+	private readonly indexWatches = new Map<
+		string,
+		{ uris: Map<string, vscode.Uri>; watcher?: vscode.FileSystemWatcher }
+	>();
 	private readonly onDidChangeEventEmitter = new vscode.EventEmitter<vscode.Uri>();
 
 	/**
@@ -29,7 +32,7 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 		this.dataSource = dataSource;
 
 		this.registerDisposables(
-			vscode.workspace.onDidCloseTextDocument((doc) => {
+			vscode.workspace.onDidCloseTextDocument(doc => {
 				const key = doc.uri.toString();
 				this.docs.delete(key);
 				for (const [repo, entry] of this.indexWatches) {
@@ -69,21 +72,25 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 		const request = decodeDiffDocUri(uri);
 		if (!request.exists) {
 			// Return empty file (used for one side of added / deleted file diff)
-			return '';
+			return "";
 		}
 
 		const isIndex = request.commit === INDEX && request.patch !== true;
 		if (isIndex) this.watchIndex(request.repo, uri);
 
-		return (request.patch === true ? this.dataSource.getCommitShowPatch(request.repo, request.commit) : this.dataSource.getCommitFile(request.repo, request.commit, request.filePath)).then(
-			(contents) => {
+		return (
+			request.patch === true
+				? this.dataSource.getCommitShowPatch(request.repo, request.commit)
+				: this.dataSource.getCommitFile(request.repo, request.commit, request.filePath)
+		).then(
+			contents => {
 				const document = new DiffDocument(contents);
 				if (!isIndex) this.docs.set(uri.toString(), document);
 				return document.value;
 			},
-			(errorMessage) => {
-				showErrorMessage(vscode.l10n.t('Unable to retrieve file: {0}', errorMessage));
-				return '';
+			errorMessage => {
+				showErrorMessage(vscode.l10n.t("Unable to retrieve file: {0}", errorMessage));
+				return "";
 			}
 		);
 	}
@@ -95,21 +102,32 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 			return;
 		}
 
-		const entry: { uris: Map<string, vscode.Uri>, watcher?: vscode.FileSystemWatcher } = { uris: new Map([[uri.toString(), uri]]) };
+		const entry: { uris: Map<string, vscode.Uri>; watcher?: vscode.FileSystemWatcher } = {
+			uris: new Map([[uri.toString(), uri]]),
+		};
 		this.indexWatches.set(repo, entry);
-		void this.dataSource.getIndexPath(repo).then((indexPath) => {
-			if (this.indexWatches.get(repo) !== entry) return;
-			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(indexPath)), path.basename(indexPath)));
-			entry.watcher = watcher;
-			const refresh = () => {
-				for (const openUri of entry.uris.values()) this.onDidChangeEventEmitter.fire(openUri);
-			};
-			watcher.onDidCreate(refresh);
-			watcher.onDidChange(refresh);
-			watcher.onDidDelete(refresh);
-		}).catch(() => {
-			if (this.indexWatches.get(repo) === entry) this.indexWatches.delete(repo);
-		});
+		void this.dataSource
+			.getIndexPath(repo)
+			.then(indexPath => {
+				if (this.indexWatches.get(repo) !== entry) return;
+				const watcher = vscode.workspace.createFileSystemWatcher(
+					new vscode.RelativePattern(
+						vscode.Uri.file(path.dirname(indexPath)),
+						path.basename(indexPath)
+					)
+				);
+				entry.watcher = watcher;
+				const refresh = () => {
+					for (const openUri of entry.uris.values())
+						this.onDidChangeEventEmitter.fire(openUri);
+				};
+				watcher.onDidCreate(refresh);
+				watcher.onDidChange(refresh);
+				watcher.onDidDelete(refresh);
+			})
+			.catch(() => {
+				if (this.indexWatches.get(repo) === entry) this.indexWatches.delete(repo);
+			});
 	}
 }
 
@@ -135,7 +153,6 @@ class DiffDocument {
 	}
 }
 
-
 /* Encoding and decoding URI's */
 
 /**
@@ -158,30 +175,38 @@ type DiffDocUriData = {
  * @param diffSide The side of the Diff View that this URI will be displayed on.
  * @returns A URI of the form `easy-graph://file.ext?encoded-data` or `file://path/file.ext`
  */
-export function encodeDiffDocUri(repo: string, filePath: string, commit: string, type: GitFileStatus, diffSide: DiffSide): vscode.Uri {
+export function encodeDiffDocUri(
+	repo: string,
+	filePath: string,
+	commit: string,
+	type: GitFileStatus,
+	diffSide: DiffSide
+): vscode.Uri {
 	if (commit === UNCOMMITTED && type !== GitFileStatus.Deleted) {
 		return vscode.Uri.file(path.join(repo, filePath));
 	}
 
-	const fileDoesNotExist = (diffSide === DiffSide.Old && type === GitFileStatus.Added) || (diffSide === DiffSide.New && type === GitFileStatus.Deleted);
+	const fileDoesNotExist =
+		(diffSide === DiffSide.Old && type === GitFileStatus.Added) ||
+		(diffSide === DiffSide.New && type === GitFileStatus.Deleted);
 	const data: DiffDocUriData = {
 		filePath: getPathFromStr(filePath),
 		commit: commit,
 		repo: repo,
-		exists: !fileDoesNotExist
+		exists: !fileDoesNotExist,
 	};
 
 	let extension: string;
 	if (fileDoesNotExist) {
-		extension = '';
+		extension = "";
 	} else {
-		const extIndex = data.filePath.indexOf('.', data.filePath.lastIndexOf('/') + 1);
-		extension = extIndex > -1 ? data.filePath.substring(extIndex) : '';
+		const extIndex = data.filePath.indexOf(".", data.filePath.lastIndexOf("/") + 1);
+		extension = extIndex > -1 ? data.filePath.substring(extIndex) : "";
 	}
 
-	return vscode.Uri.file('file' + extension).with({
+	return vscode.Uri.file("file" + extension).with({
 		scheme: DiffDocProvider.scheme,
-		query: Buffer.from(JSON.stringify(data)).toString('base64')
+		query: Buffer.from(JSON.stringify(data)).toString("base64"),
 	});
 }
 
@@ -192,10 +217,16 @@ export function encodeDiffDocUri(repo: string, filePath: string, commit: string,
  * @returns A URI of the form `easy-graph://<abbreviated hash>.diff?encoded-data`
  */
 export function encodePatchDocUri(repo: string, commitHash: string): vscode.Uri {
-	const data: DiffDocUriData = { filePath: '', commit: commitHash, repo: repo, exists: true, patch: true };
-	return vscode.Uri.file(abbrevCommit(commitHash) + '.diff').with({
+	const data: DiffDocUriData = {
+		filePath: "",
+		commit: commitHash,
+		repo: repo,
+		exists: true,
+		patch: true,
+	};
+	return vscode.Uri.file(abbrevCommit(commitHash) + ".diff").with({
 		scheme: DiffDocProvider.scheme,
-		query: Buffer.from(JSON.stringify(data)).toString('base64')
+		query: Buffer.from(JSON.stringify(data)).toString("base64"),
 	});
 }
 
@@ -205,5 +236,5 @@ export function encodePatchDocUri(repo: string, commitHash: string): vscode.Uri 
  * @returns The decoded DiffDocUriData.
  */
 export function decodeDiffDocUri(uri: vscode.Uri): DiffDocUriData {
-	return JSON.parse(Buffer.from(uri.query, 'base64').toString());
+	return JSON.parse(Buffer.from(uri.query, "base64").toString());
 }

@@ -1,4 +1,1 @@
-{
-  "exclude": ["sub/vendor/**"],
-  "color-case": "lower"
-}
+{ "exclude": ["sub/vendor/**"], "color-case": "lower" }

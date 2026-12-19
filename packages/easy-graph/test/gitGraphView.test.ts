@@ -1,29 +1,56 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
-import * as vscode from './mocks/vscode';
-vi.mock('vscode', () => import('./mocks/vscode'));
-vi.mock('../src/avatarManager');
-vi.mock('../src/dataSource');
-vi.mock('../src/extensionState');
-vi.mock('../src/logger');
-vi.mock('../src/repoManager');
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	type MockInstance,
+	vi,
+} from "vitest";
+import * as vscode from "./mocks/vscode";
+vi.mock("vscode", () => import("./mocks/vscode"));
+vi.mock("../src/avatarManager");
+vi.mock("../src/dataSource");
+vi.mock("../src/extensionState");
+vi.mock("../src/logger");
+vi.mock("../src/repoManager");
 
-import * as path from 'path';
-import { ConfigurationChangeEvent } from 'vscode';
-import { AvatarEvent, AvatarManager } from '../src/avatarManager';
-import { DataSource } from '../src/dataSource';
-import { ExtensionState } from '../src/extensionState';
-import { standardiseCspSource } from '../src/baseGitGraphView';
-import { GitGraphView } from '../src/gitGraphView';
-import { Logger } from '../src/logger';
-import { RepoChangeEvent, RepoManager } from '../src/repoManager';
-import { CodeReview, CommitOrdering, GitCommitStash, GitConfigLocation, GitFileStatus, GitGraphViewGlobalState, GitGraphViewWorkspaceState, GitPushBranchMode, GitResetMode, MergeActionOn, PullRequestConfig, PullRequestProvider, RebaseActionOn, RequestMessage, ResponseMessage, TagType } from '../src/types';
-import * as utils from '../src/utils';
-import { EventEmitter } from '../src/utils/event';
+import * as path from "path";
+import { ConfigurationChangeEvent } from "vscode";
+import { AvatarEvent, AvatarManager } from "../src/avatarManager";
+import { DataSource } from "../src/dataSource";
+import { ExtensionState } from "../src/extensionState";
+import { standardiseCspSource } from "../src/baseGitGraphView";
+import { GitGraphView } from "../src/gitGraphView";
+import { Logger } from "../src/logger";
+import { RepoChangeEvent, RepoManager } from "../src/repoManager";
+import {
+	CodeReview,
+	CommitOrdering,
+	GitCommitStash,
+	GitConfigLocation,
+	GitFileStatus,
+	GitGraphViewGlobalState,
+	GitGraphViewWorkspaceState,
+	GitPushBranchMode,
+	GitResetMode,
+	MergeActionOn,
+	PullRequestConfig,
+	PullRequestProvider,
+	RebaseActionOn,
+	RequestMessage,
+	ResponseMessage,
+	TagType,
+} from "../src/types";
+import * as utils from "../src/utils";
+import { EventEmitter } from "../src/utils/event";
 
-import { waitForExpect } from './helpers/expectations';
-import { mockRepoState } from './helpers/utils';
+import { waitForExpect } from "./helpers/expectations";
+import { mockRepoState } from "./helpers/utils";
 
-describe('GitGraphView', () => {
+describe("GitGraphView", () => {
 	let onDidChangeConfiguration: EventEmitter<ConfigurationChangeEvent>;
 	let onDidChangeGitExecutable: EventEmitter<utils.GitExecutable>;
 	let onDidChangeRepos: EventEmitter<RepoChangeEvent>;
@@ -47,26 +74,37 @@ describe('GitGraphView', () => {
 		onAvatar = new EventEmitter<AvatarEvent>();
 
 		logger = new Logger();
-		dataSource = new DataSource({ path: '/path/to/git', version: '2.25.0' }, onDidChangeConfiguration.subscribe, onDidChangeGitExecutable.subscribe, logger);
-		extensionState = new ExtensionState(vscode.mocks.extensionContext, onDidChangeGitExecutable.subscribe);
+		dataSource = new DataSource(
+			{ path: "/path/to/git", version: "2.25.0" },
+			onDidChangeConfiguration.subscribe,
+			onDidChangeGitExecutable.subscribe,
+			logger
+		);
+		extensionState = new ExtensionState(
+			vscode.mocks.extensionContext,
+			onDidChangeGitExecutable.subscribe
+		);
 		avatarManager = new AvatarManager(dataSource, extensionState, logger);
-		repoManager = new RepoManager(dataSource, extensionState, onDidChangeConfiguration.subscribe, logger);
+		repoManager = new RepoManager(
+			dataSource,
+			extensionState,
+			onDidChangeConfiguration.subscribe,
+			logger
+		);
 
-		spyOnLog = vi.spyOn(logger, 'log');
-		spyOnLogError = vi.spyOn(logger, 'logError');
-		spyOnGetRepos = vi.spyOn(repoManager, 'getRepos');
-		spyOnIsGitExecutableUnknown = vi.spyOn(dataSource, 'isGitExecutableUnknown');
+		spyOnLog = vi.spyOn(logger, "log");
+		spyOnLogError = vi.spyOn(logger, "logError");
+		spyOnGetRepos = vi.spyOn(repoManager, "getRepos");
+		spyOnIsGitExecutableUnknown = vi.spyOn(dataSource, "isGitExecutableUnknown");
 
-		spyOnGetRepos.mockReturnValue({ '/path/to/repo': mockRepoState() });
+		spyOnGetRepos.mockReturnValue({ "/path/to/repo": mockRepoState() });
 		spyOnIsGitExecutableUnknown.mockReturnValue(false);
-		vi.spyOn(dataSource, 'getGitDirs').mockResolvedValue([]);
-		Object.defineProperty(repoManager, 'onDidChangeRepos', {
-			get: () => onDidChangeRepos.subscribe
+		vi.spyOn(dataSource, "getGitDirs").mockResolvedValue([]);
+		Object.defineProperty(repoManager, "onDidChangeRepos", {
+			get: () => onDidChangeRepos.subscribe,
 		});
-		Object.defineProperty(avatarManager, 'onAvatar', {
-			get: () => onAvatar.subscribe
-		});
-		vi.spyOn(extensionState, 'getLastActiveRepo').mockReturnValue(null);
+		Object.defineProperty(avatarManager, "onAvatar", { get: () => onAvatar.subscribe });
+		vi.spyOn(extensionState, "getLastActiveRepo").mockReturnValue(null);
 	});
 
 	afterAll(() => {
@@ -87,34 +125,63 @@ describe('GitGraphView', () => {
 		}
 	});
 
-	describe('WebviewPanel Construction', () => {
-		it('Should construct a new WebviewPanel', () => {
+	describe("WebviewPanel Construction", () => {
+		it("Should construct a new WebviewPanel", () => {
 			// Setup
 			vscode.window.activeTextEditor = {
-				document: {
-					uri: vscode.Uri.file('/path/to/workspace-folder/active-file.txt')
-				},
-				viewColumn: vscode.ViewColumn.Two
+				document: { uri: vscode.Uri.file("/path/to/workspace-folder/active-file.txt") },
+				viewColumn: vscode.ViewColumn.Two,
 			};
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
-			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('easy-graph', 'Easy Graph', vscode.ViewColumn.Two, {
-				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'out', 'web'))],
-				retainContextWhenHidden: true
-			});
-			expect(spyOnLog).toHaveBeenCalledWith('Created Easy Graph View');
+			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith(
+				"easy-graph",
+				"Easy Graph",
+				vscode.ViewColumn.Two,
+				{
+					enableScripts: true,
+					localResourceRoots: [
+						vscode.Uri.file(path.join("/path/to/extension", "out", "web")),
+					],
+					retainContextWhenHidden: true,
+				}
+			);
+			expect(spyOnLog).toHaveBeenCalledWith("Created Easy Graph View");
 		});
 
-		it('Should reveal the existing WebviewPanel (when one exists)', () => {
+		it("Should reveal the existing WebviewPanel (when one exists)", () => {
 			// Setup
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
@@ -122,14 +189,30 @@ describe('GitGraphView', () => {
 			expect(mockedWebviewPanel.panel.reveal).toHaveBeenCalledTimes(1);
 		});
 
-		it('Should reveal the existing WebviewPanel (when one exists, but it isn\'t visible)', () => {
+		it("Should reveal the existing WebviewPanel (when one exists, but it isn't visible)", () => {
 			// Setup
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, { repo: '/path/to/repo' });
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				{ repo: "/path/to/repo" }
+			);
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 			mockedWebviewPanel.mocks.panel.setVisibility(false);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, { repo: '/path/to/repo' });
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				{ repo: "/path/to/repo" }
+			);
 
 			// Assert
 			expect(vscode.window.createWebviewPanel).toHaveBeenCalledTimes(1);
@@ -137,12 +220,28 @@ describe('GitGraphView', () => {
 			expect(mockedWebviewPanel.mocks.messages).toStrictEqual([]);
 		});
 
-		it('Should reveal the existing WebviewPanel (when one exists), and send loadViewTo', () => {
+		it("Should reveal the existing WebviewPanel (when one exists), and send loadViewTo", () => {
 			// Setup
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, { repo: '/path/to/repo' });
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				{ repo: "/path/to/repo" }
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
@@ -150,88 +249,161 @@ describe('GitGraphView', () => {
 			expect(mockedWebviewPanel.panel.reveal).toHaveBeenCalledTimes(1);
 			expect(mockedWebviewPanel.mocks.messages).toStrictEqual([
 				{
-					command: 'loadRepos',
+					command: "loadRepos",
 					lastActiveRepo: null,
-					loadViewTo: { repo: '/path/to/repo' },
-					repos: {
-						'/path/to/repo': mockRepoState()
-					},
-					workspaceFolderPaths: { '/path/to/repo': [] }
-				}
+					loadViewTo: { repo: "/path/to/repo" },
+					repos: { "/path/to/repo": mockRepoState() },
+					workspaceFolderPaths: { "/path/to/repo": [] },
+				},
 			]);
 		});
 
-		it('Should construct a new WebviewPanel, providing loadViewTo', () => {
+		it("Should construct a new WebviewPanel, providing loadViewTo", () => {
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, { repo: '/path/to/repo' });
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				{ repo: "/path/to/repo" }
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(spyOnLog).toHaveBeenCalledWith('Created Easy Graph View (active repo: /path/to/repo)');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('"loadViewTo":{"repo":"/path/to/repo"}');
+			expect(spyOnLog).toHaveBeenCalledWith(
+				"Created Easy Graph View (active repo: /path/to/repo)"
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'"loadViewTo":{"repo":"/path/to/repo"}'
+			);
 		});
 
-		it('Should construct a new WebviewPanel (no active text editor)', () => {
+		it("Should construct a new WebviewPanel (no active text editor)", () => {
 			// Setup
 			vscode.window.activeTextEditor = undefined;
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
-			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('easy-graph', 'Easy Graph', vscode.ViewColumn.One, {
-				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'out', 'web'))],
-				retainContextWhenHidden: true
-			});
-			expect(spyOnLog).toHaveBeenCalledWith('Created Easy Graph View');
+			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith(
+				"easy-graph",
+				"Easy Graph",
+				vscode.ViewColumn.One,
+				{
+					enableScripts: true,
+					localResourceRoots: [
+						vscode.Uri.file(path.join("/path/to/extension", "out", "web")),
+					],
+					retainContextWhenHidden: true,
+				}
+			);
+			expect(spyOnLog).toHaveBeenCalledWith("Created Easy Graph View");
 		});
 
-		it('Should construct a WebviewPanel with retainContextWhenHidden set to TRUE', () => {
+		it("Should construct a WebviewPanel with retainContextWhenHidden set to TRUE", () => {
 			// Setup
-			vscode.mockExtensionSettingReturnValue('retainContextWhenHidden', true);
+			vscode.mockExtensionSettingReturnValue("retainContextWhenHidden", true);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
-			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('easy-graph', 'Easy Graph', vscode.ViewColumn.One, {
-				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'out', 'web'))],
-				retainContextWhenHidden: true
-			});
-			expect(spyOnLog).toHaveBeenCalledWith('Created Easy Graph View');
+			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith(
+				"easy-graph",
+				"Easy Graph",
+				vscode.ViewColumn.One,
+				{
+					enableScripts: true,
+					localResourceRoots: [
+						vscode.Uri.file(path.join("/path/to/extension", "out", "web")),
+					],
+					retainContextWhenHidden: true,
+				}
+			);
+			expect(spyOnLog).toHaveBeenCalledWith("Created Easy Graph View");
 		});
 
-		it('Should construct a WebviewPanel with retainContextWhenHidden set to FALSE', () => {
+		it("Should construct a WebviewPanel with retainContextWhenHidden set to FALSE", () => {
 			// Setup
-			vscode.mockExtensionSettingReturnValue('retainContextWhenHidden', false);
+			vscode.mockExtensionSettingReturnValue("retainContextWhenHidden", false);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
-			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('easy-graph', 'Easy Graph', vscode.ViewColumn.One, {
-				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'out', 'web'))],
-				retainContextWhenHidden: false
-			});
-			expect(spyOnLog).toHaveBeenCalledWith('Created Easy Graph View');
+			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith(
+				"easy-graph",
+				"Easy Graph",
+				vscode.ViewColumn.One,
+				{
+					enableScripts: true,
+					localResourceRoots: [
+						vscode.Uri.file(path.join("/path/to/extension", "out", "web")),
+					],
+					retainContextWhenHidden: false,
+				}
+			);
+			expect(spyOnLog).toHaveBeenCalledWith("Created Easy Graph View");
 		});
 
-		it('Should construct a WebviewPanel with the built-in branch icon on its tab', () => {
+		it("Should construct a WebviewPanel with the built-in branch icon on its tab", () => {
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(mockedWebviewPanel.panel.iconPath).toStrictEqual(new vscode.ThemeIcon('git-branch'));
+			expect(mockedWebviewPanel.panel.iconPath).toStrictEqual(
+				new vscode.ThemeIcon("git-branch")
+			);
 		});
 
-		describe('WebviewPanel.onDidDispose', () => {
-			it('Should dispose the GitGraphView when the WebviewPanel is disposed', () => {
+		describe("WebviewPanel.onDidDispose", () => {
+			it("Should dispose the GitGraphView when the WebviewPanel is disposed", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 
 				// Run
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
@@ -242,284 +414,408 @@ describe('GitGraphView', () => {
 			});
 		});
 
-		describe('WebviewPanel.onDidChangeViewState', () => {
-			it('Should transition from visible to not-visible correctly', () => {
+		describe("WebviewPanel.onDidChangeViewState", () => {
+			it("Should transition from visible to not-visible correctly", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-				const spyOnRepoFileWatcherStop = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'stop');
+				const spyOnRepoFileWatcherStop = vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"stop"
+				);
 
 				// Run
 				mockedWebviewPanel.mocks.panel.setVisibility(false);
 
 				// Assert
-				expect(GitGraphView.currentPanel!['currentRepo']).toBeNull();
+				expect(GitGraphView.currentPanel!["currentRepo"]).toBeNull();
 				expect(spyOnRepoFileWatcherStop).toHaveBeenCalledTimes(1);
-				expect(GitGraphView.currentPanel!['isPanelVisible']).toBe(false);
+				expect(GitGraphView.currentPanel!["isPanelVisible"]).toBe(false);
 			});
 
-			it('Should transition from not-visible to visible correctly when the view isn\'t loaded yet', () => {
+			it("Should transition from not-visible to visible correctly when the view isn't loaded yet", () => {
 				// Setup
 				spyOnGetRepos.mockReturnValueOnce({});
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				mockedWebviewPanel.mocks.panel.setVisibility(false);
-				GitGraphView.currentPanel!['panel']['webview'].html = '';
+				GitGraphView.currentPanel!["panel"]["webview"].html = "";
 
 				// Run
 				mockedWebviewPanel.mocks.panel.setVisibility(true);
 
 				// Assert
-				expect(mockedWebviewPanel.panel.webview.html).not.toBe('');
-				expect(GitGraphView.currentPanel!['isPanelVisible']).toBe(true);
+				expect(mockedWebviewPanel.panel.webview.html).not.toBe("");
+				expect(GitGraphView.currentPanel!["isPanelVisible"]).toBe(true);
 			});
 
-			it('Should refresh the loaded view in place when it is shown again', () => {
+			it("Should refresh the loaded view in place when it is shown again", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				mockedWebviewPanel.mocks.panel.setVisibility(false);
-				GitGraphView.currentPanel!['panel']['webview'].html = '';
+				GitGraphView.currentPanel!["panel"]["webview"].html = "";
 
 				// Run
 				mockedWebviewPanel.mocks.panel.setVisibility(true);
 
 				// Assert
-				expect(mockedWebviewPanel.panel.webview.html).toBe('');
-				expect(mockedWebviewPanel.panel.webview.postMessage).toHaveBeenCalledWith({ command: 'refresh' });
-				expect(GitGraphView.currentPanel!['isPanelVisible']).toBe(true);
+				expect(mockedWebviewPanel.panel.webview.html).toBe("");
+				expect(mockedWebviewPanel.panel.webview.postMessage).toHaveBeenCalledWith({
+					command: "refresh",
+				});
+				expect(GitGraphView.currentPanel!["isPanelVisible"]).toBe(true);
 			});
 
-			it('Should keep the loaded view when it is shown again and easy-graph.disableRefreshWhenShown is enabled', () => {
+			it("Should keep the loaded view when it is shown again and easy-graph.disableRefreshWhenShown is enabled", () => {
 				// Setup
-				vscode.mockExtensionSettingReturnValue('disableRefreshWhenShown', true);
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				vscode.mockExtensionSettingReturnValue("disableRefreshWhenShown", true);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-				const spyOnRepoFileWatcherStop = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'stop');
+				const spyOnRepoFileWatcherStop = vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"stop"
+				);
 				mockedWebviewPanel.mocks.panel.setVisibility(false);
-				GitGraphView.currentPanel!['panel']['webview'].html = '';
+				GitGraphView.currentPanel!["panel"]["webview"].html = "";
 
 				// Run
 				mockedWebviewPanel.mocks.panel.setVisibility(true);
 
 				// Assert
 				expect(spyOnRepoFileWatcherStop).not.toHaveBeenCalled();
-				expect(mockedWebviewPanel.panel.webview.html).toBe('');
-				expect(GitGraphView.currentPanel!['isPanelVisible']).toBe(true);
+				expect(mockedWebviewPanel.panel.webview.html).toBe("");
+				expect(GitGraphView.currentPanel!["isPanelVisible"]).toBe(true);
 			});
 
-			it('Should ignore events if they have no effect', () => {
+			it("Should ignore events if they have no effect", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-				GitGraphView.currentPanel!['panel']['webview'].html = '';
+				GitGraphView.currentPanel!["panel"]["webview"].html = "";
 
 				// Run
 				mockedWebviewPanel.mocks.panel.setVisibility(true);
 
 				// Assert
-				expect(mockedWebviewPanel.panel.webview.html).toBe('');
-				expect(GitGraphView.currentPanel!['isPanelVisible']).toBe(true);
+				expect(mockedWebviewPanel.panel.webview.html).toBe("");
+				expect(GitGraphView.currentPanel!["isPanelVisible"]).toBe(true);
 			});
 		});
 
-		describe('workspace.onDidChangeConfiguration (easy-graph.commitDetailsView.autoScroll)', () => {
+		describe("workspace.onDidChangeConfiguration (easy-graph.commitDetailsView.autoScroll)", () => {
 			const changeConfiguration = (section: string) => {
 				const listener = vscode.workspace.onDidChangeConfiguration.mock.calls.at(-1)![0];
 				listener({ affectsConfiguration: (name: string) => name === section });
 			};
 
-			it('Should reload the visible view, so it uses the new value', () => {
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			it("Should reload the visible view, so it uses the new value", () => {
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-				mockedWebviewPanel.panel.webview.html = '';
+				mockedWebviewPanel.panel.webview.html = "";
 
-				changeConfiguration('easy-graph.commitDetailsView.autoScroll');
+				changeConfiguration("easy-graph.commitDetailsView.autoScroll");
 
-				expect(mockedWebviewPanel.panel.webview.html).not.toBe('');
+				expect(mockedWebviewPanel.panel.webview.html).not.toBe("");
 			});
 
-			it('Should not reload a hidden view (it is reloaded when it is shown again)', () => {
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			it("Should not reload a hidden view (it is reloaded when it is shown again)", () => {
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				mockedWebviewPanel.mocks.panel.setVisibility(false);
-				mockedWebviewPanel.panel.webview.html = '';
+				mockedWebviewPanel.panel.webview.html = "";
 
-				changeConfiguration('easy-graph.commitDetailsView.autoScroll');
+				changeConfiguration("easy-graph.commitDetailsView.autoScroll");
 
-				expect(mockedWebviewPanel.panel.webview.html).toBe('');
+				expect(mockedWebviewPanel.panel.webview.html).toBe("");
 			});
 
-			it('Should not reload the view when another setting changes', () => {
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			it("Should not reload the view when another setting changes", () => {
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-				mockedWebviewPanel.panel.webview.html = '';
+				mockedWebviewPanel.panel.webview.html = "";
 
-				changeConfiguration('easy-graph.commitDetailsView.autoCenter');
+				changeConfiguration("easy-graph.commitDetailsView.autoCenter");
 
-				expect(mockedWebviewPanel.panel.webview.html).toBe('');
+				expect(mockedWebviewPanel.panel.webview.html).toBe("");
 			});
 		});
 
-		describe('RepoManager.onDidChangeRepos', () => {
-			it('Should send the updated repositories to the front-end when the view is already loaded', () => {
+		describe("RepoManager.onDidChangeRepos", () => {
+			it("Should send the updated repositories to the front-end when the view is already loaded", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 
 				// Run
 				onDidChangeRepos.emit({
-					repos: { '/path/to/repo': mockRepoState() },
+					repos: { "/path/to/repo": mockRepoState() },
 					numRepos: 1,
-					loadRepo: null
+					loadRepo: null,
 				});
 
 				// Assert
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				expect(mockedWebviewPanel.mocks.messages).toStrictEqual([
 					{
-						command: 'loadRepos',
+						command: "loadRepos",
 						lastActiveRepo: null,
 						loadViewTo: null,
-						repos: {
-							'/path/to/repo': mockRepoState()
-						},
-						workspaceFolderPaths: { '/path/to/repo': [] }
-					}
+						repos: { "/path/to/repo": mockRepoState() },
+						workspaceFolderPaths: { "/path/to/repo": [] },
+					},
 				]);
 			});
 
-			it('Should send the updated repositories to the front-end when the view is already loaded (with loadViewTo)', () => {
+			it("Should send the updated repositories to the front-end when the view is already loaded (with loadViewTo)", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 
 				// Run
 				onDidChangeRepos.emit({
-					repos: { '/path/to/repo': mockRepoState() },
+					repos: { "/path/to/repo": mockRepoState() },
 					numRepos: 1,
-					loadRepo: '/path/to/repo'
+					loadRepo: "/path/to/repo",
 				});
 
 				// Assert
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				expect(mockedWebviewPanel.mocks.messages).toStrictEqual([
 					{
-						command: 'loadRepos',
+						command: "loadRepos",
 						lastActiveRepo: null,
-						loadViewTo: {
-							repo: '/path/to/repo'
-						},
-						repos: {
-							'/path/to/repo': mockRepoState()
-						},
-						workspaceFolderPaths: { '/path/to/repo': [] }
-					}
+						loadViewTo: { repo: "/path/to/repo" },
+						repos: { "/path/to/repo": mockRepoState() },
+						workspaceFolderPaths: { "/path/to/repo": [] },
+					},
 				]);
 			});
 
-			it('Shouldn\'t send the updated repositories to the front-end when the view is not visible', () => {
+			it("Shouldn't send the updated repositories to the front-end when the view is not visible", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				mockedWebviewPanel.mocks.panel.setVisibility(false);
 
 				// Run
 				onDidChangeRepos.emit({
-					repos: { '/path/to/repo': mockRepoState() },
+					repos: { "/path/to/repo": mockRepoState() },
 					numRepos: 1,
-					loadRepo: null
+					loadRepo: null,
 				});
 
 				// Assert
 				expect(mockedWebviewPanel.mocks.messages).toHaveLength(0);
 			});
 
-			it('Should transition to no repositories correctly', () => {
+			it("Should transition to no repositories correctly", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				spyOnGetRepos.mockReturnValueOnce({});
 
 				// Run
-				onDidChangeRepos.emit({
-					repos: {},
-					numRepos: 0,
-					loadRepo: null
-				});
+				onDidChangeRepos.emit({ repos: {}, numRepos: 0, loadRepo: null });
 
 				// Assert
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				expect(mockedWebviewPanel.mocks.messages).toHaveLength(0);
-				expect(mockedWebviewPanel.panel.webview.html).toContain('No Git repositories were found');
+				expect(mockedWebviewPanel.panel.webview.html).toContain(
+					"No Git repositories were found"
+				);
 			});
 
-			it('Should transition from no repositories correctly', () => {
+			it("Should transition from no repositories correctly", () => {
 				// Setup
 				spyOnGetRepos.mockReturnValueOnce({});
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 
 				// Run
 				onDidChangeRepos.emit({
-					repos: {
-						'/path/to/repo': mockRepoState()
-					},
+					repos: { "/path/to/repo": mockRepoState() },
 					numRepos: 1,
-					loadRepo: '/path/to/repo'
+					loadRepo: "/path/to/repo",
 				});
 
 				// Assert
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				expect(mockedWebviewPanel.mocks.messages).toHaveLength(0);
-				expect(mockedWebviewPanel.panel.webview.html).toContain('"loadViewTo":{"repo":"/path/to/repo"}');
+				expect(mockedWebviewPanel.panel.webview.html).toContain(
+					'"loadViewTo":{"repo":"/path/to/repo"}'
+				);
 			});
 		});
 
-		describe('AvatarManager.onAvatar', () => {
-			it('Should send the avatar', () => {
+		describe("AvatarManager.onAvatar", () => {
+			it("Should send the avatar", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 
 				// Run
 				onAvatar.emit({
-					email: 'user1@mhutchie.com',
-					image: 'data:image/png;base64,YmluYXJ5LWltYWdlLWRhdGE='
+					email: "user1@mhutchie.com",
+					image: "data:image/png;base64,YmluYXJ5LWltYWdlLWRhdGE=",
 				});
 
 				// Assert
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				expect(mockedWebviewPanel.mocks.messages).toStrictEqual([
 					{
-						command: 'fetchAvatar',
-						email: 'user1@mhutchie.com',
-						image: 'data:image/png;base64,YmluYXJ5LWltYWdlLWRhdGE='
-					}
+						command: "fetchAvatar",
+						email: "user1@mhutchie.com",
+						image: "data:image/png;base64,YmluYXJ5LWltYWdlLWRhdGE=",
+					},
 				]);
 			});
 		});
 
-		describe('RepoFileWatcher.repoChangeCallback', () => {
-			it('Should refresh the view when it\'s visible', () => {
+		describe("RepoFileWatcher.repoChangeCallback", () => {
+			it("Should refresh the view when it's visible", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 
 				// Run
-				GitGraphView.currentPanel!['repoFileWatcher']['repoChangeCallback']();
+				GitGraphView.currentPanel!["repoFileWatcher"]["repoChangeCallback"]();
 
 				// Assert
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-				expect(mockedWebviewPanel.mocks.messages).toStrictEqual([
-					{
-						command: 'refresh'
-					}
-				]);
+				expect(mockedWebviewPanel.mocks.messages).toStrictEqual([{ command: "refresh" }]);
 			});
 
-			it('Shouldn\'t refresh the view when it isn\'t visible', () => {
+			it("Shouldn't refresh the view when it isn't visible", () => {
 				// Setup
-				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
 				const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 				mockedWebviewPanel.mocks.panel.setVisibility(false);
 
 				// Run
-				GitGraphView.currentPanel!['repoFileWatcher']['repoChangeCallback']();
+				GitGraphView.currentPanel!["repoFileWatcher"]["repoChangeCallback"]();
 
 				// Assert
 				expect(mockedWebviewPanel.mocks.messages).toHaveLength(0);
@@ -527,21 +823,35 @@ describe('GitGraphView', () => {
 		});
 	});
 
-	describe('respondToMessage', () => {
+	describe("respondToMessage", () => {
 		let onDidReceiveMessage: (msg: RequestMessage) => void;
 		let messages: ResponseMessage[];
 
 		let spyOnRepoFileWatcherMute: MockInstance;
 		let spyOnRepoFileWatcherUnmute: MockInstance;
 		beforeEach(() => {
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 
 			onDidReceiveMessage = mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage;
 			messages = mockedWebviewPanel.mocks.messages;
 
-			spyOnRepoFileWatcherMute = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'mute');
-			spyOnRepoFileWatcherUnmute = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'unmute');
+			spyOnRepoFileWatcherMute = vi.spyOn(
+				GitGraphView.currentPanel!["repoFileWatcher"],
+				"mute"
+			);
+			spyOnRepoFileWatcherUnmute = vi.spyOn(
+				GitGraphView.currentPanel!["repoFileWatcher"],
+				"unmute"
+			);
 		});
 
 		afterEach(() => {
@@ -549,372 +859,448 @@ describe('GitGraphView', () => {
 			expect(spyOnRepoFileWatcherUnmute).toHaveBeenCalledWith();
 		});
 
-		describe('addRemote', () => {
-			it('Should add a remote', async () => {
+		describe("addRemote", () => {
+			it("Should add a remote", async () => {
 				// Setup
 				const addRemoteResolvedValue = null;
-				const spyOnAddRemote = vi.spyOn(dataSource, 'addRemote');
+				const spyOnAddRemote = vi.spyOn(dataSource, "addRemote");
 				spyOnAddRemote.mockResolvedValueOnce(addRemoteResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'addRemote',
-					repo: '/path/to/repo',
-					name: 'origin',
-					url: 'url',
-					pushUrl: 'pushUrl',
-					fetch: true
+					command: "addRemote",
+					repo: "/path/to/repo",
+					name: "origin",
+					url: "url",
+					pushUrl: "pushUrl",
+					fetch: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnAddRemote).toHaveBeenCalledWith('/path/to/repo', 'origin', 'url', 'pushUrl', true);
+					expect(spyOnAddRemote).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"origin",
+						"url",
+						"pushUrl",
+						true
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'addRemote',
-							error: addRemoteResolvedValue
-						}
+						{ command: "addRemote", error: addRemoteResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('addTag', () => {
-			it('Should add a tag', async () => {
+		describe("addTag", () => {
+			it("Should add a tag", async () => {
 				// Setup
 				const addTagResolvedValue = null;
-				const spyOnAddTag = vi.spyOn(dataSource, 'addTag');
-				const spyOnPushTag = vi.spyOn(dataSource, 'pushTag');
+				const spyOnAddTag = vi.spyOn(dataSource, "addTag");
+				const spyOnPushTag = vi.spyOn(dataSource, "pushTag");
 				spyOnAddTag.mockResolvedValueOnce(addTagResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'addTag',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					tagName: 'name',
+					command: "addTag",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					tagName: "name",
 					type: TagType.Annotated,
-					message: 'message',
+					message: "message",
 					pushToRemote: null,
 					pushSkipRemoteCheck: true,
-					force: false
+					force: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnAddTag).toHaveBeenCalledWith('/path/to/repo', 'name', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', TagType.Annotated, 'message', false);
+					expect(spyOnAddTag).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"name",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						TagType.Annotated,
+						"message",
+						false
+					);
 					expect(spyOnPushTag).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'addTag',
-							repo: '/path/to/repo',
-							tagName: 'name',
+							command: "addTag",
+							repo: "/path/to/repo",
+							tagName: "name",
 							pushToRemote: null,
-							commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-							errors: [addTagResolvedValue]
-						}
+							commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+							errors: [addTagResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Should add a tag, and then push the tag to a remote', async () => {
+			it("Should add a tag, and then push the tag to a remote", async () => {
 				// Setup
 				const addTagResolvedValue = null;
 				const spyOnPushTagResolvedValue = [null];
-				const spyOnAddTag = vi.spyOn(dataSource, 'addTag');
-				const spyOnPushTag = vi.spyOn(dataSource, 'pushTag');
+				const spyOnAddTag = vi.spyOn(dataSource, "addTag");
+				const spyOnPushTag = vi.spyOn(dataSource, "pushTag");
 				spyOnAddTag.mockResolvedValueOnce(addTagResolvedValue);
 				spyOnPushTag.mockResolvedValueOnce(spyOnPushTagResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'addTag',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					tagName: 'name',
+					command: "addTag",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					tagName: "name",
 					type: TagType.Annotated,
-					message: 'message',
-					pushToRemote: 'origin',
+					message: "message",
+					pushToRemote: "origin",
 					pushSkipRemoteCheck: true,
-					force: false
+					force: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnAddTag).toHaveBeenCalledWith('/path/to/repo', 'name', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', TagType.Annotated, 'message', false);
-					expect(spyOnPushTag).toHaveBeenCalledWith('/path/to/repo', 'name', ['origin'], '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true);
+					expect(spyOnAddTag).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"name",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						TagType.Annotated,
+						"message",
+						false
+					);
+					expect(spyOnPushTag).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"name",
+						["origin"],
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						true
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'addTag',
-							repo: '/path/to/repo',
-							tagName: 'name',
-							pushToRemote: 'origin',
-							commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-							errors: [addTagResolvedValue, spyOnPushTagResolvedValue[0]]
-						}
+							command: "addTag",
+							repo: "/path/to/repo",
+							tagName: "name",
+							pushToRemote: "origin",
+							commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+							errors: [addTagResolvedValue, spyOnPushTagResolvedValue[0]],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t push the tag if an error occurred when adding the tag', async () => {
+			it("Shouldn't push the tag if an error occurred when adding the tag", async () => {
 				// Setup
-				const addTagResolvedValue = 'error message';
-				const spyOnAddTag = vi.spyOn(dataSource, 'addTag');
-				const spyOnPushTag = vi.spyOn(dataSource, 'pushTag');
+				const addTagResolvedValue = "error message";
+				const spyOnAddTag = vi.spyOn(dataSource, "addTag");
+				const spyOnPushTag = vi.spyOn(dataSource, "pushTag");
 				spyOnAddTag.mockResolvedValueOnce(addTagResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'addTag',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					tagName: 'name',
+					command: "addTag",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					tagName: "name",
 					type: TagType.Annotated,
-					message: 'message',
-					pushToRemote: 'origin',
+					message: "message",
+					pushToRemote: "origin",
 					pushSkipRemoteCheck: true,
-					force: false
+					force: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnAddTag).toHaveBeenCalledWith('/path/to/repo', 'name', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', TagType.Annotated, 'message', false);
+					expect(spyOnAddTag).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"name",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						TagType.Annotated,
+						"message",
+						false
+					);
 					expect(spyOnPushTag).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'addTag',
-							repo: '/path/to/repo',
-							tagName: 'name',
-							pushToRemote: 'origin',
-							commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-							errors: [addTagResolvedValue]
-						}
+							command: "addTag",
+							repo: "/path/to/repo",
+							tagName: "name",
+							pushToRemote: "origin",
+							commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+							errors: [addTagResolvedValue],
+						},
 					]);
 				});
 			});
 		});
 
-		describe('applyStash', () => {
-			it('Should apply a stash', async () => {
+		describe("applyStash", () => {
+			it("Should apply a stash", async () => {
 				// Setup
 				const applyStashResolvedValue = null;
-				const spyOnApplyStash = vi.spyOn(dataSource, 'applyStash');
+				const spyOnApplyStash = vi.spyOn(dataSource, "applyStash");
 				spyOnApplyStash.mockResolvedValueOnce(applyStashResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'applyStash',
-					repo: '/path/to/repo',
-					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					selector: 'refs/stash@{0}',
-					reinstateIndex: true
+					command: "applyStash",
+					repo: "/path/to/repo",
+					stashHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					selector: "refs/stash@{0}",
+					reinstateIndex: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnApplyStash).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true);
+					expect(spyOnApplyStash).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						true
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'applyStash',
-							error: applyStashResolvedValue
-						}
+						{ command: "applyStash", error: applyStashResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('branchFromStash', () => {
-			it('Should create a branch from a stash', async () => {
+		describe("branchFromStash", () => {
+			it("Should create a branch from a stash", async () => {
 				// Setup
 				const branchFromStashResolvedValue = null;
-				const spyOnBranchFromStash = vi.spyOn(dataSource, 'branchFromStash');
+				const spyOnBranchFromStash = vi.spyOn(dataSource, "branchFromStash");
 				spyOnBranchFromStash.mockResolvedValueOnce(branchFromStashResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'branchFromStash',
-					repo: '/path/to/repo',
-					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					selector: 'refs/stash@{0}',
-					branchName: 'new-branch'
+					command: "branchFromStash",
+					repo: "/path/to/repo",
+					stashHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					selector: "refs/stash@{0}",
+					branchName: "new-branch",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnBranchFromStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', 'new-branch', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnBranchFromStash).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"refs/stash@{0}",
+						"new-branch",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'branchFromStash',
-							error: branchFromStashResolvedValue
-						}
+						{ command: "branchFromStash", error: branchFromStashResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('checkoutBranch', () => {
-			it('Should check out a branch', async () => {
+		describe("checkoutBranch", () => {
+			it("Should check out a branch", async () => {
 				// Setup
 				const checkoutBranchResolvedValue = null;
-				const spyOnCheckoutBranch = vi.spyOn(dataSource, 'checkoutBranch');
-				const spyOnPullBranch = vi.spyOn(dataSource, 'pullBranch');
+				const spyOnCheckoutBranch = vi.spyOn(dataSource, "checkoutBranch");
+				const spyOnPullBranch = vi.spyOn(dataSource, "pullBranch");
 				spyOnCheckoutBranch.mockResolvedValueOnce(checkoutBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'checkoutBranch',
-					repo: '/path/to/repo',
-					branchName: 'develop',
-					remoteBranch: 'origin/develop',
-					pullAfterwards: null
+					command: "checkoutBranch",
+					repo: "/path/to/repo",
+					branchName: "develop",
+					remoteBranch: "origin/develop",
+					pullAfterwards: null,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCheckoutBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', 'origin/develop');
+					expect(spyOnCheckoutBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"develop",
+						"origin/develop"
+					);
 					expect(spyOnPullBranch).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'checkoutBranch',
+							command: "checkoutBranch",
 							pullAfterwards: null,
-							request: expect.objectContaining({ command: 'checkoutBranch', branchName: 'develop', remoteBranch: 'origin/develop' }),
-							errors: [checkoutBranchResolvedValue]
-						}
+							request: expect.objectContaining({
+								command: "checkoutBranch",
+								branchName: "develop",
+								remoteBranch: "origin/develop",
+							}),
+							errors: [checkoutBranchResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Should check out a branch, and then pull the branch from a remote', async () => {
+			it("Should check out a branch, and then pull the branch from a remote", async () => {
 				// Setup
 				const checkoutBranchResolvedValue = null;
 				const pullBranchResolvedValue = null;
-				const spyOnCheckoutBranch = vi.spyOn(dataSource, 'checkoutBranch');
-				const spyOnPullBranch = vi.spyOn(dataSource, 'pullBranch');
+				const spyOnCheckoutBranch = vi.spyOn(dataSource, "checkoutBranch");
+				const spyOnPullBranch = vi.spyOn(dataSource, "pullBranch");
 				spyOnCheckoutBranch.mockResolvedValueOnce(checkoutBranchResolvedValue);
 				spyOnPullBranch.mockResolvedValueOnce(pullBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'checkoutBranch',
-					repo: '/path/to/repo',
-					branchName: 'develop',
+					command: "checkoutBranch",
+					repo: "/path/to/repo",
+					branchName: "develop",
 					remoteBranch: null,
 					pullAfterwards: {
-						branchName: 'develop',
-						remote: 'origin',
+						branchName: "develop",
+						remote: "origin",
 						createNewCommit: true,
 						squash: false,
-						noVerify: false
-					}
+						noVerify: false,
+					},
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCheckoutBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', null);
-					expect(spyOnPullBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', 'origin', true, false, false);
+					expect(spyOnCheckoutBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"develop",
+						null
+					);
+					expect(spyOnPullBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"develop",
+						"origin",
+						true,
+						false,
+						false
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'checkoutBranch',
+							command: "checkoutBranch",
 							pullAfterwards: {
-								branchName: 'develop',
-								remote: 'origin',
+								branchName: "develop",
+								remote: "origin",
 								createNewCommit: true,
 								squash: false,
-								noVerify: false
+								noVerify: false,
 							},
-							request: expect.objectContaining({ command: 'checkoutBranch', branchName: 'develop', remoteBranch: null }),
-							errors: [checkoutBranchResolvedValue, pullBranchResolvedValue]
-						}
+							request: expect.objectContaining({
+								command: "checkoutBranch",
+								branchName: "develop",
+								remoteBranch: null,
+							}),
+							errors: [checkoutBranchResolvedValue, pullBranchResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t pull the branch if an error occurred when checking out the branch', async () => {
+			it("Shouldn't pull the branch if an error occurred when checking out the branch", async () => {
 				// Setup
-				const checkoutBranchResolvedValue = 'error message';
-				const spyOnCheckoutBranch = vi.spyOn(dataSource, 'checkoutBranch');
-				const spyOnPullBranch = vi.spyOn(dataSource, 'pullBranch');
+				const checkoutBranchResolvedValue = "error message";
+				const spyOnCheckoutBranch = vi.spyOn(dataSource, "checkoutBranch");
+				const spyOnPullBranch = vi.spyOn(dataSource, "pullBranch");
 				spyOnCheckoutBranch.mockResolvedValueOnce(checkoutBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'checkoutBranch',
-					repo: '/path/to/repo',
-					branchName: 'develop',
+					command: "checkoutBranch",
+					repo: "/path/to/repo",
+					branchName: "develop",
 					remoteBranch: null,
 					pullAfterwards: {
-						branchName: 'develop',
-						remote: 'origin',
+						branchName: "develop",
+						remote: "origin",
 						createNewCommit: true,
 						squash: false,
-						noVerify: false
-					}
+						noVerify: false,
+					},
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCheckoutBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', null);
+					expect(spyOnCheckoutBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"develop",
+						null
+					);
 					expect(spyOnPullBranch).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'checkoutBranch',
+							command: "checkoutBranch",
 							pullAfterwards: {
-								branchName: 'develop',
-								remote: 'origin',
+								branchName: "develop",
+								remote: "origin",
 								createNewCommit: true,
 								squash: false,
-								noVerify: false
+								noVerify: false,
 							},
-							request: expect.objectContaining({ command: 'checkoutBranch', branchName: 'develop', remoteBranch: null }),
-							errors: [checkoutBranchResolvedValue]
-						}
+							request: expect.objectContaining({
+								command: "checkoutBranch",
+								branchName: "develop",
+								remoteBranch: null,
+							}),
+							errors: [checkoutBranchResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Should stash the uncommitted changes before checking out a branch', async () => {
+			it("Should stash the uncommitted changes before checking out a branch", async () => {
 				// Setup
-				const spyOnPushStash = vi.spyOn(dataSource, 'pushStash').mockResolvedValueOnce(null);
-				const spyOnCheckoutBranch = vi.spyOn(dataSource, 'checkoutBranch').mockResolvedValueOnce(null);
+				const spyOnPushStash = vi
+					.spyOn(dataSource, "pushStash")
+					.mockResolvedValueOnce(null);
+				const spyOnCheckoutBranch = vi
+					.spyOn(dataSource, "checkoutBranch")
+					.mockResolvedValueOnce(null);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'checkoutBranch',
-					repo: '/path/to/repo',
-					branchName: 'develop',
+					command: "checkoutBranch",
+					repo: "/path/to/repo",
+					branchName: "develop",
 					remoteBranch: null,
 					pullAfterwards: null,
-					stashFirst: true
+					stashFirst: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushStash).toHaveBeenCalledWith('/path/to/repo', 'Stashed by Easy Graph before checking out develop', true);
-					expect(spyOnCheckoutBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', null);
+					expect(spyOnPushStash).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"Stashed by Easy Graph before checking out develop",
+						true
+					);
+					expect(spyOnCheckoutBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"develop",
+						null
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'checkoutBranch',
+							command: "checkoutBranch",
 							pullAfterwards: null,
 							request: expect.objectContaining({ stashFirst: true }),
-							errors: [null, null]
-						}
+							errors: [null, null],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t check out the branch if stashing the uncommitted changes failed', async () => {
+			it("Shouldn't check out the branch if stashing the uncommitted changes failed", async () => {
 				// Setup
-				vi.spyOn(dataSource, 'pushStash').mockResolvedValueOnce('error message');
-				const spyOnCheckoutBranch = vi.spyOn(dataSource, 'checkoutBranch');
+				vi.spyOn(dataSource, "pushStash").mockResolvedValueOnce("error message");
+				const spyOnCheckoutBranch = vi.spyOn(dataSource, "checkoutBranch");
 
 				// Run
 				onDidReceiveMessage({
-					command: 'checkoutBranch',
-					repo: '/path/to/repo',
-					branchName: 'develop',
+					command: "checkoutBranch",
+					repo: "/path/to/repo",
+					branchName: "develop",
 					remoteBranch: null,
 					pullAfterwards: null,
-					stashFirst: true
+					stashFirst: true,
 				});
 
 				// Assert
@@ -922,1234 +1308,1432 @@ describe('GitGraphView', () => {
 					expect(spyOnCheckoutBranch).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'checkoutBranch',
+							command: "checkoutBranch",
 							pullAfterwards: null,
 							request: expect.objectContaining({ stashFirst: true }),
-							errors: ['error message']
-						}
+							errors: ["error message"],
+						},
 					]);
 				});
 			});
 		});
 
-		describe('checkoutCommit', () => {
-			it('Should check out a commit', async () => {
+		describe("checkoutCommit", () => {
+			it("Should check out a commit", async () => {
 				// Setup
 				const checkoutCommitResolvedValue = null;
-				const spyOnCheckoutCommit = vi.spyOn(dataSource, 'checkoutCommit');
+				const spyOnCheckoutCommit = vi.spyOn(dataSource, "checkoutCommit");
 				spyOnCheckoutCommit.mockResolvedValueOnce(checkoutCommitResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'checkoutCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'
+					command: "checkoutCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCheckoutCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnCheckoutCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'checkoutCommit',
-							request: expect.objectContaining({ command: 'checkoutCommit', commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b' }),
-							error: checkoutCommitResolvedValue
-						}
+							command: "checkoutCommit",
+							request: expect.objectContaining({
+								command: "checkoutCommit",
+								commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+							}),
+							error: checkoutCommitResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('deleteBranches', () => {
-			it('Should delete multiple branches, and the branches on the selected remotes', async () => {
+		describe("deleteBranches", () => {
+			it("Should delete multiple branches, and the branches on the selected remotes", async () => {
 				// Setup
-				const spyOnDeleteBranch = vi.spyOn(dataSource, 'deleteBranch').mockResolvedValueOnce(null).mockResolvedValueOnce('error message');
-				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, 'deleteRemoteBranch').mockResolvedValueOnce(null);
+				const spyOnDeleteBranch = vi
+					.spyOn(dataSource, "deleteBranch")
+					.mockResolvedValueOnce(null)
+					.mockResolvedValueOnce("error message");
+				const spyOnDeleteRemoteBranch = vi
+					.spyOn(dataSource, "deleteRemoteBranch")
+					.mockResolvedValueOnce(null);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteBranches',
-					repo: '/path/to/repo',
-					branchNames: ['feature-a', 'feature-b'],
+					command: "deleteBranches",
+					repo: "/path/to/repo",
+					branchNames: ["feature-a", "feature-b"],
 					forceDelete: true,
-					deleteOnRemotes: { 'feature-a': ['origin'], 'feature-b': ['origin'] }
+					deleteOnRemotes: { "feature-a": ["origin"], "feature-b": ["origin"] },
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDeleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-a', true);
-					expect(spyOnDeleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-b', true);
+					expect(spyOnDeleteBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-a",
+						true
+					);
+					expect(spyOnDeleteBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-b",
+						true
+					);
 					expect(spyOnDeleteRemoteBranch).toHaveBeenCalledTimes(1);
-					expect(spyOnDeleteRemoteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-a', 'origin');
+					expect(spyOnDeleteRemoteBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-a",
+						"origin"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'deleteBranches',
-							errors: [null, null, 'Branch "feature-b": error message']
-						}
+							command: "deleteBranches",
+							errors: [null, null, 'Branch "feature-b": error message'],
+						},
 					]);
 				});
 			});
 		});
 
-		describe('getMergeBase', () => {
-			it('Should return the merge base of the commits', async () => {
+		describe("getMergeBase", () => {
+			it("Should return the merge base of the commits", async () => {
 				// Setup
-				const spyOnGetMergeBase = vi.spyOn(dataSource, 'getMergeBase').mockResolvedValueOnce({ mergeBase: '3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d', error: null });
+				const spyOnGetMergeBase = vi
+					.spyOn(dataSource, "getMergeBase")
+					.mockResolvedValueOnce({
+						mergeBase: "3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d",
+						error: null,
+					});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'getMergeBase',
-					repo: '/path/to/repo',
-					commitHashes: ['1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c']
+					command: "getMergeBase",
+					repo: "/path/to/repo",
+					commitHashes: [
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c",
+					],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetMergeBase).toHaveBeenCalledWith('/path/to/repo', ['1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c']);
+					expect(spyOnGetMergeBase).toHaveBeenCalledWith("/path/to/repo", [
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c",
+					]);
 					expect(messages).toStrictEqual([
 						{
-							command: 'getMergeBase',
-							mergeBase: '3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d',
-							error: null
-						}
+							command: "getMergeBase",
+							mergeBase: "3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d",
+							error: null,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('pushToCommit', () => {
-			it('Should push a commit to a remote branch', async () => {
+		describe("pushToCommit", () => {
+			it("Should push a commit to a remote branch", async () => {
 				// Setup
-				const spyOnPushToCommit = vi.spyOn(dataSource, 'pushToCommit').mockResolvedValueOnce(null);
+				const spyOnPushToCommit = vi
+					.spyOn(dataSource, "pushToCommit")
+					.mockResolvedValueOnce(null);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'pushToCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					remote: 'origin',
-					branchName: 'main',
+					command: "pushToCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					remote: "origin",
+					branchName: "main",
 					noVerify: false,
-					force: true
+					force: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushToCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'origin', 'main', false, true);
-					expect(messages).toStrictEqual([{ command: 'pushToCommit', error: null }]);
+					expect(spyOnPushToCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"origin",
+						"main",
+						false,
+						true
+					);
+					expect(messages).toStrictEqual([{ command: "pushToCommit", error: null }]);
 				});
 			});
 		});
 
-		describe('rebaseOnto', () => {
-			it('Should rebase the commits after a commit onto a branch', async () => {
+		describe("rebaseOnto", () => {
+			it("Should rebase the commits after a commit onto a branch", async () => {
 				// Setup
-				const spyOnRebaseOnto = vi.spyOn(dataSource, 'rebaseOnto').mockResolvedValueOnce(null);
+				const spyOnRebaseOnto = vi
+					.spyOn(dataSource, "rebaseOnto")
+					.mockResolvedValueOnce(null);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'rebaseOnto',
-					repo: '/path/to/repo',
-					newBase: 'develop',
-					upstream: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'
+					command: "rebaseOnto",
+					repo: "/path/to/repo",
+					newBase: "develop",
+					upstream: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnRebaseOnto).toHaveBeenCalledWith('/path/to/repo', 'develop', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
-					expect(messages).toStrictEqual([{ command: 'rebaseOnto', error: null }]);
+					expect(spyOnRebaseOnto).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"develop",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
+					expect(messages).toStrictEqual([{ command: "rebaseOnto", error: null }]);
 				});
 			});
 		});
 
-		describe('cherrypickCommits', () => {
+		describe("cherrypickCommits", () => {
 			it.each([
-				['cherrypickCommits', false],
-				['revertCommits', true]
-			] as const)('Should forward Allow Empty to %s', async (command, revert) => {
+				["cherrypickCommits", false],
+				["revertCommits", true],
+			] as const)("Should forward Allow Empty to %s", async (command, revert) => {
 				// Setup
-				const spyOnApplyCommits = vi.spyOn(dataSource, 'applyCommits');
+				const spyOnApplyCommits = vi.spyOn(dataSource, "applyCommits");
 				spyOnApplyCommits.mockResolvedValueOnce(null);
 
 				// Run
-				onDidReceiveMessage({ command: command, repo: '/path/to/repo', commitHashes: ['1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'], allowEmpty: true });
+				onDidReceiveMessage({
+					command: command,
+					repo: "/path/to/repo",
+					commitHashes: ["1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"],
+					allowEmpty: true,
+				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnApplyCommits).toHaveBeenCalledWith('/path/to/repo', revert, ['1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'], true);
+					expect(spyOnApplyCommits).toHaveBeenCalledWith(
+						"/path/to/repo",
+						revert,
+						["1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"],
+						true
+					);
 					expect(messages).toStrictEqual([{ command: command, error: null }]);
 				});
 			});
 		});
 
-		describe('cherrypickCommit', () => {
-			it('Should forward Allow Empty to the cherry pick', async () => {
+		describe("cherrypickCommit", () => {
+			it("Should forward Allow Empty to the cherry pick", async () => {
 				// Setup
-				const spyOnCherrypickCommit = vi.spyOn(dataSource, 'cherrypickCommit');
+				const spyOnCherrypickCommit = vi.spyOn(dataSource, "cherrypickCommit");
 				spyOnCherrypickCommit.mockResolvedValueOnce(null);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'cherrypickCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					command: "cherrypickCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					parentIndex: 0,
 					recordOrigin: false,
 					noCommit: false,
-					allowEmpty: true
+					allowEmpty: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCherrypickCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 0, false, false, true);
-					expect(messages).toStrictEqual([{ command: 'cherrypickCommit', errors: [null] }]);
-				});
-			});
-
-			it('Should cherrypick a commit', async () => {
-				// Setup
-				const cherrypickCommitResolvedValue = null;
-				const spyOnCherrypickCommit = vi.spyOn(dataSource, 'cherrypickCommit');
-				const spyOnViewScm = vi.spyOn(utils, 'viewScm');
-				spyOnCherrypickCommit.mockResolvedValueOnce(cherrypickCommitResolvedValue);
-
-				// Run
-				onDidReceiveMessage({
-					command: 'cherrypickCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					parentIndex: 1,
-					recordOrigin: true,
-					noCommit: false
-				});
-
-				// Assert
-				await waitForExpect(() => {
-					expect(spyOnCherrypickCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 1, true, false, false);
-					expect(spyOnViewScm).not.toHaveBeenCalled();
+					expect(spyOnCherrypickCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						0,
+						false,
+						false,
+						true
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'cherrypickCommit',
-							errors: [cherrypickCommitResolvedValue]
-						}
+						{ command: "cherrypickCommit", errors: [null] },
 					]);
 				});
 			});
 
-			it('Should cherrypick a commit, and then open the Visual Studio Code Source Control View', async () => {
+			it("Should cherrypick a commit", async () => {
+				// Setup
+				const cherrypickCommitResolvedValue = null;
+				const spyOnCherrypickCommit = vi.spyOn(dataSource, "cherrypickCommit");
+				const spyOnViewScm = vi.spyOn(utils, "viewScm");
+				spyOnCherrypickCommit.mockResolvedValueOnce(cherrypickCommitResolvedValue);
+
+				// Run
+				onDidReceiveMessage({
+					command: "cherrypickCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					parentIndex: 1,
+					recordOrigin: true,
+					noCommit: false,
+				});
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnCherrypickCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						1,
+						true,
+						false,
+						false
+					);
+					expect(spyOnViewScm).not.toHaveBeenCalled();
+					expect(messages).toStrictEqual([
+						{ command: "cherrypickCommit", errors: [cherrypickCommitResolvedValue] },
+					]);
+				});
+			});
+
+			it("Should cherrypick a commit, and then open the Visual Studio Code Source Control View", async () => {
 				// Setup
 				const cherrypickCommitResolvedValue = null;
 				const viewScmResolvedValue = null;
-				const spyOnCherrypickCommit = vi.spyOn(dataSource, 'cherrypickCommit');
-				const spyOnViewScm = vi.spyOn(utils, 'viewScm');
+				const spyOnCherrypickCommit = vi.spyOn(dataSource, "cherrypickCommit");
+				const spyOnViewScm = vi.spyOn(utils, "viewScm");
 				spyOnCherrypickCommit.mockResolvedValueOnce(cherrypickCommitResolvedValue);
 				spyOnViewScm.mockResolvedValueOnce(viewScmResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'cherrypickCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					command: "cherrypickCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					parentIndex: 1,
 					recordOrigin: false,
-					noCommit: true
+					noCommit: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCherrypickCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 1, false, true, false);
+					expect(spyOnCherrypickCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						1,
+						false,
+						true,
+						false
+					);
 					expect(spyOnViewScm).toHaveBeenCalledWith();
 					expect(messages).toStrictEqual([
 						{
-							command: 'cherrypickCommit',
-							errors: [cherrypickCommitResolvedValue, viewScmResolvedValue]
-						}
+							command: "cherrypickCommit",
+							errors: [cherrypickCommitResolvedValue, viewScmResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t open the Visual Studio Code Source Control View if an error occurred when cherrypicking the commit', async () => {
+			it("Shouldn't open the Visual Studio Code Source Control View if an error occurred when cherrypicking the commit", async () => {
 				// Setup
-				const cherrypickCommitResolvedValue = 'error message';
-				const spyOnCherrypickCommit = vi.spyOn(dataSource, 'cherrypickCommit');
-				const spyOnViewScm = vi.spyOn(utils, 'viewScm');
+				const cherrypickCommitResolvedValue = "error message";
+				const spyOnCherrypickCommit = vi.spyOn(dataSource, "cherrypickCommit");
+				const spyOnViewScm = vi.spyOn(utils, "viewScm");
 				spyOnCherrypickCommit.mockResolvedValueOnce(cherrypickCommitResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'cherrypickCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					command: "cherrypickCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					parentIndex: 1,
 					recordOrigin: false,
-					noCommit: true
+					noCommit: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCherrypickCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 1, false, true, false);
+					expect(spyOnCherrypickCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						1,
+						false,
+						true,
+						false
+					);
 					expect(spyOnViewScm).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
-						{
-							command: 'cherrypickCommit',
-							errors: [cherrypickCommitResolvedValue]
-						}
+						{ command: "cherrypickCommit", errors: [cherrypickCommitResolvedValue] },
 					]);
 				});
 			});
 		});
 
-		describe('cleanUntrackedFiles', () => {
-			it('Should clean the untracked files', async () => {
+		describe("cleanUntrackedFiles", () => {
+			it("Should clean the untracked files", async () => {
 				// Setup
 				const cleanUntrackedFilesResolvedValue = null;
-				const spyOnCleanUntrackedFiles = vi.spyOn(dataSource, 'cleanUntrackedFiles');
+				const spyOnCleanUntrackedFiles = vi.spyOn(dataSource, "cleanUntrackedFiles");
 				spyOnCleanUntrackedFiles.mockResolvedValueOnce(cleanUntrackedFilesResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'cleanUntrackedFiles',
-					repo: '/path/to/repo',
-					directories: true
+					command: "cleanUntrackedFiles",
+					repo: "/path/to/repo",
+					directories: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCleanUntrackedFiles).toHaveBeenCalledWith('/path/to/repo', true);
+					expect(spyOnCleanUntrackedFiles).toHaveBeenCalledWith("/path/to/repo", true);
 					expect(messages).toStrictEqual([
-						{
-							command: 'cleanUntrackedFiles',
-							error: cleanUntrackedFilesResolvedValue
-						}
+						{ command: "cleanUntrackedFiles", error: cleanUntrackedFilesResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('commitDetails', () => {
-			it('Should get the data for the Commit Details View', async () => {
+		describe("commitDetails", () => {
+			it("Should get the data for the Commit Details View", async () => {
 				// Setup
 				const getCommitDetailsResolvedValue = { commitDetails: null, error: null };
-				const getAvatarImageResolvedValue = 'data:image/png;base64,YmluYXJ5LWltYWdlLWRhdGE=';
+				const getAvatarImageResolvedValue =
+					"data:image/png;base64,YmluYXJ5LWltYWdlLWRhdGE=";
 				const getCodeReviewResolvedValue: CodeReview = {
-					id: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					lastActive: 1587559258000,
-					lastViewedFile: 'file1.txt',
-					remainingFiles: ['file2.txt', 'file3.txt']
+					lastViewedFile: "file1.txt",
+					remainingFiles: ["file2.txt", "file3.txt"],
 				};
-				const spyOnGetCommitDetails = vi.spyOn(dataSource, 'getCommitDetails');
-				const spyOnGetAvatarImage = vi.spyOn(avatarManager, 'getAvatarImage');
-				const spyOnGetCodeReview = vi.spyOn(extensionState, 'getCodeReview');
+				const spyOnGetCommitDetails = vi.spyOn(dataSource, "getCommitDetails");
+				const spyOnGetAvatarImage = vi.spyOn(avatarManager, "getAvatarImage");
+				const spyOnGetCodeReview = vi.spyOn(extensionState, "getCodeReview");
 				spyOnGetCommitDetails.mockResolvedValueOnce(getCommitDetailsResolvedValue);
 				spyOnGetAvatarImage.mockResolvedValueOnce(getAvatarImageResolvedValue);
 				spyOnGetCodeReview.mockReturnValueOnce(getCodeReviewResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'commitDetails',
+					command: "commitDetails",
 					requestId: 1,
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					hasParents: true,
 					stash: null,
-					avatarEmail: 'user@mhutchie.com',
-					uncommittedGroup: 'all',
-					refresh: false
+					avatarEmail: "user@mhutchie.com",
+					uncommittedGroup: "all",
+					refresh: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommitDetails).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true);
-					expect(spyOnGetAvatarImage).toHaveBeenCalledWith('user@mhutchie.com');
-					expect(spyOnGetCodeReview).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnGetCommitDetails).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						true
+					);
+					expect(spyOnGetAvatarImage).toHaveBeenCalledWith("user@mhutchie.com");
+					expect(spyOnGetCodeReview).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'commitDetails',
+							command: "commitDetails",
 							requestId: 1,
-							repo: '/path/to/repo',
-							uncommittedGroup: 'all',
+							repo: "/path/to/repo",
+							uncommittedGroup: "all",
 							commitDetails: null,
 							avatar: getAvatarImageResolvedValue,
 							codeReview: getCodeReviewResolvedValue,
 							refresh: false,
-							error: null
-						}
+							error: null,
+						},
 					]);
 				});
 			});
 
-			it('Should get the data for the Commit Details View (Uncommitted Changes)', async () => {
+			it("Should get the data for the Commit Details View (Uncommitted Changes)", async () => {
 				// Setup
 				const getUncommittedDetailsResolvedValue = { commitDetails: null, error: null };
-				const spyOnGetUncommittedDetails = vi.spyOn(dataSource, 'getUncommittedDetails');
-				const spyOnGetAvatarImage = vi.spyOn(avatarManager, 'getAvatarImage');
-				const spyOnGetCodeReview = vi.spyOn(extensionState, 'getCodeReview');
-				spyOnGetUncommittedDetails.mockResolvedValueOnce(getUncommittedDetailsResolvedValue);
+				const spyOnGetUncommittedDetails = vi.spyOn(dataSource, "getUncommittedDetails");
+				const spyOnGetAvatarImage = vi.spyOn(avatarManager, "getAvatarImage");
+				const spyOnGetCodeReview = vi.spyOn(extensionState, "getCodeReview");
+				spyOnGetUncommittedDetails.mockResolvedValueOnce(
+					getUncommittedDetailsResolvedValue
+				);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'commitDetails',
+					command: "commitDetails",
 					requestId: 1,
-					repo: '/path/to/repo',
+					repo: "/path/to/repo",
 					commitHash: utils.UNCOMMITTED,
 					hasParents: true,
 					stash: null,
 					avatarEmail: null,
-					uncommittedGroup: 'all',
-					refresh: false
+					uncommittedGroup: "all",
+					refresh: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetUncommittedDetails).toHaveBeenCalledWith('/path/to/repo', 'all');
+					expect(spyOnGetUncommittedDetails).toHaveBeenCalledWith("/path/to/repo", "all");
 					expect(spyOnGetAvatarImage).not.toHaveBeenCalled();
 					expect(spyOnGetCodeReview).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'commitDetails',
+							command: "commitDetails",
 							requestId: 1,
-							repo: '/path/to/repo',
-							uncommittedGroup: 'all',
+							repo: "/path/to/repo",
+							uncommittedGroup: "all",
 							commitDetails: null,
 							avatar: null,
 							codeReview: null,
 							refresh: false,
-							error: null
-						}
+							error: null,
+						},
 					]);
 				});
 			});
 
-			it('Should get the data for the Commit Details View (Staged Uncommitted Changes)', async () => {
+			it("Should get the data for the Commit Details View (Staged Uncommitted Changes)", async () => {
 				// Setup
 				const getUncommittedDetailsResolvedValue = { commitDetails: null, error: null };
-				const spyOnGetUncommittedDetails = vi.spyOn(dataSource, 'getUncommittedDetails');
-				spyOnGetUncommittedDetails.mockResolvedValueOnce(getUncommittedDetailsResolvedValue);
+				const spyOnGetUncommittedDetails = vi.spyOn(dataSource, "getUncommittedDetails");
+				spyOnGetUncommittedDetails.mockResolvedValueOnce(
+					getUncommittedDetailsResolvedValue
+				);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'commitDetails',
+					command: "commitDetails",
 					requestId: 1,
-					repo: '/path/to/repo',
+					repo: "/path/to/repo",
 					commitHash: utils.UNCOMMITTED,
 					hasParents: true,
 					stash: null,
 					avatarEmail: null,
-					uncommittedGroup: 'staged',
-					refresh: true
+					uncommittedGroup: "staged",
+					refresh: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetUncommittedDetails).toHaveBeenCalledWith('/path/to/repo', 'staged');
+					expect(spyOnGetUncommittedDetails).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"staged"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'commitDetails',
+							command: "commitDetails",
 							requestId: 1,
-							repo: '/path/to/repo',
-							uncommittedGroup: 'staged',
+							repo: "/path/to/repo",
+							uncommittedGroup: "staged",
 							commitDetails: null,
 							avatar: null,
 							codeReview: null,
 							refresh: true,
-							error: null
-						}
+							error: null,
+						},
 					]);
 				});
 			});
 
-			it('Should get the data for the Commit Details View (Stash)', async () => {
+			it("Should get the data for the Commit Details View (Stash)", async () => {
 				// Setup
 				const stash: GitCommitStash = {
-					selector: 'refs/stash@{0}',
-					baseHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-					untrackedFilesHash: null
+					selector: "refs/stash@{0}",
+					baseHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+					untrackedFilesHash: null,
 				};
 				const getStashDetailsResolvedValue = { commitDetails: null, error: null };
 				const getCodeReviewResolvedValue = null;
-				const spyOnGetStashDetails = vi.spyOn(dataSource, 'getStashDetails');
-				const spyOnGetAvatarImage = vi.spyOn(avatarManager, 'getAvatarImage');
-				const spyOnGetCodeReview = vi.spyOn(extensionState, 'getCodeReview');
+				const spyOnGetStashDetails = vi.spyOn(dataSource, "getStashDetails");
+				const spyOnGetAvatarImage = vi.spyOn(avatarManager, "getAvatarImage");
+				const spyOnGetCodeReview = vi.spyOn(extensionState, "getCodeReview");
 				spyOnGetStashDetails.mockResolvedValueOnce(getStashDetailsResolvedValue);
 				spyOnGetCodeReview.mockReturnValueOnce(getCodeReviewResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'commitDetails',
+					command: "commitDetails",
 					requestId: 1,
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					hasParents: true,
 					stash: stash,
 					avatarEmail: null,
-					uncommittedGroup: 'all',
-					refresh: false
+					uncommittedGroup: "all",
+					refresh: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetStashDetails).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', stash);
+					expect(spyOnGetStashDetails).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						stash
+					);
 					expect(spyOnGetAvatarImage).not.toHaveBeenCalled();
-					expect(spyOnGetCodeReview).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnGetCodeReview).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'commitDetails',
+							command: "commitDetails",
 							requestId: 1,
-							repo: '/path/to/repo',
-							uncommittedGroup: 'all',
+							repo: "/path/to/repo",
+							uncommittedGroup: "all",
 							commitDetails: null,
 							avatar: null,
 							codeReview: getCodeReviewResolvedValue,
 							refresh: false,
-							error: null
-						}
+							error: null,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('compareCommits', () => {
-			it('Should get the data for the Commit Details View (Comparison)', async () => {
+		describe("compareCommits", () => {
+			it("Should get the data for the Commit Details View (Comparison)", async () => {
 				// Setup
 				const getCommitComparisonResolvedValue = { fileChanges: [], error: null };
 				const getCodeReviewResolvedValue: CodeReview = {
-					id: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2-1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+					id: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2-1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					lastActive: 1587559258000,
-					lastViewedFile: 'file1.txt',
-					remainingFiles: ['file2.txt', 'file3.txt']
+					lastViewedFile: "file1.txt",
+					remainingFiles: ["file2.txt", "file3.txt"],
 				};
-				const spyOnGetCommitComparison = vi.spyOn(dataSource, 'getCommitComparison');
-				const spyOnGetCodeReview = vi.spyOn(extensionState, 'getCodeReview');
+				const spyOnGetCommitComparison = vi.spyOn(dataSource, "getCommitComparison");
+				const spyOnGetCodeReview = vi.spyOn(extensionState, "getCodeReview");
 				spyOnGetCommitComparison.mockResolvedValueOnce(getCommitComparisonResolvedValue);
 				spyOnGetCodeReview.mockReturnValueOnce(getCodeReviewResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'compareCommits',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					compareWithHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-					fromHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-					toHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					refresh: false
+					command: "compareCommits",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					compareWithHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+					fromHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+					toHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					refresh: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommitComparison).toHaveBeenCalledWith('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
-					expect(spyOnGetCodeReview).toHaveBeenCalledWith('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2-1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnGetCommitComparison).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
+					expect(spyOnGetCodeReview).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2-1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'compareCommits',
-							commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-							compareWithHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+							command: "compareCommits",
+							commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+							compareWithHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
 							fileChanges: [],
 							codeReview: getCodeReviewResolvedValue,
 							refresh: false,
-							error: null
-						}
+							error: null,
+						},
 					]);
 				});
 			});
 
-			it('Should get the data for the Commit Details View (Comparison with the Uncommitted Changes)', async () => {
+			it("Should get the data for the Commit Details View (Comparison with the Uncommitted Changes)", async () => {
 				// Setup
 				const getCommitComparisonResolvedValue = { fileChanges: [], error: null };
-				const spyOnGetCommitComparison = vi.spyOn(dataSource, 'getCommitComparison');
-				const spyOnGetCodeReview = vi.spyOn(extensionState, 'getCodeReview');
+				const spyOnGetCommitComparison = vi.spyOn(dataSource, "getCommitComparison");
+				const spyOnGetCodeReview = vi.spyOn(extensionState, "getCodeReview");
 				spyOnGetCommitComparison.mockResolvedValueOnce(getCommitComparisonResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'compareCommits',
-					repo: '/path/to/repo',
+					command: "compareCommits",
+					repo: "/path/to/repo",
 					commitHash: utils.UNCOMMITTED,
-					compareWithHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-					fromHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+					compareWithHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+					fromHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
 					toHash: utils.UNCOMMITTED,
-					refresh: false
+					refresh: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommitComparison).toHaveBeenCalledWith('/path/to/repo', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', utils.UNCOMMITTED);
+					expect(spyOnGetCommitComparison).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+						utils.UNCOMMITTED
+					);
 					expect(spyOnGetCodeReview).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'compareCommits',
+							command: "compareCommits",
 							commitHash: utils.UNCOMMITTED,
-							compareWithHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+							compareWithHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
 							fileChanges: [],
 							codeReview: null,
 							refresh: false,
-							error: null
-						}
+							error: null,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('copyFilePath', () => {
-			it('Should copy a file path to the clipboard', async () => {
+		describe("copyFilePath", () => {
+			it("Should copy a file path to the clipboard", async () => {
 				// Setup
 				const copyFilePathToClipboardResolvedValue = null;
-				const spyOnCopyFilePathToClipboard = vi.spyOn(utils, 'copyFilePathToClipboard');
-				spyOnCopyFilePathToClipboard.mockResolvedValueOnce(copyFilePathToClipboardResolvedValue);
+				const spyOnCopyFilePathToClipboard = vi.spyOn(utils, "copyFilePathToClipboard");
+				spyOnCopyFilePathToClipboard.mockResolvedValueOnce(
+					copyFilePathToClipboardResolvedValue
+				);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'copyFilePath',
-					repo: '/path/to/repo',
-					filePath: 'file.txt',
-					absolute: true
+					command: "copyFilePath",
+					repo: "/path/to/repo",
+					filePath: "file.txt",
+					absolute: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCopyFilePathToClipboard).toHaveBeenCalledWith('/path/to/repo', 'file.txt', true);
+					expect(spyOnCopyFilePathToClipboard).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"file.txt",
+						true
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'copyFilePath',
-							error: copyFilePathToClipboardResolvedValue
-						}
+						{ command: "copyFilePath", error: copyFilePathToClipboardResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('copyToClipboard', () => {
-			it('Should copy text to the clipboard', async () => {
+		describe("copyToClipboard", () => {
+			it("Should copy text to the clipboard", async () => {
 				// Setup
 				const copyToClipboardResolvedValue = null;
-				const spyOnCopyToClipboard = vi.spyOn(utils, 'copyToClipboard');
+				const spyOnCopyToClipboard = vi.spyOn(utils, "copyToClipboard");
 				spyOnCopyToClipboard.mockResolvedValueOnce(copyToClipboardResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'copyToClipboard',
-					type: 'Branch Name',
-					data: 'master'
+					command: "copyToClipboard",
+					type: "Branch Name",
+					data: "master",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCopyToClipboard).toHaveBeenCalledWith('master');
+					expect(spyOnCopyToClipboard).toHaveBeenCalledWith("master");
 					expect(messages).toStrictEqual([
 						{
-							command: 'copyToClipboard',
-							type: 'Branch Name',
-							error: copyToClipboardResolvedValue
-						}
+							command: "copyToClipboard",
+							type: "Branch Name",
+							error: copyToClipboardResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('createArchive', () => {
-			it('Should create an archive', async () => {
+		describe("createArchive", () => {
+			it("Should create an archive", async () => {
 				// Setup
 				const archiveResolvedValue = null;
-				const spyOnArchive = vi.spyOn(utils, 'archive');
+				const spyOnArchive = vi.spyOn(utils, "archive");
 				spyOnArchive.mockResolvedValueOnce(archiveResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'createArchive',
-					repo: '/path/to/repo',
-					ref: 'master'
+					command: "createArchive",
+					repo: "/path/to/repo",
+					ref: "master",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnArchive).toHaveBeenCalledWith('/path/to/repo', 'master', dataSource);
+					expect(spyOnArchive).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"master",
+						dataSource
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'createArchive',
-							error: archiveResolvedValue
-						}
+						{ command: "createArchive", error: archiveResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('createBranch', () => {
-			it('Should create a branch', async () => {
+		describe("createBranch", () => {
+			it("Should create a branch", async () => {
 				// Setup
 				const createBranchResolvedValue = [null];
-				const spyOnCreateBranch = vi.spyOn(dataSource, 'createBranch');
+				const spyOnCreateBranch = vi.spyOn(dataSource, "createBranch");
 				spyOnCreateBranch.mockResolvedValueOnce(createBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'createBranch',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					branchName: 'feature-1',
+					command: "createBranch",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					branchName: "feature-1",
 					checkout: true,
-					force: false
+					force: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnCreateBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-1', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true, false);
+					expect(spyOnCreateBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-1",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						true,
+						false
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'createBranch',
-							errors: createBranchResolvedValue
-						}
+						{ command: "createBranch", errors: createBranchResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('createPullRequest', () => {
-			it('Should create a pull request', async () => {
+		describe("createPullRequest", () => {
+			it("Should create a pull request", async () => {
 				// Setup
 				const pullRequestConfig: PullRequestConfig = {
 					provider: PullRequestProvider.Bitbucket,
 					custom: null,
-					hostRootUrl: 'https://bitbucket.org',
-					sourceOwner: 'sourceOwner',
-					sourceRepo: 'sourceRepo',
-					sourceRemote: 'sourceRemote',
-					destOwner: 'destOwner',
-					destRepo: 'destRepo',
-					destBranch: 'destBranch',
-					destRemote: 'destRemote',
-					destProjectId: 'destProjectId'
+					hostRootUrl: "https://bitbucket.org",
+					sourceOwner: "sourceOwner",
+					sourceRepo: "sourceRepo",
+					sourceRemote: "sourceRemote",
+					destOwner: "destOwner",
+					destRepo: "destRepo",
+					destBranch: "destBranch",
+					destRemote: "destRemote",
+					destProjectId: "destProjectId",
 				};
 				const createPullRequestResolvedValue = null;
-				const spyOnPushBranch = vi.spyOn(dataSource, 'pushBranch');
-				const spyOnCreatePullRequest = vi.spyOn(utils, 'createPullRequest');
+				const spyOnPushBranch = vi.spyOn(dataSource, "pushBranch");
+				const spyOnCreatePullRequest = vi.spyOn(utils, "createPullRequest");
 				spyOnCreatePullRequest.mockResolvedValueOnce(createPullRequestResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'createPullRequest',
-					repo: '/path/to/repo',
+					command: "createPullRequest",
+					repo: "/path/to/repo",
 					config: pullRequestConfig,
-					sourceRemote: 'origin',
-					sourceOwner: 'sourceOwner',
-					sourceRepo: 'sourceRepo',
-					sourceBranch: 'sourceBranch',
-					push: false
+					sourceRemote: "origin",
+					sourceOwner: "sourceOwner",
+					sourceRepo: "sourceRepo",
+					sourceBranch: "sourceBranch",
+					push: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnPushBranch).not.toHaveBeenCalled();
-					expect(spyOnCreatePullRequest).toHaveBeenCalledWith(pullRequestConfig, 'sourceOwner', 'sourceRepo', 'sourceBranch');
+					expect(spyOnCreatePullRequest).toHaveBeenCalledWith(
+						pullRequestConfig,
+						"sourceOwner",
+						"sourceRepo",
+						"sourceBranch"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'createPullRequest',
+							command: "createPullRequest",
 							push: false,
-							errors: [null, createPullRequestResolvedValue]
-						}
+							errors: [null, createPullRequestResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Should push the branch, and then create a pull request', async () => {
+			it("Should push the branch, and then create a pull request", async () => {
 				// Setup
 				const pullRequestConfig: PullRequestConfig = {
 					provider: PullRequestProvider.Bitbucket,
 					custom: null,
-					hostRootUrl: 'https://bitbucket.org',
-					sourceOwner: 'sourceOwner',
-					sourceRepo: 'sourceRepo',
-					sourceRemote: 'sourceRemote',
-					destOwner: 'destOwner',
-					destRepo: 'destRepo',
-					destBranch: 'destBranch',
-					destRemote: 'destRemote',
-					destProjectId: 'destProjectId'
+					hostRootUrl: "https://bitbucket.org",
+					sourceOwner: "sourceOwner",
+					sourceRepo: "sourceRepo",
+					sourceRemote: "sourceRemote",
+					destOwner: "destOwner",
+					destRepo: "destRepo",
+					destBranch: "destBranch",
+					destRemote: "destRemote",
+					destProjectId: "destProjectId",
 				};
 				const pushBranchResolvedValue = null;
 				const createPullRequestResolvedValue = null;
-				const spyOnPushBranch = vi.spyOn(dataSource, 'pushBranch');
-				const spyOnCreatePullRequest = vi.spyOn(utils, 'createPullRequest');
+				const spyOnPushBranch = vi.spyOn(dataSource, "pushBranch");
+				const spyOnCreatePullRequest = vi.spyOn(utils, "createPullRequest");
 				spyOnPushBranch.mockResolvedValueOnce(pushBranchResolvedValue);
 				spyOnCreatePullRequest.mockResolvedValueOnce(createPullRequestResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'createPullRequest',
-					repo: '/path/to/repo',
+					command: "createPullRequest",
+					repo: "/path/to/repo",
 					config: pullRequestConfig,
-					sourceRemote: 'origin',
-					sourceOwner: 'sourceOwner',
-					sourceRepo: 'sourceRepo',
-					sourceBranch: 'sourceBranch',
-					push: true
+					sourceRemote: "origin",
+					sourceOwner: "sourceOwner",
+					sourceRepo: "sourceRepo",
+					sourceBranch: "sourceBranch",
+					push: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushBranch).toHaveBeenCalledWith('/path/to/repo', 'sourceBranch', 'origin', true, GitPushBranchMode.Normal, false);
-					expect(spyOnCreatePullRequest).toHaveBeenCalledWith(pullRequestConfig, 'sourceOwner', 'sourceRepo', 'sourceBranch');
+					expect(spyOnPushBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"sourceBranch",
+						"origin",
+						true,
+						GitPushBranchMode.Normal,
+						false
+					);
+					expect(spyOnCreatePullRequest).toHaveBeenCalledWith(
+						pullRequestConfig,
+						"sourceOwner",
+						"sourceRepo",
+						"sourceBranch"
+					);
 
 					expect(messages).toStrictEqual([
 						{
-							command: 'createPullRequest',
+							command: "createPullRequest",
 							push: true,
-							errors: [pushBranchResolvedValue, createPullRequestResolvedValue]
-						}
+							errors: [pushBranchResolvedValue, createPullRequestResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t create a pull request if an error occurred when pushing the branch', async () => {
+			it("Shouldn't create a pull request if an error occurred when pushing the branch", async () => {
 				// Setup
 				const pullRequestConfig: PullRequestConfig = {
 					provider: PullRequestProvider.Bitbucket,
 					custom: null,
-					hostRootUrl: 'https://bitbucket.org',
-					sourceOwner: 'sourceOwner',
-					sourceRepo: 'sourceRepo',
-					sourceRemote: 'sourceRemote',
-					destOwner: 'destOwner',
-					destRepo: 'destRepo',
-					destBranch: 'destBranch',
-					destRemote: 'destRemote',
-					destProjectId: 'destProjectId'
+					hostRootUrl: "https://bitbucket.org",
+					sourceOwner: "sourceOwner",
+					sourceRepo: "sourceRepo",
+					sourceRemote: "sourceRemote",
+					destOwner: "destOwner",
+					destRepo: "destRepo",
+					destBranch: "destBranch",
+					destRemote: "destRemote",
+					destProjectId: "destProjectId",
 				};
-				const pushBranchResolvedValue = 'error message';
-				const spyOnPushBranch = vi.spyOn(dataSource, 'pushBranch');
-				const spyOnCreatePullRequest = vi.spyOn(utils, 'createPullRequest');
+				const pushBranchResolvedValue = "error message";
+				const spyOnPushBranch = vi.spyOn(dataSource, "pushBranch");
+				const spyOnCreatePullRequest = vi.spyOn(utils, "createPullRequest");
 				spyOnPushBranch.mockResolvedValueOnce(pushBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'createPullRequest',
-					repo: '/path/to/repo',
+					command: "createPullRequest",
+					repo: "/path/to/repo",
 					config: pullRequestConfig,
-					sourceRemote: 'origin',
-					sourceOwner: 'sourceOwner',
-					sourceRepo: 'sourceRepo',
-					sourceBranch: 'sourceBranch',
-					push: true
+					sourceRemote: "origin",
+					sourceOwner: "sourceOwner",
+					sourceRepo: "sourceRepo",
+					sourceBranch: "sourceBranch",
+					push: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushBranch).toHaveBeenCalledWith('/path/to/repo', 'sourceBranch', 'origin', true, GitPushBranchMode.Normal, false);
+					expect(spyOnPushBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"sourceBranch",
+						"origin",
+						true,
+						GitPushBranchMode.Normal,
+						false
+					);
 					expect(spyOnCreatePullRequest).not.toHaveBeenCalled();
 
 					expect(messages).toStrictEqual([
 						{
-							command: 'createPullRequest',
+							command: "createPullRequest",
 							push: true,
-							errors: [pushBranchResolvedValue]
-						}
+							errors: [pushBranchResolvedValue],
+						},
 					]);
 				});
 			});
 		});
 
-		describe('deleteBranch', () => {
-			it('Should delete a branch', async () => {
+		describe("deleteBranch", () => {
+			it("Should delete a branch", async () => {
 				// Setup
 				const deleteBranchResolvedValue = null;
-				const spyOnDeleteBranch = vi.spyOn(dataSource, 'deleteBranch');
-				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, 'deleteRemoteBranch');
+				const spyOnDeleteBranch = vi.spyOn(dataSource, "deleteBranch");
+				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, "deleteRemoteBranch");
 				spyOnDeleteBranch.mockResolvedValueOnce(deleteBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteBranch',
-					repo: '/path/to/repo',
-					branchName: 'feature-1',
+					command: "deleteBranch",
+					repo: "/path/to/repo",
+					branchName: "feature-1",
 					forceDelete: false,
-					deleteOnRemotes: []
+					deleteOnRemotes: [],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDeleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-1', false);
+					expect(spyOnDeleteBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-1",
+						false
+					);
 					expect(spyOnDeleteRemoteBranch).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'deleteBranch',
-							repo: '/path/to/repo',
-							branchName: 'feature-1',
+							command: "deleteBranch",
+							repo: "/path/to/repo",
+							branchName: "feature-1",
 							deleteOnRemotes: [],
-							errors: [deleteBranchResolvedValue]
-						}
+							errors: [deleteBranchResolvedValue],
+						},
 					]);
 				});
 			});
 
-			it('Should delete a branch, and then delete the branch on the specified remotes', async () => {
+			it("Should delete a branch, and then delete the branch on the specified remotes", async () => {
 				// Setup
 				const deleteBranchResolvedValue = null;
 				const deleteRemoteBranchResolvedValue1 = null;
 				const deleteRemoteBranchResolvedValue2 = null;
-				const spyOnDeleteBranch = vi.spyOn(dataSource, 'deleteBranch');
-				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, 'deleteRemoteBranch');
+				const spyOnDeleteBranch = vi.spyOn(dataSource, "deleteBranch");
+				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, "deleteRemoteBranch");
 				spyOnDeleteBranch.mockResolvedValueOnce(deleteBranchResolvedValue);
 				spyOnDeleteRemoteBranch.mockResolvedValueOnce(deleteRemoteBranchResolvedValue1);
 				spyOnDeleteRemoteBranch.mockResolvedValueOnce(deleteRemoteBranchResolvedValue2);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteBranch',
-					repo: '/path/to/repo',
-					branchName: 'feature-1',
+					command: "deleteBranch",
+					repo: "/path/to/repo",
+					branchName: "feature-1",
 					forceDelete: false,
-					deleteOnRemotes: ['origin', 'upstream']
+					deleteOnRemotes: ["origin", "upstream"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDeleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-1', false);
-					expect(spyOnDeleteRemoteBranch).toHaveBeenNthCalledWith(1, '/path/to/repo', 'feature-1', 'origin');
-					expect(spyOnDeleteRemoteBranch).toHaveBeenNthCalledWith(2, '/path/to/repo', 'feature-1', 'upstream');
+					expect(spyOnDeleteBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-1",
+						false
+					);
+					expect(spyOnDeleteRemoteBranch).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"feature-1",
+						"origin"
+					);
+					expect(spyOnDeleteRemoteBranch).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"feature-1",
+						"upstream"
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'deleteBranch',
-							repo: '/path/to/repo',
-							branchName: 'feature-1',
-							deleteOnRemotes: ['origin', 'upstream'],
-							errors: [deleteBranchResolvedValue, deleteRemoteBranchResolvedValue1, deleteRemoteBranchResolvedValue2]
-						}
+							command: "deleteBranch",
+							repo: "/path/to/repo",
+							branchName: "feature-1",
+							deleteOnRemotes: ["origin", "upstream"],
+							errors: [
+								deleteBranchResolvedValue,
+								deleteRemoteBranchResolvedValue1,
+								deleteRemoteBranchResolvedValue2,
+							],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t delete a branch on a remote if an error occurred when deleting the local branch', async () => {
+			it("Shouldn't delete a branch on a remote if an error occurred when deleting the local branch", async () => {
 				// Setup
-				const deleteBranchResolvedValue = 'error message';
-				const spyOnDeleteBranch = vi.spyOn(dataSource, 'deleteBranch');
-				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, 'deleteRemoteBranch');
+				const deleteBranchResolvedValue = "error message";
+				const spyOnDeleteBranch = vi.spyOn(dataSource, "deleteBranch");
+				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, "deleteRemoteBranch");
 				spyOnDeleteBranch.mockResolvedValueOnce(deleteBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteBranch',
-					repo: '/path/to/repo',
-					branchName: 'feature-1',
+					command: "deleteBranch",
+					repo: "/path/to/repo",
+					branchName: "feature-1",
 					forceDelete: false,
-					deleteOnRemotes: ['origin', 'upstream']
+					deleteOnRemotes: ["origin", "upstream"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDeleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-1', false);
+					expect(spyOnDeleteBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-1",
+						false
+					);
 					expect(spyOnDeleteRemoteBranch).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'deleteBranch',
-							repo: '/path/to/repo',
-							branchName: 'feature-1',
-							deleteOnRemotes: ['origin', 'upstream'],
-							errors: [deleteBranchResolvedValue]
-						}
+							command: "deleteBranch",
+							repo: "/path/to/repo",
+							branchName: "feature-1",
+							deleteOnRemotes: ["origin", "upstream"],
+							errors: [deleteBranchResolvedValue],
+						},
 					]);
 				});
 			});
 		});
 
-		describe('deleteRemote', () => {
-			it('Should delete a remote', async () => {
+		describe("deleteRemote", () => {
+			it("Should delete a remote", async () => {
 				// Setup
 				const deleteRemoteResolvedValue = null;
-				const spyOnDeleteRemote = vi.spyOn(dataSource, 'deleteRemote');
+				const spyOnDeleteRemote = vi.spyOn(dataSource, "deleteRemote");
 				spyOnDeleteRemote.mockResolvedValueOnce(deleteRemoteResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteRemote',
-					repo: '/path/to/repo',
-					name: 'origin'
+					command: "deleteRemote",
+					repo: "/path/to/repo",
+					name: "origin",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDeleteRemote).toHaveBeenCalledWith('/path/to/repo', 'origin');
+					expect(spyOnDeleteRemote).toHaveBeenCalledWith("/path/to/repo", "origin");
 					expect(messages).toStrictEqual([
-						{
-							command: 'deleteRemote',
-							error: deleteRemoteResolvedValue
-						}
+						{ command: "deleteRemote", error: deleteRemoteResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('deleteRemoteBranch', () => {
-			it('Should delete a remote branch', async () => {
+		describe("deleteRemoteBranch", () => {
+			it("Should delete a remote branch", async () => {
 				// Setup
 				const deleteRemoteBranchResolvedValue = null;
-				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, 'deleteRemoteBranch');
+				const spyOnDeleteRemoteBranch = vi.spyOn(dataSource, "deleteRemoteBranch");
 				spyOnDeleteRemoteBranch.mockResolvedValueOnce(deleteRemoteBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteRemoteBranch',
-					repo: '/path/to/repo',
-					branchName: 'feature-1',
-					remote: 'origin'
+					command: "deleteRemoteBranch",
+					repo: "/path/to/repo",
+					branchName: "feature-1",
+					remote: "origin",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDeleteRemoteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature-1', 'origin');
+					expect(spyOnDeleteRemoteBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature-1",
+						"origin"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'deleteRemoteBranch',
-							error: deleteRemoteBranchResolvedValue
-						}
+						{ command: "deleteRemoteBranch", error: deleteRemoteBranchResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('deleteTag', () => {
-			it('Should delete a tag', async () => {
+		describe("deleteTag", () => {
+			it("Should delete a tag", async () => {
 				// Setup
 				const deleteTagResolvedValue = null;
-				const spyOnDeleteTag = vi.spyOn(dataSource, 'deleteTag');
+				const spyOnDeleteTag = vi.spyOn(dataSource, "deleteTag");
 				spyOnDeleteTag.mockResolvedValueOnce(deleteTagResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteTag',
-					repo: '/path/to/repo',
-					tagName: 'v1.0',
-					deleteOnRemote: null
+					command: "deleteTag",
+					repo: "/path/to/repo",
+					tagName: "v1.0",
+					deleteOnRemote: null,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDeleteTag).toHaveBeenCalledWith('/path/to/repo', 'v1.0', null);
+					expect(spyOnDeleteTag).toHaveBeenCalledWith("/path/to/repo", "v1.0", null);
 					expect(messages).toStrictEqual([
-						{
-							command: 'deleteTag',
-							error: deleteTagResolvedValue
-						}
+						{ command: "deleteTag", error: deleteTagResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('deleteUserDetails', () => {
-			it('Should delete user.name and user.email', async () => {
+		describe("deleteUserDetails", () => {
+			it("Should delete user.name and user.email", async () => {
 				// Setup
 				const unsetConfigValueResolvedValue1 = null;
 				const unsetConfigValueResolvedValue2 = null;
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnUnsetConfigValue.mockResolvedValueOnce(unsetConfigValueResolvedValue1);
 				spyOnUnsetConfigValue.mockResolvedValueOnce(unsetConfigValueResolvedValue2);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteUserDetails',
-					repo: '/path/to/repo',
+					command: "deleteUserDetails",
+					repo: "/path/to/repo",
 					name: true,
 					email: true,
-					location: GitConfigLocation.Local
+					location: GitConfigLocation.Local,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', GitConfigLocation.Local);
-					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', GitConfigLocation.Local);
+					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						GitConfigLocation.Local
+					);
+					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						GitConfigLocation.Local
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'deleteUserDetails',
-							errors: [unsetConfigValueResolvedValue1, unsetConfigValueResolvedValue2]
-						}
+							command: "deleteUserDetails",
+							errors: [
+								unsetConfigValueResolvedValue1,
+								unsetConfigValueResolvedValue2,
+							],
+						},
 					]);
 				});
 			});
 
-			it('Should only delete user.name', async () => {
+			it("Should only delete user.name", async () => {
 				// Setup
 				const unsetConfigValueResolvedValue = null;
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnUnsetConfigValue.mockResolvedValueOnce(unsetConfigValueResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteUserDetails',
-					repo: '/path/to/repo',
+					command: "deleteUserDetails",
+					repo: "/path/to/repo",
 					name: true,
 					email: false,
-					location: GitConfigLocation.Global
+					location: GitConfigLocation.Global,
 				});
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnUnsetConfigValue).toHaveBeenCalledTimes(1);
-					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith('/path/to/repo', 'user.name', GitConfigLocation.Global);
+					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"user.name",
+						GitConfigLocation.Global
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'deleteUserDetails',
-							errors: [unsetConfigValueResolvedValue]
-						}
+						{ command: "deleteUserDetails", errors: [unsetConfigValueResolvedValue] },
 					]);
 				});
 			});
 
-			it('Should only delete user.email', async () => {
+			it("Should only delete user.email", async () => {
 				// Setup
 				const unsetConfigValueResolvedValue = null;
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnUnsetConfigValue.mockResolvedValueOnce(unsetConfigValueResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'deleteUserDetails',
-					repo: '/path/to/repo',
+					command: "deleteUserDetails",
+					repo: "/path/to/repo",
 					name: false,
 					email: true,
-					location: GitConfigLocation.Global
+					location: GitConfigLocation.Global,
 				});
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnUnsetConfigValue).toHaveBeenCalledTimes(1);
-					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith('/path/to/repo', 'user.email', GitConfigLocation.Global);
+					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"user.email",
+						GitConfigLocation.Global
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'deleteUserDetails',
-							errors: [unsetConfigValueResolvedValue]
-						}
+						{ command: "deleteUserDetails", errors: [unsetConfigValueResolvedValue] },
 					]);
 				});
 			});
 		});
 
-		describe('dropCommit', () => {
-			it('Should drop a commit', async () => {
+		describe("dropCommit", () => {
+			it("Should drop a commit", async () => {
 				// Setup
 				const dropCommitResolvedValue = null;
-				const spyOnDropCommit = vi.spyOn(dataSource, 'dropCommit');
+				const spyOnDropCommit = vi.spyOn(dataSource, "dropCommit");
 				spyOnDropCommit.mockResolvedValueOnce(dropCommitResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'dropCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'
+					command: "dropCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDropCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnDropCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'dropCommit',
-							error: dropCommitResolvedValue
-						}
+						{ command: "dropCommit", error: dropCommitResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('dropStash', () => {
-			it('Should drop a stash', async () => {
+		describe("dropStash", () => {
+			it("Should drop a stash", async () => {
 				// Setup
 				const dropStashResolvedValue = null;
-				const spyOnDropStash = vi.spyOn(dataSource, 'dropStash');
+				const spyOnDropStash = vi.spyOn(dataSource, "dropStash");
 				spyOnDropStash.mockResolvedValueOnce(dropStashResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'dropStash',
-					repo: '/path/to/repo',
-					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					selector: 'refs/stash@{0}'
+					command: "dropStash",
+					repo: "/path/to/repo",
+					stashHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					selector: "refs/stash@{0}",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnDropStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnDropStash).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"refs/stash@{0}",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'dropStash',
-							error: dropStashResolvedValue
-						}
+						{ command: "dropStash", error: dropStashResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('editRemote', () => {
-			it('Should edit a remote', async () => {
+		describe("editRemote", () => {
+			it("Should edit a remote", async () => {
 				// Setup
 				const editRemoteResolvedValue = null;
-				const spyOnEditRemote = vi.spyOn(dataSource, 'editRemote');
+				const spyOnEditRemote = vi.spyOn(dataSource, "editRemote");
 				spyOnEditRemote.mockResolvedValueOnce(editRemoteResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'editRemote',
-					repo: '/path/to/repo',
-					nameOld: 'old-origin',
-					nameNew: 'new-origin',
-					urlOld: 'https://github.com/mhutchie/old.git',
-					urlNew: 'https://github.com/mhutchie/new.git',
-					pushUrlOld: 'https://github.com/mhutchie/old-push.git',
-					pushUrlNew: 'https://github.com/mhutchie/new-push.git'
+					command: "editRemote",
+					repo: "/path/to/repo",
+					nameOld: "old-origin",
+					nameNew: "new-origin",
+					urlOld: "https://github.com/mhutchie/old.git",
+					urlNew: "https://github.com/mhutchie/new.git",
+					pushUrlOld: "https://github.com/mhutchie/old-push.git",
+					pushUrlNew: "https://github.com/mhutchie/new-push.git",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnEditRemote).toHaveBeenCalledWith('/path/to/repo', 'old-origin', 'new-origin', 'https://github.com/mhutchie/old.git', 'https://github.com/mhutchie/new.git', 'https://github.com/mhutchie/old-push.git', 'https://github.com/mhutchie/new-push.git');
+					expect(spyOnEditRemote).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"old-origin",
+						"new-origin",
+						"https://github.com/mhutchie/old.git",
+						"https://github.com/mhutchie/new.git",
+						"https://github.com/mhutchie/old-push.git",
+						"https://github.com/mhutchie/new-push.git"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'editRemote',
-							error: editRemoteResolvedValue
-						}
+						{ command: "editRemote", error: editRemoteResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('editUserDetails', () => {
-			it('Should edit the local user.name and user.email', async () => {
+		describe("editUserDetails", () => {
+			it("Should edit the local user.name and user.email", async () => {
 				// Setup
 				const setConfigValueResolvedValue1 = null;
 				const setConfigValueResolvedValue2 = null;
-				const spyOnSetConfigValue = vi.spyOn(dataSource, 'setConfigValue');
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnSetConfigValue = vi.spyOn(dataSource, "setConfigValue");
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue1);
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue2);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'editUserDetails',
-					repo: '/path/to/repo',
-					name: 'name',
-					email: 'user@mhutchie.com',
+					command: "editUserDetails",
+					repo: "/path/to/repo",
+					name: "name",
+					email: "user@mhutchie.com",
 					location: GitConfigLocation.Local,
 					deleteLocalName: false,
-					deleteLocalEmail: false
+					deleteLocalEmail: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', 'name', GitConfigLocation.Local);
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', 'user@mhutchie.com', GitConfigLocation.Local);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						"name",
+						GitConfigLocation.Local
+					);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						"user@mhutchie.com",
+						GitConfigLocation.Local
+					);
 					expect(spyOnUnsetConfigValue).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'editUserDetails',
-							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2]
-						}
+							command: "editUserDetails",
+							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2],
+						},
 					]);
 				});
 			});
 
-			it('Should edit the global user.name and user.email, and delete the local user.name and user.email', async () => {
+			it("Should edit the global user.name and user.email, and delete the local user.name and user.email", async () => {
 				// Setup
 				const setConfigValueResolvedValue1 = null;
 				const setConfigValueResolvedValue2 = null;
 				const unsetConfigValueResolvedValue1 = null;
 				const unsetConfigValueResolvedValue2 = null;
-				const spyOnSetConfigValue = vi.spyOn(dataSource, 'setConfigValue');
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnSetConfigValue = vi.spyOn(dataSource, "setConfigValue");
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue1);
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue2);
 				spyOnUnsetConfigValue.mockResolvedValueOnce(unsetConfigValueResolvedValue1);
@@ -2157,367 +2741,502 @@ describe('GitGraphView', () => {
 
 				// Run
 				onDidReceiveMessage({
-					command: 'editUserDetails',
-					repo: '/path/to/repo',
-					name: 'name',
-					email: 'user@mhutchie.com',
+					command: "editUserDetails",
+					repo: "/path/to/repo",
+					name: "name",
+					email: "user@mhutchie.com",
 					location: GitConfigLocation.Global,
 					deleteLocalName: true,
-					deleteLocalEmail: true
+					deleteLocalEmail: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', 'name', GitConfigLocation.Global);
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', 'user@mhutchie.com', GitConfigLocation.Global);
-					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', GitConfigLocation.Local);
-					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', GitConfigLocation.Local);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						"name",
+						GitConfigLocation.Global
+					);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						"user@mhutchie.com",
+						GitConfigLocation.Global
+					);
+					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						GitConfigLocation.Local
+					);
+					expect(spyOnUnsetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						GitConfigLocation.Local
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'editUserDetails',
-							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2, unsetConfigValueResolvedValue1, unsetConfigValueResolvedValue2]
-						}
+							command: "editUserDetails",
+							errors: [
+								setConfigValueResolvedValue1,
+								setConfigValueResolvedValue2,
+								unsetConfigValueResolvedValue1,
+								unsetConfigValueResolvedValue2,
+							],
+						},
 					]);
 				});
 			});
 
-			it('Should edit the global user.name and user.email, and only delete the local user.name', async () => {
+			it("Should edit the global user.name and user.email, and only delete the local user.name", async () => {
 				// Setup
 				const setConfigValueResolvedValue1 = null;
 				const setConfigValueResolvedValue2 = null;
 				const unsetConfigValueResolvedValue = null;
-				const spyOnSetConfigValue = vi.spyOn(dataSource, 'setConfigValue');
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnSetConfigValue = vi.spyOn(dataSource, "setConfigValue");
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue1);
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue2);
 				spyOnUnsetConfigValue.mockResolvedValueOnce(unsetConfigValueResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'editUserDetails',
-					repo: '/path/to/repo',
-					name: 'name',
-					email: 'user@mhutchie.com',
+					command: "editUserDetails",
+					repo: "/path/to/repo",
+					name: "name",
+					email: "user@mhutchie.com",
 					location: GitConfigLocation.Global,
 					deleteLocalName: true,
-					deleteLocalEmail: false
+					deleteLocalEmail: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', 'name', GitConfigLocation.Global);
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', 'user@mhutchie.com', GitConfigLocation.Global);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						"name",
+						GitConfigLocation.Global
+					);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						"user@mhutchie.com",
+						GitConfigLocation.Global
+					);
 					expect(spyOnUnsetConfigValue).toHaveBeenCalledTimes(1);
-					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith('/path/to/repo', 'user.name', GitConfigLocation.Local);
+					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"user.name",
+						GitConfigLocation.Local
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'editUserDetails',
-							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2, unsetConfigValueResolvedValue]
-						}
+							command: "editUserDetails",
+							errors: [
+								setConfigValueResolvedValue1,
+								setConfigValueResolvedValue2,
+								unsetConfigValueResolvedValue,
+							],
+						},
 					]);
 				});
 			});
 
-			it('Should edit the global user.name and user.email, and only delete the local user.email', async () => {
+			it("Should edit the global user.name and user.email, and only delete the local user.email", async () => {
 				// Setup
 				const setConfigValueResolvedValue1 = null;
 				const setConfigValueResolvedValue2 = null;
 				const unsetConfigValueResolvedValue = null;
-				const spyOnSetConfigValue = vi.spyOn(dataSource, 'setConfigValue');
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnSetConfigValue = vi.spyOn(dataSource, "setConfigValue");
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue1);
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue2);
 				spyOnUnsetConfigValue.mockResolvedValueOnce(unsetConfigValueResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'editUserDetails',
-					repo: '/path/to/repo',
-					name: 'name',
-					email: 'user@mhutchie.com',
+					command: "editUserDetails",
+					repo: "/path/to/repo",
+					name: "name",
+					email: "user@mhutchie.com",
 					location: GitConfigLocation.Global,
 					deleteLocalName: false,
-					deleteLocalEmail: true
+					deleteLocalEmail: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', 'name', GitConfigLocation.Global);
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', 'user@mhutchie.com', GitConfigLocation.Global);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						"name",
+						GitConfigLocation.Global
+					);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						"user@mhutchie.com",
+						GitConfigLocation.Global
+					);
 					expect(spyOnUnsetConfigValue).toHaveBeenCalledTimes(1);
-					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith('/path/to/repo', 'user.email', GitConfigLocation.Local);
+					expect(spyOnUnsetConfigValue).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"user.email",
+						GitConfigLocation.Local
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'editUserDetails',
-							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2, unsetConfigValueResolvedValue]
-						}
+							command: "editUserDetails",
+							errors: [
+								setConfigValueResolvedValue1,
+								setConfigValueResolvedValue2,
+								unsetConfigValueResolvedValue,
+							],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t delete the local user.name or user.email if an error occurred when editing the global user.name', async () => {
+			it("Shouldn't delete the local user.name or user.email if an error occurred when editing the global user.name", async () => {
 				// Setup
-				const setConfigValueResolvedValue1 = 'error message';
+				const setConfigValueResolvedValue1 = "error message";
 				const setConfigValueResolvedValue2 = null;
-				const spyOnSetConfigValue = vi.spyOn(dataSource, 'setConfigValue');
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const spyOnSetConfigValue = vi.spyOn(dataSource, "setConfigValue");
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue1);
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue2);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'editUserDetails',
-					repo: '/path/to/repo',
-					name: 'name',
-					email: 'user@mhutchie.com',
+					command: "editUserDetails",
+					repo: "/path/to/repo",
+					name: "name",
+					email: "user@mhutchie.com",
 					location: GitConfigLocation.Global,
 					deleteLocalName: true,
-					deleteLocalEmail: true
+					deleteLocalEmail: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', 'name', GitConfigLocation.Global);
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', 'user@mhutchie.com', GitConfigLocation.Global);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						"name",
+						GitConfigLocation.Global
+					);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						"user@mhutchie.com",
+						GitConfigLocation.Global
+					);
 					expect(spyOnUnsetConfigValue).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'editUserDetails',
-							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2]
-						}
+							command: "editUserDetails",
+							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2],
+						},
 					]);
 				});
 			});
 
-			it('Shouldn\'t delete the local user.name or user.email if an error occurred when editing the global user.email', async () => {
+			it("Shouldn't delete the local user.name or user.email if an error occurred when editing the global user.email", async () => {
 				// Setup
 				const setConfigValueResolvedValue1 = null;
-				const setConfigValueResolvedValue2 = 'error message';
-				const spyOnSetConfigValue = vi.spyOn(dataSource, 'setConfigValue');
-				const spyOnUnsetConfigValue = vi.spyOn(dataSource, 'unsetConfigValue');
+				const setConfigValueResolvedValue2 = "error message";
+				const spyOnSetConfigValue = vi.spyOn(dataSource, "setConfigValue");
+				const spyOnUnsetConfigValue = vi.spyOn(dataSource, "unsetConfigValue");
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue1);
 				spyOnSetConfigValue.mockResolvedValueOnce(setConfigValueResolvedValue2);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'editUserDetails',
-					repo: '/path/to/repo',
-					name: 'name',
-					email: 'user@mhutchie.com',
+					command: "editUserDetails",
+					repo: "/path/to/repo",
+					name: "name",
+					email: "user@mhutchie.com",
 					location: GitConfigLocation.Global,
 					deleteLocalName: true,
-					deleteLocalEmail: true
+					deleteLocalEmail: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(1, '/path/to/repo', 'user.name', 'name', GitConfigLocation.Global);
-					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(2, '/path/to/repo', 'user.email', 'user@mhutchie.com', GitConfigLocation.Global);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						1,
+						"/path/to/repo",
+						"user.name",
+						"name",
+						GitConfigLocation.Global
+					);
+					expect(spyOnSetConfigValue).toHaveBeenNthCalledWith(
+						2,
+						"/path/to/repo",
+						"user.email",
+						"user@mhutchie.com",
+						GitConfigLocation.Global
+					);
 					expect(spyOnUnsetConfigValue).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'editUserDetails',
-							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2]
-						}
+							command: "editUserDetails",
+							errors: [setConfigValueResolvedValue1, setConfigValueResolvedValue2],
+						},
 					]);
 				});
 			});
 		});
 
-		describe('endCodeReview', () => {
-			it('Should end a code review', async () => {
+		describe("endCodeReview", () => {
+			it("Should end a code review", async () => {
 				// Setup
-				const spyOnEndCodeReview = vi.spyOn(extensionState, 'endCodeReview');
+				const spyOnEndCodeReview = vi.spyOn(extensionState, "endCodeReview");
 				spyOnEndCodeReview.mockResolvedValueOnce(null);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'endCodeReview',
-					repo: '/path/to/repo',
-					id: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'
+					command: "endCodeReview",
+					repo: "/path/to/repo",
+					id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnEndCodeReview).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnEndCodeReview).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toHaveLength(0);
 				});
 			});
 		});
 
-		describe('exportRepoConfig', () => {
-			it('Should export the repository configuration', async () => {
+		describe("exportRepoConfig", () => {
+			it("Should export the repository configuration", async () => {
 				// Setup
 				const exportRepoConfigResolvedValue = null;
-				const spyOnExportRepoConfig = vi.spyOn(repoManager, 'exportRepoConfig');
+				const spyOnExportRepoConfig = vi.spyOn(repoManager, "exportRepoConfig");
 				spyOnExportRepoConfig.mockResolvedValueOnce(exportRepoConfigResolvedValue);
 
 				// Run
-				onDidReceiveMessage({
-					command: 'exportRepoConfig',
-					repo: '/path/to/repo'
-				});
+				onDidReceiveMessage({ command: "exportRepoConfig", repo: "/path/to/repo" });
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnExportRepoConfig).toHaveBeenCalledWith('/path/to/repo');
+					expect(spyOnExportRepoConfig).toHaveBeenCalledWith("/path/to/repo");
 					expect(messages).toStrictEqual([
-						{
-							command: 'exportRepoConfig',
-							error: exportRepoConfigResolvedValue
-						}
+						{ command: "exportRepoConfig", error: exportRepoConfigResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('fetch', () => {
-			it('Should fetch a remote, and prune it', async () => {
+		describe("fetch", () => {
+			it("Should fetch a remote, and prune it", async () => {
 				// Setup
 				const fetchResolvedValue = null;
-				const spyOnFetch = vi.spyOn(dataSource, 'fetch');
+				const spyOnFetch = vi.spyOn(dataSource, "fetch");
 				spyOnFetch.mockResolvedValueOnce(fetchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'fetch',
-					repo: '/path/to/repo',
+					command: "fetch",
+					repo: "/path/to/repo",
 					name: null,
 					prune: true,
-					pruneTags: false
+					pruneTags: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnFetch).toHaveBeenCalledWith('/path/to/repo', null, true, false, false);
+					expect(spyOnFetch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						null,
+						true,
+						false,
+						false
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'fetch',
-							error: fetchResolvedValue
-						}
+						{ command: "fetch", error: fetchResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('fetchAvatar', () => {
-			it('Should fetch an avatar', async () => {
+		describe("fetchAvatar", () => {
+			it("Should fetch an avatar", async () => {
 				// Setup
-				const spyOnFetchAvatarImage = vi.spyOn(avatarManager, 'fetchAvatarImage');
-				spyOnFetchAvatarImage.mockImplementationOnce(() => { });
+				const spyOnFetchAvatarImage = vi.spyOn(avatarManager, "fetchAvatarImage");
+				spyOnFetchAvatarImage.mockImplementationOnce(() => {});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'fetchAvatar',
-					repo: '/path/to/repo',
-					remote: 'origin',
-					email: 'user@mhutchie.com',
-					commits: ['1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b']
+					command: "fetchAvatar",
+					repo: "/path/to/repo",
+					remote: "origin",
+					email: "user@mhutchie.com",
+					commits: ["1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnFetchAvatarImage).toHaveBeenCalledWith('user@mhutchie.com', '/path/to/repo', 'origin', ['1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b']);
+					expect(spyOnFetchAvatarImage).toHaveBeenCalledWith(
+						"user@mhutchie.com",
+						"/path/to/repo",
+						"origin",
+						["1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"]
+					);
 					expect(messages).toHaveLength(0);
 				});
 			});
 		});
 
-		describe('fetchIntoLocalBranch', () => {
-			it('Should fetch into local branch', async () => {
+		describe("fetchIntoLocalBranch", () => {
+			it("Should fetch into local branch", async () => {
 				// Setup
 				const fetchIntoLocalBranchResolvedValue = null;
-				const spyOnFetchIntoLocalBranch = vi.spyOn(dataSource, 'fetchIntoLocalBranch');
+				const spyOnFetchIntoLocalBranch = vi.spyOn(dataSource, "fetchIntoLocalBranch");
 				spyOnFetchIntoLocalBranch.mockResolvedValueOnce(fetchIntoLocalBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'fetchIntoLocalBranch',
-					repo: '/path/to/repo',
-					remote: 'origin',
-					remoteBranch: 'remote-branch',
-					localBranch: 'local-branch',
-					force: false
+					command: "fetchIntoLocalBranch",
+					repo: "/path/to/repo",
+					remote: "origin",
+					remoteBranch: "remote-branch",
+					localBranch: "local-branch",
+					force: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnFetchIntoLocalBranch).toHaveBeenCalledWith('/path/to/repo', 'origin', 'remote-branch', 'local-branch', false);
+					expect(spyOnFetchIntoLocalBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"origin",
+						"remote-branch",
+						"local-branch",
+						false
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'fetchIntoLocalBranch',
-							error: fetchIntoLocalBranchResolvedValue
-						}
+							command: "fetchIntoLocalBranch",
+							error: fetchIntoLocalBranchResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('loadCommits', () => {
+		describe("loadCommits", () => {
 			const getCommitsResolvedValue = {
 				commits: [
 					{
-						hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+						hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 						parents: [],
-						author: 'Test Name',
-						email: 'test@mhutchie.com',
+						author: "Test Name",
+						email: "test@mhutchie.com",
 						date: 1587559258,
-						message: 'Commit Message 3',
-						heads: ['master'],
+						message: "Commit Message 3",
+						heads: ["master"],
 						tags: [],
-						remotes: [{ name: 'origin/master', remote: 'origin' }],
+						remotes: [{ name: "origin/master", remote: "origin" }],
 						stash: null,
 						isSyntheticParent: false,
-						isPathFilterMatch: true
-					}
+						isPathFilterMatch: true,
+					},
 				],
-				head: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-				tags: ['tag1', 'tag2'],
+				head: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+				tags: ["tag1", "tag2"],
 				moreCommitsAvailable: false,
 				pathFilterActive: false,
-				error: null
+				error: null,
 			};
 
-			it('Should get commits (show tags)', async () => {
+			it("Should get commits (show tags)", async () => {
 				// Setup
-				const spyOnGetCommits = vi.spyOn(dataSource, 'getCommits');
+				const spyOnGetCommits = vi.spyOn(dataSource, "getCommits");
 				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
-				vi.spyOn(extensionState, 'getCodeReviews').mockReturnValueOnce({
-					'/path/to/repo': {
-						'1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b': { lastActive: 0, lastViewedFile: null, remainingFiles: ['file.txt'] },
-						'2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c-3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d': { lastActive: 0, lastViewedFile: null, remainingFiles: ['file.txt'] }
+				vi.spyOn(extensionState, "getCodeReviews").mockReturnValueOnce({
+					"/path/to/repo": {
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b": {
+							lastActive: 0,
+							lastViewedFile: null,
+							remainingFiles: ["file.txt"],
+						},
+						"2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c-3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d":
+							{ lastActive: 0, lastViewedFile: null, remainingFiles: ["file.txt"] },
 					},
-					'/path/to/other-repo': {
-						'4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e': { lastActive: 0, lastViewedFile: null, remainingFiles: ['file.txt'] }
-					}
+					"/path/to/other-repo": {
+						"4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e": {
+							lastActive: 0,
+							lastViewedFile: null,
+							remainingFiles: ["file.txt"],
+						},
+					},
 				});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
+					command: "loadCommits",
+					repo: "/path/to/repo",
 					refreshId: 2,
 					branches: null,
 					authors: null,
 					maxCommits: 300,
 					showTags: true,
-					scope: ['local'],
+					scope: ["local"],
 					simplifyByDecoration: false,
 					onlyFollowFirstParent: false,
 					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
+					remotes: ["origin", "upstream"],
+					hideRemotes: ["upstream"],
 					stashes: [],
 					pathFilter: null,
-					logFilter: { excludeBranches: ['feature'], hideMergeCommits: true, customLogArgs: '--since=2.weeks' }
+					logFilter: {
+						excludeBranches: ["feature"],
+						hideMergeCommits: true,
+						customLogArgs: "--since=2.weeks",
+					},
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, true, ['local'], false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, null, { excludeBranches: ['feature'], hideMergeCommits: true, customLogArgs: '--since=2.weeks' });
+					expect(spyOnGetCommits).toHaveBeenCalledWith(
+						"/path/to/repo",
+						null,
+						null,
+						300,
+						true,
+						["local"],
+						false,
+						CommitOrdering.Date,
+						["origin", "upstream"],
+						["upstream"],
+						[],
+						false,
+						null,
+						null,
+						{
+							excludeBranches: ["feature"],
+							hideMergeCommits: true,
+							customLogArgs: "--since=2.weeks",
+						}
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadCommits',
+							command: "loadCommits",
 							refreshId: 2,
 							commits: getCommitsResolvedValue.commits,
 							head: getCommitsResolvedValue.head,
@@ -2525,45 +3244,64 @@ describe('GitGraphView', () => {
 							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
 							pathFilterActive: getCommitsResolvedValue.pathFilterActive,
 							onlyFollowFirstParent: false,
-							codeReviews: ['1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c-3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d'],
-							error: getCommitsResolvedValue.error
-						}
+							codeReviews: [
+								"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+								"2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c-3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d",
+							],
+							error: getCommitsResolvedValue.error,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
+					expect(GitGraphView.currentPanel!["loadCommitsRefreshId"]).toBe(2);
 				});
 			});
 
-			it('Should get commits (show remote branches)', async () => {
+			it("Should get commits (show remote branches)", async () => {
 				// Setup
-				const spyOnGetCommits = vi.spyOn(dataSource, 'getCommits');
+				const spyOnGetCommits = vi.spyOn(dataSource, "getCommits");
 				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
-				vi.spyOn(extensionState, 'getCodeReviews').mockReturnValueOnce({});
+				vi.spyOn(extensionState, "getCodeReviews").mockReturnValueOnce({});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
+					command: "loadCommits",
+					repo: "/path/to/repo",
 					refreshId: 2,
 					branches: null,
 					authors: null,
 					maxCommits: 300,
 					showTags: false,
-					scope: ['local', 'remote'],
+					scope: ["local", "remote"],
 					simplifyByDecoration: false,
 					onlyFollowFirstParent: false,
 					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
+					remotes: ["origin", "upstream"],
+					hideRemotes: ["upstream"],
 					stashes: [],
-					pathFilter: null
+					pathFilter: null,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, ['local', 'remote'], false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, null, {});
+					expect(spyOnGetCommits).toHaveBeenCalledWith(
+						"/path/to/repo",
+						null,
+						null,
+						300,
+						false,
+						["local", "remote"],
+						false,
+						CommitOrdering.Date,
+						["origin", "upstream"],
+						["upstream"],
+						[],
+						false,
+						null,
+						null,
+						{}
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadCommits',
+							command: "loadCommits",
 							refreshId: 2,
 							commits: getCommitsResolvedValue.commits,
 							head: getCommitsResolvedValue.head,
@@ -2572,44 +3310,60 @@ describe('GitGraphView', () => {
 							pathFilterActive: getCommitsResolvedValue.pathFilterActive,
 							onlyFollowFirstParent: false,
 							codeReviews: [],
-							error: getCommitsResolvedValue.error
-						}
+							error: getCommitsResolvedValue.error,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
+					expect(GitGraphView.currentPanel!["loadCommitsRefreshId"]).toBe(2);
 				});
 			});
 
-			it('Should get commits (include commits mentioned by reflogs)', async () => {
+			it("Should get commits (include commits mentioned by reflogs)", async () => {
 				// Setup
-				const spyOnGetCommits = vi.spyOn(dataSource, 'getCommits');
+				const spyOnGetCommits = vi.spyOn(dataSource, "getCommits");
 				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
-				vi.spyOn(extensionState, 'getCodeReviews').mockReturnValueOnce({});
+				vi.spyOn(extensionState, "getCodeReviews").mockReturnValueOnce({});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
+					command: "loadCommits",
+					repo: "/path/to/repo",
 					refreshId: 2,
 					branches: null,
 					authors: null,
 					maxCommits: 300,
 					showTags: false,
-					scope: ['local', 'reflog'],
+					scope: ["local", "reflog"],
 					simplifyByDecoration: false,
 					onlyFollowFirstParent: false,
 					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
+					remotes: ["origin", "upstream"],
+					hideRemotes: ["upstream"],
 					stashes: [],
-					pathFilter: null
+					pathFilter: null,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, ['local', 'reflog'], false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, null, {});
+					expect(spyOnGetCommits).toHaveBeenCalledWith(
+						"/path/to/repo",
+						null,
+						null,
+						300,
+						false,
+						["local", "reflog"],
+						false,
+						CommitOrdering.Date,
+						["origin", "upstream"],
+						["upstream"],
+						[],
+						false,
+						null,
+						null,
+						{}
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadCommits',
+							command: "loadCommits",
 							refreshId: 2,
 							commits: getCommitsResolvedValue.commits,
 							head: getCommitsResolvedValue.head,
@@ -2618,44 +3372,60 @@ describe('GitGraphView', () => {
 							pathFilterActive: getCommitsResolvedValue.pathFilterActive,
 							onlyFollowFirstParent: false,
 							codeReviews: [],
-							error: getCommitsResolvedValue.error
-						}
+							error: getCommitsResolvedValue.error,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
+					expect(GitGraphView.currentPanel!["loadCommitsRefreshId"]).toBe(2);
 				});
 			});
 
-			it('Should get commits (only follow first parent)', async () => {
+			it("Should get commits (only follow first parent)", async () => {
 				// Setup
-				const spyOnGetCommits = vi.spyOn(dataSource, 'getCommits');
+				const spyOnGetCommits = vi.spyOn(dataSource, "getCommits");
 				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
-				vi.spyOn(extensionState, 'getCodeReviews').mockReturnValueOnce({});
+				vi.spyOn(extensionState, "getCodeReviews").mockReturnValueOnce({});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
+					command: "loadCommits",
+					repo: "/path/to/repo",
 					refreshId: 2,
 					branches: null,
 					authors: null,
 					maxCommits: 300,
 					showTags: false,
-					scope: ['local'],
+					scope: ["local"],
 					simplifyByDecoration: false,
 					onlyFollowFirstParent: true,
 					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
+					remotes: ["origin", "upstream"],
+					hideRemotes: ["upstream"],
 					stashes: [],
-					pathFilter: null
+					pathFilter: null,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, ['local'], true, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, null, {});
+					expect(spyOnGetCommits).toHaveBeenCalledWith(
+						"/path/to/repo",
+						null,
+						null,
+						300,
+						false,
+						["local"],
+						true,
+						CommitOrdering.Date,
+						["origin", "upstream"],
+						["upstream"],
+						[],
+						false,
+						null,
+						null,
+						{}
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadCommits',
+							command: "loadCommits",
 							refreshId: 2,
 							commits: getCommitsResolvedValue.commits,
 							head: getCommitsResolvedValue.head,
@@ -2664,162 +3434,234 @@ describe('GitGraphView', () => {
 							pathFilterActive: getCommitsResolvedValue.pathFilterActive,
 							onlyFollowFirstParent: true,
 							codeReviews: [],
-							error: getCommitsResolvedValue.error
-						}
+							error: getCommitsResolvedValue.error,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
+					expect(GitGraphView.currentPanel!["loadCommitsRefreshId"]).toBe(2);
 				});
 			});
 		});
 
-		describe('loadRepoInfo', () => {
-			it('Should get the repository information (initial repo load)', async () => {
+		describe("loadRepoInfo", () => {
+			it("Should get the repository information (initial repo load)", async () => {
 				// Setup
 				const getRepoInfoResolvedValue = {
-					branches: ['master'],
-					head: 'master',
-					remotes: ['origin', 'upstream'],
+					branches: ["master"],
+					head: "master",
+					remotes: ["origin", "upstream"],
 					stashes: [],
-					builtin: { abbrevLength: 7, fetchPrune: false, fetchPruneTags: false, mergeNoFastForward: true, pullNoFastForward: false, pushSetUpstream: true },
-					error: null
+					builtin: {
+						abbrevLength: 7,
+						fetchPrune: false,
+						fetchPruneTags: false,
+						mergeNoFastForward: true,
+						pullNoFastForward: false,
+						pushSetUpstream: true,
+					},
+					error: null,
 				};
-				const spyOnGetRepoInfo = vi.spyOn(dataSource, 'getRepoInfo');
-				const spyOnRepoRoot = vi.spyOn(dataSource, 'repoRoot');
-				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, 'setLastActiveRepo');
-				const spyOnRepoFileWatcherStart = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start');
+				const spyOnGetRepoInfo = vi.spyOn(dataSource, "getRepoInfo");
+				const spyOnRepoRoot = vi.spyOn(dataSource, "repoRoot");
+				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, "setLastActiveRepo");
+				const spyOnRepoFileWatcherStart = vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"start"
+				);
 				spyOnGetRepoInfo.mockResolvedValueOnce(getRepoInfoResolvedValue);
-				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, 'getWorktreeBranches');
-				spyOnGetWorktreeBranches.mockResolvedValueOnce({ 'feature': '/path/to/worktree' });
-				spyOnSetLastActiveRepo.mockImplementationOnce(() => { });
-				spyOnRepoFileWatcherStart.mockImplementationOnce(() => { });
+				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, "getWorktreeBranches");
+				spyOnGetWorktreeBranches.mockResolvedValueOnce({ feature: "/path/to/worktree" });
+				spyOnSetLastActiveRepo.mockImplementationOnce(() => {});
+				spyOnRepoFileWatcherStart.mockImplementationOnce(() => {});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadRepoInfo',
-					repo: '/path/to/repo',
+					command: "loadRepoInfo",
+					repo: "/path/to/repo",
 					refreshId: 0,
 					showRemoteBranches: true,
 					simplifyByDecoration: false,
 					showStashes: false,
-					hideRemotes: ['upstream']
+					hideRemotes: ["upstream"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetRepoInfo).toHaveBeenCalledWith('/path/to/repo', true, false, ['upstream']);
-					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith('/path/to/repo');
+					expect(spyOnGetRepoInfo).toHaveBeenCalledWith("/path/to/repo", true, false, [
+						"upstream",
+					]);
+					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith("/path/to/repo");
 					expect(spyOnRepoRoot).not.toHaveBeenCalled();
-					expect(spyOnSetLastActiveRepo).toHaveBeenCalledWith('/path/to/repo');
-					expect(spyOnRepoFileWatcherStart).toHaveBeenCalledWith('/path/to/repo');
+					expect(spyOnSetLastActiveRepo).toHaveBeenCalledWith("/path/to/repo");
+					expect(spyOnRepoFileWatcherStart).toHaveBeenCalledWith("/path/to/repo");
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadRepoInfo',
+							command: "loadRepoInfo",
 							refreshId: 0,
 							branches: getRepoInfoResolvedValue.branches,
 							head: getRepoInfoResolvedValue.head,
 							remotes: getRepoInfoResolvedValue.remotes,
 							stashes: getRepoInfoResolvedValue.stashes,
 							builtin: getRepoInfoResolvedValue.builtin,
-							worktrees: { 'feature': '/path/to/worktree' },
+							worktrees: { feature: "/path/to/worktree" },
 							isRepo: true,
-							error: getRepoInfoResolvedValue.error
-						}
+							error: getRepoInfoResolvedValue.error,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['currentRepo']).toBe('/path/to/repo');
-					expect(GitGraphView.currentPanel!['loadRepoInfoRefreshId']).toBe(0);
+					expect(GitGraphView.currentPanel!["currentRepo"]).toBe("/path/to/repo");
+					expect(GitGraphView.currentPanel!["loadRepoInfoRefreshId"]).toBe(0);
 				});
 			});
 
-			it('Should fetch from the remotes when the repository is opened (easy-graph.repository.fetchOnLoad), and watch its Git directories', async () => {
+			it("Should fetch from the remotes when the repository is opened (easy-graph.repository.fetchOnLoad), and watch its Git directories", async () => {
 				// Setup
-				vscode.mockExtensionSettingReturnValue('repository.fetchOnLoad', true);
-				vi.spyOn(dataSource, 'getRepoInfo').mockResolvedValueOnce({ branches: ['master'], head: 'master', remotes: ['origin'], stashes: [], builtin: { abbrevLength: 7, fetchPrune: false, fetchPruneTags: false, mergeNoFastForward: true, pullNoFastForward: false, pushSetUpstream: true }, error: null });
-				vi.spyOn(dataSource, 'getGitDirs').mockResolvedValueOnce(['/path/to/main/.git/worktrees/repo']);
-				const spyOnFetch = vi.spyOn(dataSource, 'fetch').mockResolvedValueOnce(null);
-				vi.spyOn(extensionState, 'setLastActiveRepo').mockImplementationOnce(() => { });
-				vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start').mockImplementationOnce(() => { });
-				const spyOnWatchGitDirs = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'watchGitDirs').mockImplementationOnce(() => { });
+				vscode.mockExtensionSettingReturnValue("repository.fetchOnLoad", true);
+				vi.spyOn(dataSource, "getRepoInfo").mockResolvedValueOnce({
+					branches: ["master"],
+					head: "master",
+					remotes: ["origin"],
+					stashes: [],
+					builtin: {
+						abbrevLength: 7,
+						fetchPrune: false,
+						fetchPruneTags: false,
+						mergeNoFastForward: true,
+						pullNoFastForward: false,
+						pushSetUpstream: true,
+					},
+					error: null,
+				});
+				vi.spyOn(dataSource, "getGitDirs").mockResolvedValueOnce([
+					"/path/to/main/.git/worktrees/repo",
+				]);
+				const spyOnFetch = vi.spyOn(dataSource, "fetch").mockResolvedValueOnce(null);
+				vi.spyOn(extensionState, "setLastActiveRepo").mockImplementationOnce(() => {});
+				vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"start"
+				).mockImplementationOnce(() => {});
+				const spyOnWatchGitDirs = vi
+					.spyOn(GitGraphView.currentPanel!["repoFileWatcher"], "watchGitDirs")
+					.mockImplementationOnce(() => {});
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadRepoInfo',
-					repo: '/path/to/repo',
+					command: "loadRepoInfo",
+					repo: "/path/to/repo",
 					refreshId: 0,
 					showRemoteBranches: true,
 					simplifyByDecoration: false,
 					showStashes: false,
-					hideRemotes: []
+					hideRemotes: [],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnFetch).toHaveBeenCalledWith('/path/to/repo', null, null, null);
-					expect(spyOnWatchGitDirs).toHaveBeenCalledWith('/path/to/repo', ['/path/to/main/.git/worktrees/repo']);
-					expect(messages).toContainEqual({ command: 'refresh' });
+					expect(spyOnFetch).toHaveBeenCalledWith("/path/to/repo", null, null, null);
+					expect(spyOnWatchGitDirs).toHaveBeenCalledWith("/path/to/repo", [
+						"/path/to/main/.git/worktrees/repo",
+					]);
+					expect(messages).toContainEqual({ command: "refresh" });
 				});
 			});
 
-			it('Shouldn\'t fetch on load again within 5 minutes after any Easy Graph View fetched the repository (easy-graph.repository.fetchOnLoad)', async () => {
+			it("Shouldn't fetch on load again within 5 minutes after any Easy Graph View fetched the repository (easy-graph.repository.fetchOnLoad)", async () => {
 				// Setup
-				vscode.mockExtensionSettingReturnValue('repository.fetchOnLoad', true);
+				vscode.mockExtensionSettingReturnValue("repository.fetchOnLoad", true);
 				// The time of the last fetch on load is shared by all views, e.g. a view that was closed before this one was opened
-				(<any>GitGraphView)['autoFetchedAt']['/path/to/fetched-repo'] = Date.now();
-				vi.spyOn(dataSource, 'getRepoInfo').mockResolvedValueOnce({ branches: ['master'], head: 'master', remotes: ['origin'], stashes: [], builtin: { abbrevLength: 7, fetchPrune: false, fetchPruneTags: false, mergeNoFastForward: true, pullNoFastForward: false, pushSetUpstream: true }, error: null });
-				vi.spyOn(dataSource, 'getGitDirs').mockResolvedValueOnce([]);
-				const spyOnFetch = vi.spyOn(dataSource, 'fetch');
-				vi.spyOn(extensionState, 'setLastActiveRepo').mockImplementationOnce(() => { });
-				vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start').mockImplementationOnce(() => { });
+				(<any>GitGraphView)["autoFetchedAt"]["/path/to/fetched-repo"] = Date.now();
+				vi.spyOn(dataSource, "getRepoInfo").mockResolvedValueOnce({
+					branches: ["master"],
+					head: "master",
+					remotes: ["origin"],
+					stashes: [],
+					builtin: {
+						abbrevLength: 7,
+						fetchPrune: false,
+						fetchPruneTags: false,
+						mergeNoFastForward: true,
+						pullNoFastForward: false,
+						pushSetUpstream: true,
+					},
+					error: null,
+				});
+				vi.spyOn(dataSource, "getGitDirs").mockResolvedValueOnce([]);
+				const spyOnFetch = vi.spyOn(dataSource, "fetch");
+				vi.spyOn(extensionState, "setLastActiveRepo").mockImplementationOnce(() => {});
+				vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"start"
+				).mockImplementationOnce(() => {});
 
 				// Run
-				onDidReceiveMessage({ command: 'loadRepoInfo', repo: '/path/to/fetched-repo', refreshId: 0, showRemoteBranches: true, simplifyByDecoration: false, showStashes: false, hideRemotes: [] });
+				onDidReceiveMessage({
+					command: "loadRepoInfo",
+					repo: "/path/to/fetched-repo",
+					refreshId: 0,
+					showRemoteBranches: true,
+					simplifyByDecoration: false,
+					showStashes: false,
+					hideRemotes: [],
+				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(messages.some((msg) => msg.command === 'loadRepoInfo')).toBe(true);
+					expect(messages.some(msg => msg.command === "loadRepoInfo")).toBe(true);
 				});
 				expect(spyOnFetch).not.toHaveBeenCalled();
 			});
 
-			it('Should get the repository information (subsequent repo load)', async () => {
+			it("Should get the repository information (subsequent repo load)", async () => {
 				// Setup
 				const getRepoInfoResolvedValue = {
-					branches: ['master'],
-					head: 'master',
-					remotes: ['origin', 'upstream'],
+					branches: ["master"],
+					head: "master",
+					remotes: ["origin", "upstream"],
 					stashes: [],
-					builtin: { abbrevLength: 7, fetchPrune: false, fetchPruneTags: false, mergeNoFastForward: true, pullNoFastForward: false, pushSetUpstream: true },
-					error: null
+					builtin: {
+						abbrevLength: 7,
+						fetchPrune: false,
+						fetchPruneTags: false,
+						mergeNoFastForward: true,
+						pullNoFastForward: false,
+						pushSetUpstream: true,
+					},
+					error: null,
 				};
-				const spyOnGetRepoInfo = vi.spyOn(dataSource, 'getRepoInfo');
-				const spyOnRepoRoot = vi.spyOn(dataSource, 'repoRoot');
-				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, 'setLastActiveRepo');
-				const spyOnRepoFileWatcherStart = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start');
+				const spyOnGetRepoInfo = vi.spyOn(dataSource, "getRepoInfo");
+				const spyOnRepoRoot = vi.spyOn(dataSource, "repoRoot");
+				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, "setLastActiveRepo");
+				const spyOnRepoFileWatcherStart = vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"start"
+				);
 				spyOnGetRepoInfo.mockResolvedValueOnce(getRepoInfoResolvedValue);
-				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, 'getWorktreeBranches');
+				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, "getWorktreeBranches");
 				spyOnGetWorktreeBranches.mockResolvedValueOnce({});
-				GitGraphView.currentPanel!['currentRepo'] = '/path/to/repo';
+				GitGraphView.currentPanel!["currentRepo"] = "/path/to/repo";
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadRepoInfo',
-					repo: '/path/to/repo',
+					command: "loadRepoInfo",
+					repo: "/path/to/repo",
 					refreshId: 1,
 					showRemoteBranches: true,
 					simplifyByDecoration: false,
 					showStashes: false,
-					hideRemotes: ['upstream']
+					hideRemotes: ["upstream"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetRepoInfo).toHaveBeenCalledWith('/path/to/repo', true, false, ['upstream']);
-					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith('/path/to/repo');
+					expect(spyOnGetRepoInfo).toHaveBeenCalledWith("/path/to/repo", true, false, [
+						"upstream",
+					]);
+					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith("/path/to/repo");
 					expect(spyOnRepoRoot).not.toHaveBeenCalled();
 					expect(spyOnSetLastActiveRepo).not.toHaveBeenCalled();
 					expect(spyOnRepoFileWatcherStart).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadRepoInfo',
+							command: "loadRepoInfo",
 							refreshId: 1,
 							branches: getRepoInfoResolvedValue.branches,
 							head: getRepoInfoResolvedValue.head,
@@ -2828,55 +3670,67 @@ describe('GitGraphView', () => {
 							builtin: getRepoInfoResolvedValue.builtin,
 							worktrees: {},
 							isRepo: true,
-							error: getRepoInfoResolvedValue.error
-						}
+							error: getRepoInfoResolvedValue.error,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['currentRepo']).toBe('/path/to/repo');
-					expect(GitGraphView.currentPanel!['loadRepoInfoRefreshId']).toBe(1);
+					expect(GitGraphView.currentPanel!["currentRepo"]).toBe("/path/to/repo");
+					expect(GitGraphView.currentPanel!["loadRepoInfoRefreshId"]).toBe(1);
 				});
 			});
 
-			it('Should get the repository information (error thrown by getRepoInfo)', async () => {
+			it("Should get the repository information (error thrown by getRepoInfo)", async () => {
 				// Setup
 				const getRepoInfoResolvedValue = {
-					branches: ['master'],
-					head: 'master',
-					remotes: ['origin', 'upstream'],
+					branches: ["master"],
+					head: "master",
+					remotes: ["origin", "upstream"],
 					stashes: [],
-					builtin: { abbrevLength: 7, fetchPrune: false, fetchPruneTags: false, mergeNoFastForward: true, pullNoFastForward: false, pushSetUpstream: true },
-					error: 'error message'
+					builtin: {
+						abbrevLength: 7,
+						fetchPrune: false,
+						fetchPruneTags: false,
+						mergeNoFastForward: true,
+						pullNoFastForward: false,
+						pushSetUpstream: true,
+					},
+					error: "error message",
 				};
-				const spyOnGetRepoInfo = vi.spyOn(dataSource, 'getRepoInfo');
-				const spyOnRepoRoot = vi.spyOn(dataSource, 'repoRoot');
-				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, 'setLastActiveRepo');
-				const spyOnRepoFileWatcherStart = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start');
+				const spyOnGetRepoInfo = vi.spyOn(dataSource, "getRepoInfo");
+				const spyOnRepoRoot = vi.spyOn(dataSource, "repoRoot");
+				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, "setLastActiveRepo");
+				const spyOnRepoFileWatcherStart = vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"start"
+				);
 				spyOnGetRepoInfo.mockResolvedValueOnce(getRepoInfoResolvedValue);
-				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, 'getWorktreeBranches');
+				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, "getWorktreeBranches");
 				spyOnGetWorktreeBranches.mockResolvedValueOnce({});
-				spyOnRepoRoot.mockResolvedValueOnce('/path/to/repo');
-				GitGraphView.currentPanel!['currentRepo'] = '/path/to/repo';
+				spyOnRepoRoot.mockResolvedValueOnce("/path/to/repo");
+				GitGraphView.currentPanel!["currentRepo"] = "/path/to/repo";
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadRepoInfo',
-					repo: '/path/to/repo',
+					command: "loadRepoInfo",
+					repo: "/path/to/repo",
 					refreshId: 2,
 					showRemoteBranches: true,
 					simplifyByDecoration: false,
 					showStashes: false,
-					hideRemotes: ['upstream']
+					hideRemotes: ["upstream"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetRepoInfo).toHaveBeenCalledWith('/path/to/repo', true, false, ['upstream']);
-					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith('/path/to/repo');
-					expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/repo', true);
+					expect(spyOnGetRepoInfo).toHaveBeenCalledWith("/path/to/repo", true, false, [
+						"upstream",
+					]);
+					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith("/path/to/repo");
+					expect(spyOnRepoRoot).toHaveBeenCalledWith("/path/to/repo", true);
 					expect(spyOnSetLastActiveRepo).not.toHaveBeenCalled();
 					expect(spyOnRepoFileWatcherStart).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadRepoInfo',
+							command: "loadRepoInfo",
 							refreshId: 2,
 							branches: getRepoInfoResolvedValue.branches,
 							head: getRepoInfoResolvedValue.head,
@@ -2885,55 +3739,67 @@ describe('GitGraphView', () => {
 							builtin: getRepoInfoResolvedValue.builtin,
 							worktrees: {},
 							isRepo: true,
-							error: getRepoInfoResolvedValue.error
-						}
+							error: getRepoInfoResolvedValue.error,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['currentRepo']).toBe('/path/to/repo');
-					expect(GitGraphView.currentPanel!['loadRepoInfoRefreshId']).toBe(2);
+					expect(GitGraphView.currentPanel!["currentRepo"]).toBe("/path/to/repo");
+					expect(GitGraphView.currentPanel!["loadRepoInfoRefreshId"]).toBe(2);
 				});
 			});
 
-			it('Should get the repository information (repo no longer exists)', async () => {
+			it("Should get the repository information (repo no longer exists)", async () => {
 				// Setup
 				const getRepoInfoResolvedValue = {
-					branches: ['master'],
-					head: 'master',
-					remotes: ['origin', 'upstream'],
+					branches: ["master"],
+					head: "master",
+					remotes: ["origin", "upstream"],
 					stashes: [],
-					builtin: { abbrevLength: 7, fetchPrune: false, fetchPruneTags: false, mergeNoFastForward: true, pullNoFastForward: false, pushSetUpstream: true },
-					error: 'error message'
+					builtin: {
+						abbrevLength: 7,
+						fetchPrune: false,
+						fetchPruneTags: false,
+						mergeNoFastForward: true,
+						pullNoFastForward: false,
+						pushSetUpstream: true,
+					},
+					error: "error message",
 				};
-				const spyOnGetRepoInfo = vi.spyOn(dataSource, 'getRepoInfo');
-				const spyOnRepoRoot = vi.spyOn(dataSource, 'repoRoot');
-				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, 'setLastActiveRepo');
-				const spyOnRepoFileWatcherStart = vi.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start');
+				const spyOnGetRepoInfo = vi.spyOn(dataSource, "getRepoInfo");
+				const spyOnRepoRoot = vi.spyOn(dataSource, "repoRoot");
+				const spyOnSetLastActiveRepo = vi.spyOn(extensionState, "setLastActiveRepo");
+				const spyOnRepoFileWatcherStart = vi.spyOn(
+					GitGraphView.currentPanel!["repoFileWatcher"],
+					"start"
+				);
 				spyOnGetRepoInfo.mockResolvedValueOnce(getRepoInfoResolvedValue);
-				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, 'getWorktreeBranches');
+				const spyOnGetWorktreeBranches = vi.spyOn(dataSource, "getWorktreeBranches");
 				spyOnGetWorktreeBranches.mockResolvedValueOnce({});
 				spyOnRepoRoot.mockResolvedValueOnce(null);
-				GitGraphView.currentPanel!['currentRepo'] = '/path/to/repo';
+				GitGraphView.currentPanel!["currentRepo"] = "/path/to/repo";
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadRepoInfo',
-					repo: '/path/to/repo',
+					command: "loadRepoInfo",
+					repo: "/path/to/repo",
 					refreshId: 3,
 					showRemoteBranches: true,
 					simplifyByDecoration: false,
 					showStashes: false,
-					hideRemotes: ['upstream']
+					hideRemotes: ["upstream"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetRepoInfo).toHaveBeenCalledWith('/path/to/repo', true, false, ['upstream']);
-					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith('/path/to/repo');
-					expect(spyOnRepoRoot).toHaveBeenCalledWith('/path/to/repo', true);
+					expect(spyOnGetRepoInfo).toHaveBeenCalledWith("/path/to/repo", true, false, [
+						"upstream",
+					]);
+					expect(spyOnGetWorktreeBranches).toHaveBeenCalledWith("/path/to/repo");
+					expect(spyOnRepoRoot).toHaveBeenCalledWith("/path/to/repo", true);
 					expect(spyOnSetLastActiveRepo).not.toHaveBeenCalled();
 					expect(spyOnRepoFileWatcherStart).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadRepoInfo',
+							command: "loadRepoInfo",
 							refreshId: 3,
 							branches: getRepoInfoResolvedValue.branches,
 							head: getRepoInfoResolvedValue.head,
@@ -2942,107 +3808,103 @@ describe('GitGraphView', () => {
 							builtin: getRepoInfoResolvedValue.builtin,
 							worktrees: {},
 							isRepo: false,
-							error: null
-						}
+							error: null,
+						},
 					]);
-					expect(GitGraphView.currentPanel!['currentRepo']).toBe('/path/to/repo');
-					expect(GitGraphView.currentPanel!['loadRepoInfoRefreshId']).toBe(3);
+					expect(GitGraphView.currentPanel!["currentRepo"]).toBe("/path/to/repo");
+					expect(GitGraphView.currentPanel!["loadRepoInfoRefreshId"]).toBe(3);
 				});
 			});
 		});
 
-		describe('resolveCommit', () => {
-			it('Should resolve a revision to a commit hash', async () => {
+		describe("resolveCommit", () => {
+			it("Should resolve a revision to a commit hash", async () => {
 				// Setup
-				const spyOnResolveCommit = vi.spyOn(dataSource, 'resolveCommit');
-				spyOnResolveCommit.mockResolvedValueOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+				const spyOnResolveCommit = vi.spyOn(dataSource, "resolveCommit");
+				spyOnResolveCommit.mockResolvedValueOnce(
+					"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+				);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'resolveCommit',
-					repo: '/path/to/repo',
-					ref: '1a2b3c4'
+					command: "resolveCommit",
+					repo: "/path/to/repo",
+					ref: "1a2b3c4",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnResolveCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4');
+					expect(spyOnResolveCommit).toHaveBeenCalledWith("/path/to/repo", "1a2b3c4");
 					expect(messages).toStrictEqual([
 						{
-							command: 'resolveCommit',
-							ref: '1a2b3c4',
-							hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'
-						}
+							command: "resolveCommit",
+							ref: "1a2b3c4",
+							hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						},
 					]);
 				});
 			});
 		});
 
-		describe('loadConfig', () => {
-			it('Should get the Git configuration for a repository', async () => {
+		describe("loadConfig", () => {
+			it("Should get the Git configuration for a repository", async () => {
 				// Setup
 				const getConfigResolvedValue = { config: null, error: null };
-				const spyOnGetConfig = vi.spyOn(dataSource, 'getConfig');
+				const spyOnGetConfig = vi.spyOn(dataSource, "getConfig");
 				spyOnGetConfig.mockResolvedValueOnce(getConfigResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'loadConfig',
-					repo: '/path/to/repo',
-					remotes: ['origin']
+					command: "loadConfig",
+					repo: "/path/to/repo",
+					remotes: ["origin"],
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetConfig).toHaveBeenCalledWith('/path/to/repo', ['origin']);
+					expect(spyOnGetConfig).toHaveBeenCalledWith("/path/to/repo", ["origin"]);
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadConfig',
-							repo: '/path/to/repo',
+							command: "loadConfig",
+							repo: "/path/to/repo",
 							config: getConfigResolvedValue.config,
-							error: getConfigResolvedValue.error
-						}
+							error: getConfigResolvedValue.error,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('loadRepos', () => {
-			it('Should load the repositories (without checking for new repositories)', async () => {
+		describe("loadRepos", () => {
+			it("Should load the repositories (without checking for new repositories)", async () => {
 				// Setup
-				const spyOnCheckReposExist = vi.spyOn(repoManager, 'checkReposExist');
+				const spyOnCheckReposExist = vi.spyOn(repoManager, "checkReposExist");
 
 				// Run
-				onDidReceiveMessage({
-					command: 'loadRepos',
-					check: false
-				});
+				onDidReceiveMessage({ command: "loadRepos", check: false });
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnCheckReposExist).not.toHaveBeenCalled();
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadRepos',
-							repos: { '/path/to/repo': mockRepoState() },
+							command: "loadRepos",
+							repos: { "/path/to/repo": mockRepoState() },
 							lastActiveRepo: null,
 							loadViewTo: null,
-							workspaceFolderPaths: { '/path/to/repo': [] }
-						}
+							workspaceFolderPaths: { "/path/to/repo": [] },
+						},
 					]);
 				});
 			});
 
-			it('Should load the repositories (found one new repository)', async () => {
+			it("Should load the repositories (found one new repository)", async () => {
 				// Setup
-				const spyOnCheckReposExist = vi.spyOn(repoManager, 'checkReposExist');
+				const spyOnCheckReposExist = vi.spyOn(repoManager, "checkReposExist");
 				spyOnCheckReposExist.mockResolvedValueOnce(true);
 
 				// Run
-				onDidReceiveMessage({
-					command: 'loadRepos',
-					check: true
-				});
+				onDidReceiveMessage({ command: "loadRepos", check: true });
 
 				// Assert
 				await waitForExpect(() => {
@@ -3051,571 +3913,652 @@ describe('GitGraphView', () => {
 				});
 			});
 
-			it('Should load the repositories (no new repositories)', async () => {
+			it("Should load the repositories (no new repositories)", async () => {
 				// Setup
-				const spyOnCheckReposExist = vi.spyOn(repoManager, 'checkReposExist');
+				const spyOnCheckReposExist = vi.spyOn(repoManager, "checkReposExist");
 				spyOnCheckReposExist.mockResolvedValueOnce(false);
 
 				// Run
-				onDidReceiveMessage({
-					command: 'loadRepos',
-					check: true
-				});
+				onDidReceiveMessage({ command: "loadRepos", check: true });
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnCheckReposExist).toHaveBeenCalledWith();
 					expect(messages).toStrictEqual([
 						{
-							command: 'loadRepos',
-							repos: { '/path/to/repo': mockRepoState() },
+							command: "loadRepos",
+							repos: { "/path/to/repo": mockRepoState() },
 							lastActiveRepo: null,
 							loadViewTo: null,
-							workspaceFolderPaths: { '/path/to/repo': [] }
-						}
+							workspaceFolderPaths: { "/path/to/repo": [] },
+						},
 					]);
 				});
 			});
 		});
 
-		describe('merge', () => {
-			it('Should forward No Verify to the merge', async () => {
+		describe("merge", () => {
+			it("Should forward No Verify to the merge", async () => {
 				// Setup
-				const spyOnMerge = vi.spyOn(dataSource, 'merge');
+				const spyOnMerge = vi.spyOn(dataSource, "merge");
 				spyOnMerge.mockResolvedValueOnce(null);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'merge',
-					repo: '/path/to/repo',
-					obj: 'master',
+					command: "merge",
+					repo: "/path/to/repo",
+					obj: "master",
 					actionOn: MergeActionOn.Branch,
 					createNewCommit: false,
 					allowUnrelatedHistories: false,
 					squash: true,
 					noVerify: true,
-					noCommit: false
+					noCommit: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, false, false, true, false, true);
-					expect(messages).toStrictEqual([{ command: 'merge', actionOn: MergeActionOn.Branch, error: null }]);
+					expect(spyOnMerge).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"master",
+						MergeActionOn.Branch,
+						false,
+						false,
+						true,
+						false,
+						true
+					);
+					expect(messages).toStrictEqual([
+						{ command: "merge", actionOn: MergeActionOn.Branch, error: null },
+					]);
 				});
 			});
 
-			it('Should perform a merge (creating a new commit)', async () => {
+			it("Should perform a merge (creating a new commit)", async () => {
 				// Setup
 				const mergeResolvedValue = null;
-				const spyOnMerge = vi.spyOn(dataSource, 'merge');
+				const spyOnMerge = vi.spyOn(dataSource, "merge");
 				spyOnMerge.mockResolvedValueOnce(mergeResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'merge',
-					repo: '/path/to/repo',
-					obj: 'master',
+					command: "merge",
+					repo: "/path/to/repo",
+					obj: "master",
 					actionOn: MergeActionOn.Branch,
 					createNewCommit: true,
 					allowUnrelatedHistories: false,
 					squash: false,
 					noVerify: false,
-					noCommit: false
+					noCommit: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, true, false, false, false, false);
+					expect(spyOnMerge).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"master",
+						MergeActionOn.Branch,
+						true,
+						false,
+						false,
+						false,
+						false
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'merge',
+							command: "merge",
 							actionOn: MergeActionOn.Branch,
-							error: mergeResolvedValue
-						}
+							error: mergeResolvedValue,
+						},
 					]);
 				});
 			});
 
-			it('Should perform a merge (squash)', async () => {
+			it("Should perform a merge (squash)", async () => {
 				// Setup
 				const mergeResolvedValue = null;
-				const spyOnMerge = vi.spyOn(dataSource, 'merge');
+				const spyOnMerge = vi.spyOn(dataSource, "merge");
 				spyOnMerge.mockResolvedValueOnce(mergeResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'merge',
-					repo: '/path/to/repo',
-					obj: 'master',
+					command: "merge",
+					repo: "/path/to/repo",
+					obj: "master",
 					actionOn: MergeActionOn.Branch,
 					createNewCommit: false,
 					allowUnrelatedHistories: false,
 					squash: true,
 					noVerify: false,
-					noCommit: false
+					noCommit: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, false, false, true, false, false);
+					expect(spyOnMerge).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"master",
+						MergeActionOn.Branch,
+						false,
+						false,
+						true,
+						false,
+						false
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'merge',
+							command: "merge",
 							actionOn: MergeActionOn.Branch,
-							error: mergeResolvedValue
-						}
+							error: mergeResolvedValue,
+						},
 					]);
 				});
 			});
 
-			it('Should perform a merge (no commit)', async () => {
+			it("Should perform a merge (no commit)", async () => {
 				// Setup
 				const mergeResolvedValue = null;
-				const spyOnMerge = vi.spyOn(dataSource, 'merge');
+				const spyOnMerge = vi.spyOn(dataSource, "merge");
 				spyOnMerge.mockResolvedValueOnce(mergeResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'merge',
-					repo: '/path/to/repo',
-					obj: 'master',
+					command: "merge",
+					repo: "/path/to/repo",
+					obj: "master",
 					actionOn: MergeActionOn.Branch,
 					createNewCommit: false,
 					allowUnrelatedHistories: false,
 					squash: false,
 					noVerify: false,
-					noCommit: true
+					noCommit: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, false, false, false, true, false);
+					expect(spyOnMerge).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"master",
+						MergeActionOn.Branch,
+						false,
+						false,
+						false,
+						true,
+						false
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'merge',
+							command: "merge",
 							actionOn: MergeActionOn.Branch,
-							error: mergeResolvedValue
-						}
+							error: mergeResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('openExtensionSettings', () => {
-			it('Should open the Extension Settings', async () => {
+		describe("openExtensionSettings", () => {
+			it("Should open the Extension Settings", async () => {
 				// Setup
 				const openExtensionSettingsResolvedValue = null;
-				const spyOnOpenExtensionSettings = vi.spyOn(utils, 'openExtensionSettings');
-				spyOnOpenExtensionSettings.mockResolvedValueOnce(openExtensionSettingsResolvedValue);
+				const spyOnOpenExtensionSettings = vi.spyOn(utils, "openExtensionSettings");
+				spyOnOpenExtensionSettings.mockResolvedValueOnce(
+					openExtensionSettingsResolvedValue
+				);
 
 				// Run
-				onDidReceiveMessage({
-					command: 'openExtensionSettings'
-				});
+				onDidReceiveMessage({ command: "openExtensionSettings" });
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnOpenExtensionSettings).toHaveBeenCalledWith();
 					expect(messages).toStrictEqual([
 						{
-							command: 'openExtensionSettings',
-							error: openExtensionSettingsResolvedValue
-						}
+							command: "openExtensionSettings",
+							error: openExtensionSettingsResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('openExternalDirDiff', () => {
-			it('Should open an External Directory Diff', async () => {
+		describe("openExternalDirDiff", () => {
+			it("Should open an External Directory Diff", async () => {
 				// Setup
 				const openExternalDirDiffResolvedValue = null;
-				const spyOnOpenExternalDirDiff = vi.spyOn(dataSource, 'openExternalDirDiff');
+				const spyOnOpenExternalDirDiff = vi.spyOn(dataSource, "openExternalDirDiff");
 				spyOnOpenExternalDirDiff.mockResolvedValueOnce(openExternalDirDiffResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'openExternalDirDiff',
-					repo: '/path/to/repo',
-					fromHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					toHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-					isGui: false
+					command: "openExternalDirDiff",
+					repo: "/path/to/repo",
+					fromHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					toHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+					isGui: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnOpenExternalDirDiff).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', false);
+					expect(spyOnOpenExternalDirDiff).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+						false
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'openExternalDirDiff',
-							error: openExternalDirDiffResolvedValue
-						}
+						{ command: "openExternalDirDiff", error: openExternalDirDiffResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('openExternalUrl', () => {
-			it('Should open an External URL', async () => {
+		describe("openExternalUrl", () => {
+			it("Should open an External URL", async () => {
 				// Setup
 				const openExternalUrlResolvedValue = null;
-				const spyOnOpenExternalUrl = vi.spyOn(utils, 'openExternalUrl');
+				const spyOnOpenExternalUrl = vi.spyOn(utils, "openExternalUrl");
 				spyOnOpenExternalUrl.mockResolvedValueOnce(openExternalUrlResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'openExternalUrl',
-					url: 'https://www.mhutchie.com'
+					command: "openExternalUrl",
+					url: "https://www.mhutchie.com",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnOpenExternalUrl).toHaveBeenCalledWith('https://www.mhutchie.com');
+					expect(spyOnOpenExternalUrl).toHaveBeenCalledWith("https://www.mhutchie.com");
 					expect(messages).toStrictEqual([
-						{
-							command: 'openExternalUrl',
-							error: openExternalUrlResolvedValue
-						}
+						{ command: "openExternalUrl", error: openExternalUrlResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('openFile', () => {
-			it('Should open a file', async () => {
+		describe("openFile", () => {
+			it("Should open a file", async () => {
 				// Setup
 				const openFileResolvedValue = null;
-				const spyOnOpenFile = vi.spyOn(utils, 'openFile');
+				const spyOnOpenFile = vi.spyOn(utils, "openFile");
 				spyOnOpenFile.mockResolvedValueOnce(openFileResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'openFile',
-					repo: '/path/to/repo',
-					hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					filePath: 'file.txt'
+					command: "openFile",
+					repo: "/path/to/repo",
+					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					filePath: "file.txt",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnOpenFile).toHaveBeenCalledWith('/path/to/repo', 'file.txt', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', dataSource);
+					expect(spyOnOpenFile).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"file.txt",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						dataSource
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'openFile',
-							error: openFileResolvedValue
-						}
+						{ command: "openFile", error: openFileResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('openTerminal', () => {
-			it('Should open a terminal', async () => {
+		describe("openTerminal", () => {
+			it("Should open a terminal", async () => {
 				// Setup
 				const openGitTerminalResolvedValue = null;
-				const spyOnOpenGitTerminal = vi.spyOn(dataSource, 'openGitTerminal');
+				const spyOnOpenGitTerminal = vi.spyOn(dataSource, "openGitTerminal");
 				spyOnOpenGitTerminal.mockResolvedValueOnce(openGitTerminalResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'openTerminal',
-					repo: '/path/to/repo',
-					name: 'repo-name'
+					command: "openTerminal",
+					repo: "/path/to/repo",
+					name: "repo-name",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnOpenGitTerminal).toHaveBeenCalledWith('/path/to/repo', null, 'repo-name');
+					expect(spyOnOpenGitTerminal).toHaveBeenCalledWith(
+						"/path/to/repo",
+						null,
+						"repo-name"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'openTerminal',
-							error: openGitTerminalResolvedValue
-						}
+						{ command: "openTerminal", error: openGitTerminalResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('navigateHistory', () => {
-			it('Should navigate back', async () => {
+		describe("navigateHistory", () => {
+			it("Should navigate back", async () => {
 				// Setup
 				vscode.commands.executeCommand.mockResolvedValueOnce(null);
 
 				// Run
-				onDidReceiveMessage({ command: 'navigateHistory', forward: false });
+				onDidReceiveMessage({ command: "navigateHistory", forward: false });
 
 				// Assert
-				await waitForExpect(() => expect(vscode.commands.executeCommand).toHaveBeenCalledWith('workbench.action.navigateBack'));
+				await waitForExpect(() =>
+					expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+						"workbench.action.navigateBack"
+					)
+				);
 				expect(messages).toStrictEqual([]);
 			});
 
-			it('Should navigate forward', async () => {
+			it("Should navigate forward", async () => {
 				// Setup
 				vscode.commands.executeCommand.mockResolvedValueOnce(null);
 
 				// Run
-				onDidReceiveMessage({ command: 'navigateHistory', forward: true });
+				onDidReceiveMessage({ command: "navigateHistory", forward: true });
 
 				// Assert
-				await waitForExpect(() => expect(vscode.commands.executeCommand).toHaveBeenCalledWith('workbench.action.navigateForward'));
+				await waitForExpect(() =>
+					expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+						"workbench.action.navigateForward"
+					)
+				);
 			});
 		});
 
-		describe('popStash', () => {
-			it('Should pop a stash', async () => {
+		describe("popStash", () => {
+			it("Should pop a stash", async () => {
 				// Setup
 				const popStashResolvedValue = null;
-				const spyOnPopStash = vi.spyOn(dataSource, 'popStash');
+				const spyOnPopStash = vi.spyOn(dataSource, "popStash");
 				spyOnPopStash.mockResolvedValueOnce(popStashResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'popStash',
-					repo: '/path/to/repo',
-					stashHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					selector: 'refs/stash@{0}',
-					reinstateIndex: true
+					command: "popStash",
+					repo: "/path/to/repo",
+					stashHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					selector: "refs/stash@{0}",
+					reinstateIndex: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPopStash).toHaveBeenCalledWith('/path/to/repo', 'refs/stash@{0}', true, '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b');
+					expect(spyOnPopStash).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"refs/stash@{0}",
+						true,
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'popStash',
-							error: popStashResolvedValue
-						}
+						{ command: "popStash", error: popStashResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('pruneRemote', () => {
-			it('Should prune a remote', async () => {
+		describe("pruneRemote", () => {
+			it("Should prune a remote", async () => {
 				// Setup
 				const pruneRemoteResolvedValue = null;
-				const spyOnPruneRemote = vi.spyOn(dataSource, 'pruneRemote');
+				const spyOnPruneRemote = vi.spyOn(dataSource, "pruneRemote");
 				spyOnPruneRemote.mockResolvedValueOnce(pruneRemoteResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'pruneRemote',
-					repo: '/path/to/repo',
-					name: 'origin'
+					command: "pruneRemote",
+					repo: "/path/to/repo",
+					name: "origin",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPruneRemote).toHaveBeenCalledWith('/path/to/repo', 'origin');
+					expect(spyOnPruneRemote).toHaveBeenCalledWith("/path/to/repo", "origin");
 					expect(messages).toStrictEqual([
-						{
-							command: 'pruneRemote',
-							error: pruneRemoteResolvedValue
-						}
+						{ command: "pruneRemote", error: pruneRemoteResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('pullBranch', () => {
-			it('Should pull a branch from a remote', async () => {
+		describe("pullBranch", () => {
+			it("Should pull a branch from a remote", async () => {
 				// Setup
 				const pullBranchResolvedValue = null;
-				const spyOnPullBranch = vi.spyOn(dataSource, 'pullBranch');
+				const spyOnPullBranch = vi.spyOn(dataSource, "pullBranch");
 				spyOnPullBranch.mockResolvedValueOnce(pullBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'pullBranch',
-					repo: '/path/to/repo',
-					branchName: 'master',
-					remote: 'origin',
+					command: "pullBranch",
+					repo: "/path/to/repo",
+					branchName: "master",
+					remote: "origin",
 					createNewCommit: true,
 					squash: false,
-					noVerify: false
+					noVerify: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPullBranch).toHaveBeenCalledWith('/path/to/repo', 'master', 'origin', true, false, false);
+					expect(spyOnPullBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"master",
+						"origin",
+						true,
+						false,
+						false
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'pullBranch',
-							error: pullBranchResolvedValue
-						}
+						{ command: "pullBranch", error: pullBranchResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('pushBranch', () => {
-			it('Should push a branch to a remote', async () => {
+		describe("pushBranch", () => {
+			it("Should push a branch to a remote", async () => {
 				// Setup
 				const pushBranchToMultipleRemotesResolvedValue = [null];
-				const spyOnPushBranchToMultipleRemotes = vi.spyOn(dataSource, 'pushBranchToMultipleRemotes');
-				spyOnPushBranchToMultipleRemotes.mockResolvedValueOnce(pushBranchToMultipleRemotesResolvedValue);
+				const spyOnPushBranchToMultipleRemotes = vi.spyOn(
+					dataSource,
+					"pushBranchToMultipleRemotes"
+				);
+				spyOnPushBranchToMultipleRemotes.mockResolvedValueOnce(
+					pushBranchToMultipleRemotesResolvedValue
+				);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'pushBranch',
-					repo: '/path/to/repo',
-					branchName: 'develop',
-					remotes: ['origin'],
+					command: "pushBranch",
+					repo: "/path/to/repo",
+					branchName: "develop",
+					remotes: ["origin"],
 					setUpstream: true,
 					noVerify: false,
 					mode: GitPushBranchMode.Normal,
-					willUpdateBranchConfig: false
+					willUpdateBranchConfig: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushBranchToMultipleRemotes).toHaveBeenCalledWith('/path/to/repo', 'develop', ['origin'], true, GitPushBranchMode.Normal, false);
+					expect(spyOnPushBranchToMultipleRemotes).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"develop",
+						["origin"],
+						true,
+						GitPushBranchMode.Normal,
+						false
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'pushBranch',
+							command: "pushBranch",
 							willUpdateBranchConfig: false,
-							errors: pushBranchToMultipleRemotesResolvedValue
-						}
+							errors: pushBranchToMultipleRemotesResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('pushStash', () => {
-			it('Should push a stash', async () => {
+		describe("pushStash", () => {
+			it("Should push a stash", async () => {
 				// Setup
 				const pushStashResolvedValue = null;
-				const spyOnPushStash = vi.spyOn(dataSource, 'pushStash');
+				const spyOnPushStash = vi.spyOn(dataSource, "pushStash");
 				spyOnPushStash.mockResolvedValueOnce(pushStashResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'pushStash',
-					repo: '/path/to/repo',
-					message: 'stash message',
-					includeUntracked: true
+					command: "pushStash",
+					repo: "/path/to/repo",
+					message: "stash message",
+					includeUntracked: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushStash).toHaveBeenCalledWith('/path/to/repo', 'stash message', true);
+					expect(spyOnPushStash).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"stash message",
+						true
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'pushStash',
-							error: pushStashResolvedValue
-						}
+						{ command: "pushStash", error: pushStashResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('pushTag', () => {
-			it('Should push a tag to a remote', async () => {
+		describe("pushTag", () => {
+			it("Should push a tag to a remote", async () => {
 				// Setup
 				const spyOnPushTagResolvedValue = [null];
-				const spyOnPushTag = vi.spyOn(dataSource, 'pushTag');
+				const spyOnPushTag = vi.spyOn(dataSource, "pushTag");
 				spyOnPushTag.mockResolvedValueOnce(spyOnPushTagResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'pushTag',
-					repo: '/path/to/repo',
-					tagName: 'tag-name',
-					remotes: ['origin'],
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					skipRemoteCheck: true
+					command: "pushTag",
+					repo: "/path/to/repo",
+					tagName: "tag-name",
+					remotes: ["origin"],
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					skipRemoteCheck: true,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushTag).toHaveBeenCalledWith('/path/to/repo', 'tag-name', ['origin'], '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true, false);
+					expect(spyOnPushTag).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"tag-name",
+						["origin"],
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						true,
+						false
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'pushTag',
-							repo: '/path/to/repo',
-							tagName: 'tag-name',
-							remotes: ['origin'],
-							commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+							command: "pushTag",
+							repo: "/path/to/repo",
+							tagName: "tag-name",
+							remotes: ["origin"],
+							commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 							force: false,
-							errors: spyOnPushTagResolvedValue
-						}
+							errors: spyOnPushTagResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('rebase', () => {
-			it('Should rebase the current branch on a branch', async () => {
+		describe("rebase", () => {
+			it("Should rebase the current branch on a branch", async () => {
 				// Setup
 				const rebaseResolvedValue = null;
-				const spyOnRebase = vi.spyOn(dataSource, 'rebase');
+				const spyOnRebase = vi.spyOn(dataSource, "rebase");
 				spyOnRebase.mockResolvedValueOnce(rebaseResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'rebase',
-					repo: '/path/to/repo',
-					obj: 'feature',
+					command: "rebase",
+					repo: "/path/to/repo",
+					obj: "feature",
 					actionOn: RebaseActionOn.Branch,
 					ignoreDate: true,
 					interactive: false,
-					signoff: false
+					signoff: false,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnRebase).toHaveBeenCalledWith('/path/to/repo', 'feature', RebaseActionOn.Branch, true, false, false, false, false, false, undefined);
+					expect(spyOnRebase).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"feature",
+						RebaseActionOn.Branch,
+						true,
+						false,
+						false,
+						false,
+						false,
+						false,
+						undefined
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'rebase',
+							command: "rebase",
 							actionOn: RebaseActionOn.Branch,
 							interactive: false,
-							error: rebaseResolvedValue
-						}
+							error: rebaseResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('renameBranch', () => {
-			it('Should rename a branch', async () => {
+		describe("renameBranch", () => {
+			it("Should rename a branch", async () => {
 				// Setup
 				const renameBranchResolvedValue = null;
-				const spyOnRenameBranch = vi.spyOn(dataSource, 'renameBranch');
+				const spyOnRenameBranch = vi.spyOn(dataSource, "renameBranch");
 				spyOnRenameBranch.mockResolvedValueOnce(renameBranchResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'renameBranch',
-					repo: '/path/to/repo',
-					oldName: 'old-branch',
-					newName: 'new-branch'
+					command: "renameBranch",
+					repo: "/path/to/repo",
+					oldName: "old-branch",
+					newName: "new-branch",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnRenameBranch).toHaveBeenCalledWith('/path/to/repo', 'old-branch', 'new-branch');
+					expect(spyOnRenameBranch).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"old-branch",
+						"new-branch"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'renameBranch',
-							error: renameBranchResolvedValue
-						}
+						{ command: "renameBranch", error: renameBranchResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('rescanForRepos', () => {
-			it('Should rescan the workspace for repositories (repositories added)', async () => {
+		describe("rescanForRepos", () => {
+			it("Should rescan the workspace for repositories (repositories added)", async () => {
 				// Setup
-				const spyOnSearchWorkspaceForRepos = vi.spyOn(repoManager, 'searchWorkspaceForRepos');
-				const spyOnShowErrorMessage = vi.spyOn(utils, 'showErrorMessage');
+				const spyOnSearchWorkspaceForRepos = vi.spyOn(
+					repoManager,
+					"searchWorkspaceForRepos"
+				);
+				const spyOnShowErrorMessage = vi.spyOn(utils, "showErrorMessage");
 				spyOnSearchWorkspaceForRepos.mockResolvedValueOnce(true);
 
 				// Run
-				onDidReceiveMessage({
-					command: 'rescanForRepos'
-				});
+				onDidReceiveMessage({ command: "rescanForRepos" });
 
 				// Assert
 				await waitForExpect(() => {
@@ -3625,181 +4568,189 @@ describe('GitGraphView', () => {
 				});
 			});
 
-			it('Should rescan the workspace for repositories (no new repositories were found)', async () => {
+			it("Should rescan the workspace for repositories (no new repositories were found)", async () => {
 				// Setup
-				const spyOnSearchWorkspaceForRepos = vi.spyOn(repoManager, 'searchWorkspaceForRepos');
-				const spyOnShowErrorMessage = vi.spyOn(utils, 'showErrorMessage');
+				const spyOnSearchWorkspaceForRepos = vi.spyOn(
+					repoManager,
+					"searchWorkspaceForRepos"
+				);
+				const spyOnShowErrorMessage = vi.spyOn(utils, "showErrorMessage");
 				spyOnSearchWorkspaceForRepos.mockResolvedValueOnce(false);
 				spyOnShowErrorMessage.mockResolvedValueOnce();
 
 				// Run
-				onDidReceiveMessage({
-					command: 'rescanForRepos'
-				});
+				onDidReceiveMessage({ command: "rescanForRepos" });
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnSearchWorkspaceForRepos).toHaveBeenCalledWith();
-					expect(spyOnShowErrorMessage).toHaveBeenCalledWith('No Git repositories were found in the current workspace.');
+					expect(spyOnShowErrorMessage).toHaveBeenCalledWith(
+						"No Git repositories were found in the current workspace."
+					);
 					expect(messages).toHaveLength(0);
 				});
 			});
 		});
 
-		describe('resetFileToRevision', () => {
-			it('Should reset the file to a revision', async () => {
+		describe("resetFileToRevision", () => {
+			it("Should reset the file to a revision", async () => {
 				// Setup
 				const resetFileToRevisionResolvedValue = null;
-				const spyOnResetFileToRevision = vi.spyOn(dataSource, 'resetFileToRevision');
+				const spyOnResetFileToRevision = vi.spyOn(dataSource, "resetFileToRevision");
 				spyOnResetFileToRevision.mockResolvedValueOnce(resetFileToRevisionResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'resetFileToRevision',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					filePath: 'path/to/file'
+					command: "resetFileToRevision",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					filePath: "path/to/file",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnResetFileToRevision).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'path/to/file');
+					expect(spyOnResetFileToRevision).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"path/to/file"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'resetFileToRevision',
-							error: resetFileToRevisionResolvedValue
-						}
+						{ command: "resetFileToRevision", error: resetFileToRevisionResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('resetToCommit', () => {
-			it('Should reset the current branch to a commit', async () => {
+		describe("resetToCommit", () => {
+			it("Should reset the current branch to a commit", async () => {
 				// Setup
 				const resetToCommitResolvedValue = null;
-				const spyOnResetToCommit = vi.spyOn(dataSource, 'resetToCommit');
+				const spyOnResetToCommit = vi.spyOn(dataSource, "resetToCommit");
 				spyOnResetToCommit.mockResolvedValueOnce(resetToCommitResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'resetToCommit',
-					repo: '/path/to/repo',
-					commit: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					resetMode: GitResetMode.Mixed
+					command: "resetToCommit",
+					repo: "/path/to/repo",
+					commit: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					resetMode: GitResetMode.Mixed,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnResetToCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', GitResetMode.Mixed);
+					expect(spyOnResetToCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						GitResetMode.Mixed
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'resetToCommit',
-							error: resetToCommitResolvedValue
-						}
+						{ command: "resetToCommit", error: resetToCommitResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('revertCommit', () => {
-			it('Should revert a commit', async () => {
+		describe("revertCommit", () => {
+			it("Should revert a commit", async () => {
 				// Setup
 				const revertCommitResolvedValue = null;
-				const spyOnRevertCommit = vi.spyOn(dataSource, 'revertCommit');
+				const spyOnRevertCommit = vi.spyOn(dataSource, "revertCommit");
 				spyOnRevertCommit.mockResolvedValueOnce(revertCommitResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'revertCommit',
-					repo: '/path/to/repo',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					parentIndex: 1
+					command: "revertCommit",
+					repo: "/path/to/repo",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					parentIndex: 1,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnRevertCommit).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 1, false);
+					expect(spyOnRevertCommit).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						1,
+						false
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'revertCommit',
-							error: revertCommitResolvedValue
-						}
+						{ command: "revertCommit", error: revertCommitResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('setGlobalViewState', () => {
-			it('Should set the Global View State', async () => {
+		describe("setGlobalViewState", () => {
+			it("Should set the Global View State", async () => {
 				// Setup
 				const globalViewState: GitGraphViewGlobalState = {
 					alwaysAcceptCheckoutCommit: true,
 					issueLinkingConfig: null,
-					pushTagSkipRemoteCheck: false
+					pushTagSkipRemoteCheck: false,
 				};
 				const setGlobalViewStateResolvedValue = null;
-				const spyOnSetGlobalViewState = vi.spyOn(extensionState, 'setGlobalViewState');
+				const spyOnSetGlobalViewState = vi.spyOn(extensionState, "setGlobalViewState");
 				spyOnSetGlobalViewState.mockResolvedValueOnce(setGlobalViewStateResolvedValue);
 
 				// Run
-				onDidReceiveMessage({
-					command: 'setGlobalViewState',
-					state: globalViewState
-				});
+				onDidReceiveMessage({ command: "setGlobalViewState", state: globalViewState });
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnSetGlobalViewState).toHaveBeenCalledWith(globalViewState);
 					expect(messages).toStrictEqual([
-						{
-							command: 'setGlobalViewState',
-							error: setGlobalViewStateResolvedValue
-						}
+						{ command: "setGlobalViewState", error: setGlobalViewStateResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('setRepoState', () => {
-			it('Should set the Repository State', async () => {
+		describe("setRepoState", () => {
+			it("Should set the Repository State", async () => {
 				// Setup
 				const repoState = mockRepoState();
-				const spyOnSetRepoState = vi.spyOn(repoManager, 'setRepoState');
+				const spyOnSetRepoState = vi.spyOn(repoManager, "setRepoState");
 				spyOnSetRepoState.mockReturnValueOnce(true);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'setRepoState',
-					repo: '/path/to/repo',
-					state: repoState
+					command: "setRepoState",
+					repo: "/path/to/repo",
+					state: repoState,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnSetRepoState).toHaveBeenCalledWith('/path/to/repo', repoState);
-					expect(messages).toStrictEqual([{ command: 'repoStateChanged', repo: '/path/to/repo', state: repoState }]);
+					expect(spyOnSetRepoState).toHaveBeenCalledWith("/path/to/repo", repoState);
+					expect(messages).toStrictEqual([
+						{ command: "repoStateChanged", repo: "/path/to/repo", state: repoState },
+					]);
 				});
 			});
 		});
 
-		describe('setWorkspaceViewState', () => {
-			it('Should set the Workspace View State', async () => {
+		describe("setWorkspaceViewState", () => {
+			it("Should set the Workspace View State", async () => {
 				// Setup
 				const workspaceViewState: GitGraphViewWorkspaceState = {
 					findIsCaseSensitive: true,
 					findIsRegex: false,
 					findIsWholeWord: false,
-					findOpenCommitDetailsView: true
+					findOpenCommitDetailsView: true,
 				};
 				const setWorkspaceViewStateResolvedValue = null;
-				const spyOnSetWorkspaceViewState = vi.spyOn(extensionState, 'setWorkspaceViewState');
-				spyOnSetWorkspaceViewState.mockResolvedValueOnce(setWorkspaceViewStateResolvedValue);
+				const spyOnSetWorkspaceViewState = vi.spyOn(
+					extensionState,
+					"setWorkspaceViewState"
+				);
+				spyOnSetWorkspaceViewState.mockResolvedValueOnce(
+					setWorkspaceViewStateResolvedValue
+				);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'setWorkspaceViewState',
-					state: workspaceViewState
+					command: "setWorkspaceViewState",
+					state: workspaceViewState,
 				});
 
 				// Assert
@@ -3807,532 +4758,620 @@ describe('GitGraphView', () => {
 					expect(spyOnSetWorkspaceViewState).toHaveBeenCalledWith(workspaceViewState);
 					expect(messages).toStrictEqual([
 						{
-							command: 'setWorkspaceViewState',
-							error: setWorkspaceViewStateResolvedValue
-						}
+							command: "setWorkspaceViewState",
+							error: setWorkspaceViewStateResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('showErrorMessage', () => {
-			it('Should show a Visual Studio Code Error Message', async () => {
+		describe("showErrorMessage", () => {
+			it("Should show a Visual Studio Code Error Message", async () => {
 				// Setup
-				const spyOnShowErrorMessage = vi.spyOn(utils, 'showErrorMessage');
+				const spyOnShowErrorMessage = vi.spyOn(utils, "showErrorMessage");
 				spyOnShowErrorMessage.mockResolvedValueOnce();
 
 				// Run
-				onDidReceiveMessage({
-					command: 'showErrorMessage',
-					message: 'error message'
-				});
+				onDidReceiveMessage({ command: "showErrorMessage", message: "error message" });
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnShowErrorMessage).toHaveBeenCalledWith('error message');
+					expect(spyOnShowErrorMessage).toHaveBeenCalledWith("error message");
 					expect(messages).toHaveLength(0);
 				});
 			});
 		});
 
-		describe('startCodeReview', () => {
-			it('Should start a code review', async () => {
+		describe("startCodeReview", () => {
+			it("Should start a code review", async () => {
 				// Setup
 				const startCodeReviewResolvedValue = {
 					codeReview: {
-						id: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+						id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 						lastActive: 1587559258000,
 						lastViewedFile: null,
-						remainingFiles: ['file1.txt', 'file2.txt', 'file3.txt']
+						remainingFiles: ["file1.txt", "file2.txt", "file3.txt"],
 					},
-					error: null
+					error: null,
 				};
-				const spyOnStartCodeReview = vi.spyOn(extensionState, 'startCodeReview');
+				const spyOnStartCodeReview = vi.spyOn(extensionState, "startCodeReview");
 				spyOnStartCodeReview.mockResolvedValueOnce(startCodeReviewResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'startCodeReview',
-					repo: '/path/to/repo',
-					id: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					files: ['file1.txt', 'file2.txt', 'file3.txt'],
+					command: "startCodeReview",
+					repo: "/path/to/repo",
+					id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					files: ["file1.txt", "file2.txt", "file3.txt"],
 					lastViewedFile: null,
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					compareWithHash: null
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					compareWithHash: null,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnStartCodeReview).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', ['file1.txt', 'file2.txt', 'file3.txt'], null);
+					expect(spyOnStartCodeReview).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						["file1.txt", "file2.txt", "file3.txt"],
+						null
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'startCodeReview',
+							command: "startCodeReview",
 							codeReview: startCodeReviewResolvedValue.codeReview,
-							commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+							commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 							compareWithHash: null,
-							error: startCodeReviewResolvedValue.error
-						}
+							error: startCodeReviewResolvedValue.error,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('tagDetails', () => {
-			it('Should get a tag\'s details', async () => {
+		describe("tagDetails", () => {
+			it("Should get a tag's details", async () => {
 				// Setup
 				const getTagDetailsResolvedValue = { details: null, error: null };
-				const spyOnGetTagDetails = vi.spyOn(dataSource, 'getTagDetails');
+				const spyOnGetTagDetails = vi.spyOn(dataSource, "getTagDetails");
 				spyOnGetTagDetails.mockResolvedValueOnce(getTagDetailsResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'tagDetails',
-					repo: '/path/to/repo',
-					tagName: 'tag-name',
-					commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b'
+					command: "tagDetails",
+					repo: "/path/to/repo",
+					tagName: "tag-name",
+					commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetTagDetails).toHaveBeenCalledWith('/path/to/repo', 'tag-name');
+					expect(spyOnGetTagDetails).toHaveBeenCalledWith("/path/to/repo", "tag-name");
 					expect(messages).toStrictEqual([
 						{
-							command: 'tagDetails',
-							tagName: 'tag-name',
-							commitHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+							command: "tagDetails",
+							tagName: "tag-name",
+							commitHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 							details: null,
-							error: null
-						}
+							error: null,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('updateCodeReview', () => {
-			it('Should update a code review', async () => {
+		describe("updateCodeReview", () => {
+			it("Should update a code review", async () => {
 				// Setup
 				const updateCodeReviewResolvedValue = null;
-				const spyOnUpdateCodeReview = vi.spyOn(extensionState, 'updateCodeReview');
+				const spyOnUpdateCodeReview = vi.spyOn(extensionState, "updateCodeReview");
 				spyOnUpdateCodeReview.mockResolvedValueOnce(updateCodeReviewResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'updateCodeReview',
-					repo: '/path/to/repo',
-					id: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					remainingFiles: ['file2.txt', 'file3.txt'],
-					lastViewedFile: 'file1.txt'
+					command: "updateCodeReview",
+					repo: "/path/to/repo",
+					id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					remainingFiles: ["file2.txt", "file3.txt"],
+					lastViewedFile: "file1.txt",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnUpdateCodeReview).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', ['file2.txt', 'file3.txt'], 'file1.txt');
+					expect(spyOnUpdateCodeReview).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						["file2.txt", "file3.txt"],
+						"file1.txt"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'updateCodeReview',
-							error: updateCodeReviewResolvedValue
-						}
+						{ command: "updateCodeReview", error: updateCodeReviewResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('viewDiff', () => {
-			it('Should open a diff', async () => {
+		describe("viewDiff", () => {
+			it("Should open a diff", async () => {
 				// Setup
 				const viewDiffResolvedValue = null;
-				const spyOnViewDiff = vi.spyOn(utils, 'viewDiff');
+				const spyOnViewDiff = vi.spyOn(utils, "viewDiff");
 				spyOnViewDiff.mockResolvedValueOnce(viewDiffResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'viewDiff',
-					repo: '/path/to/repo',
-					fromHash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					toHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-					oldFilePath: 'old-file.txt',
-					newFilePath: 'new-file.txt',
-					type: GitFileStatus.Renamed
+					command: "viewDiff",
+					repo: "/path/to/repo",
+					fromHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					toHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+					oldFilePath: "old-file.txt",
+					newFilePath: "new-file.txt",
+					type: GitFileStatus.Renamed,
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnViewDiff).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', 'old-file.txt', 'new-file.txt', GitFileStatus.Renamed, dataSource);
+					expect(spyOnViewDiff).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+						"old-file.txt",
+						"new-file.txt",
+						GitFileStatus.Renamed,
+						dataSource
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'viewDiff',
-							error: viewDiffResolvedValue
-						}
+						{ command: "viewDiff", error: viewDiffResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('viewDiffWithWorkingFile', () => {
-			it('Should open a diff with the working file', async () => {
+		describe("viewDiffWithWorkingFile", () => {
+			it("Should open a diff with the working file", async () => {
 				// Setup
 				const viewDiffWithWorkingFileResolvedValue = null;
-				const spyOnViewDiffWithWorkingFile = vi.spyOn(utils, 'viewDiffWithWorkingFile');
-				spyOnViewDiffWithWorkingFile.mockResolvedValueOnce(viewDiffWithWorkingFileResolvedValue);
+				const spyOnViewDiffWithWorkingFile = vi.spyOn(utils, "viewDiffWithWorkingFile");
+				spyOnViewDiffWithWorkingFile.mockResolvedValueOnce(
+					viewDiffWithWorkingFileResolvedValue
+				);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'viewDiffWithWorkingFile',
-					repo: '/path/to/repo',
-					hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					filePath: 'file.txt'
+					command: "viewDiffWithWorkingFile",
+					repo: "/path/to/repo",
+					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					filePath: "file.txt",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnViewDiffWithWorkingFile).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'file.txt', dataSource);
+					expect(spyOnViewDiffWithWorkingFile).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"file.txt",
+						dataSource
+					);
 					expect(messages).toStrictEqual([
 						{
-							command: 'viewDiffWithWorkingFile',
-							error: viewDiffWithWorkingFileResolvedValue
-						}
+							command: "viewDiffWithWorkingFile",
+							error: viewDiffWithWorkingFileResolvedValue,
+						},
 					]);
 				});
 			});
 		});
 
-		describe('viewFileAtRevision', () => {
-			it('Should view a file at a revision', async () => {
+		describe("viewFileAtRevision", () => {
+			it("Should view a file at a revision", async () => {
 				// Setup
 				const viewFileAtRevisionResolvedValue = null;
-				const spyOnViewFileAtRevision = vi.spyOn(utils, 'viewFileAtRevision');
+				const spyOnViewFileAtRevision = vi.spyOn(utils, "viewFileAtRevision");
 				spyOnViewFileAtRevision.mockResolvedValueOnce(viewFileAtRevisionResolvedValue);
 
 				// Run
 				onDidReceiveMessage({
-					command: 'viewFileAtRevision',
-					repo: '/path/to/repo',
-					hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
-					filePath: 'file.txt'
+					command: "viewFileAtRevision",
+					repo: "/path/to/repo",
+					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					filePath: "file.txt",
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnViewFileAtRevision).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'file.txt');
+					expect(spyOnViewFileAtRevision).toHaveBeenCalledWith(
+						"/path/to/repo",
+						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+						"file.txt"
+					);
 					expect(messages).toStrictEqual([
-						{
-							command: 'viewFileAtRevision',
-							error: viewFileAtRevisionResolvedValue
-						}
+						{ command: "viewFileAtRevision", error: viewFileAtRevisionResolvedValue },
 					]);
 				});
 			});
 		});
 
-		describe('viewScm', () => {
-			it('Should open the Visual Studio Code Source Control View', async () => {
+		describe("viewScm", () => {
+			it("Should open the Visual Studio Code Source Control View", async () => {
 				// Setup
 				const viewScmResolvedValue = null;
-				const spyOnViewScm = vi.spyOn(utils, 'viewScm');
+				const spyOnViewScm = vi.spyOn(utils, "viewScm");
 				spyOnViewScm.mockResolvedValueOnce(viewScmResolvedValue);
 
 				// Run
-				onDidReceiveMessage({
-					command: 'viewScm'
-				});
+				onDidReceiveMessage({ command: "viewScm" });
 
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnViewScm).toHaveBeenCalledWith();
 					expect(messages).toStrictEqual([
-						{
-							command: 'viewScm',
-							error: viewScmResolvedValue
-						}
+						{ command: "viewScm", error: viewScmResolvedValue },
 					]);
 				});
 			});
 		});
 	});
 
-	describe('sendMessage', () => {
+	describe("sendMessage", () => {
 		beforeEach(() => {
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 			spyOnLog.mockReset();
 			spyOnLogError.mockReset();
 		});
 
-		it('Should send a message to the Webview', async () => {
+		it("Should send a message to the Webview", async () => {
 			// Setup
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			vi.spyOn(utils, 'viewScm').mockResolvedValueOnce(null);
-			vi.spyOn(mockedWebviewPanel.panel.webview, 'postMessage').mockResolvedValueOnce(true);
+			vi.spyOn(utils, "viewScm").mockResolvedValueOnce(null);
+			vi.spyOn(mockedWebviewPanel.panel.webview, "postMessage").mockResolvedValueOnce(true);
 
 			// Run
-			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({
-				command: 'viewScm'
-			});
+			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({ command: "viewScm" });
 
 			// Assert
 			await waitForExpect(() => {
 				expect(mockedWebviewPanel.panel.webview.postMessage).toHaveBeenCalledWith({
-					command: 'viewScm',
-					error: null
+					command: "viewScm",
+					error: null,
 				});
 				expect(spyOnLog).not.toHaveBeenCalled();
 				expect(spyOnLogError).not.toHaveBeenCalled();
 			});
 		});
 
-		it('Should log an error message when Webview.postMessage rejects, and the GitGraphView hasn\'t been disposed', async () => {
+		it("Should log an error message when Webview.postMessage rejects, and the GitGraphView hasn't been disposed", async () => {
 			// Setup
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			vi.spyOn(utils, 'viewScm').mockResolvedValueOnce(null);
-			vi.spyOn(mockedWebviewPanel.panel.webview, 'postMessage').mockRejectedValueOnce(null);
+			vi.spyOn(utils, "viewScm").mockResolvedValueOnce(null);
+			vi.spyOn(mockedWebviewPanel.panel.webview, "postMessage").mockRejectedValueOnce(null);
 
 			// Run
-			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({
-				command: 'viewScm'
-			});
+			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({ command: "viewScm" });
 
 			// Assert
 			await waitForExpect(() => {
 				expect(mockedWebviewPanel.panel.webview.postMessage).toHaveBeenCalledWith({
-					command: 'viewScm',
-					error: null
+					command: "viewScm",
+					error: null,
 				});
 				expect(spyOnLog).not.toHaveBeenCalled();
-				expect(spyOnLogError).toHaveBeenCalledWith('Unable to send "viewScm" message to the Easy Graph View.');
+				expect(spyOnLogError).toHaveBeenCalledWith(
+					'Unable to send "viewScm" message to the Easy Graph View.'
+				);
 			});
 		});
 
-		it('Should log an information message when Webview.postMessage rejects, and the GitGraphView has been disposed', async () => {
+		it("Should log an information message when Webview.postMessage rejects, and the GitGraphView has been disposed", async () => {
 			// Setup
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			vi.spyOn(utils, 'viewScm').mockResolvedValueOnce(null);
-			vi.spyOn(mockedWebviewPanel.panel.webview, 'postMessage').mockImplementationOnce(() => {
+			vi.spyOn(utils, "viewScm").mockResolvedValueOnce(null);
+			vi.spyOn(mockedWebviewPanel.panel.webview, "postMessage").mockImplementationOnce(() => {
 				GitGraphView.currentPanel!.dispose();
 				return Promise.reject();
 			});
 
 			// Run
-			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({
-				command: 'viewScm'
-			});
+			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({ command: "viewScm" });
 
 			// Assert
 			await waitForExpect(() => {
 				expect(mockedWebviewPanel.panel.webview.postMessage).toHaveBeenCalledWith({
-					command: 'viewScm',
-					error: null
+					command: "viewScm",
+					error: null,
 				});
-				expect(spyOnLog).toHaveBeenCalledWith('The Easy Graph View was disposed while sending "viewScm" message.');
+				expect(spyOnLog).toHaveBeenCalledWith(
+					'The Easy Graph View was disposed while sending "viewScm" message.'
+				);
 				expect(spyOnLogError).not.toHaveBeenCalled();
 			});
 		});
 
-		it('Shouldn\'t send a message to the Webview if it has been disposed', async () => {
+		it("Shouldn't send a message to the Webview if it has been disposed", async () => {
 			// Setup
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			vi.spyOn(utils, 'viewScm').mockResolvedValueOnce(null);
-			vi.spyOn(mockedWebviewPanel.panel.webview, 'postMessage').mockResolvedValueOnce(true);
+			vi.spyOn(utils, "viewScm").mockResolvedValueOnce(null);
+			vi.spyOn(mockedWebviewPanel.panel.webview, "postMessage").mockResolvedValueOnce(true);
 
 			// Run
 			GitGraphView.currentPanel!.dispose();
-			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({
-				command: 'viewScm'
-			});
+			mockedWebviewPanel.mocks.panel.webview.onDidReceiveMessage({ command: "viewScm" });
 
 			// Assert
 			await waitForExpect(() => {
 				expect(mockedWebviewPanel.panel.webview.postMessage).not.toHaveBeenCalled();
-				expect(spyOnLog).toHaveBeenCalledWith('The Easy Graph View has already been disposed, ignored sending "viewScm" message.');
+				expect(spyOnLog).toHaveBeenCalledWith(
+					'The Easy Graph View has already been disposed, ignored sending "viewScm" message.'
+				);
 				expect(spyOnLogError).not.toHaveBeenCalled();
 			});
 		});
 	});
 
-	describe('getHtmlForWebview', () => {
+	describe("getHtmlForWebview", () => {
 		beforeEach(() => {
-			vi.spyOn(utils, 'getNonce').mockReturnValueOnce('1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d');
+			vi.spyOn(utils, "getNonce").mockReturnValueOnce("1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d");
 		});
 		afterEach(() => {
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src vscode-webview-resource: \'unsafe-inline\'; script-src \'nonce-1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d\'; img-src data:;">');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<link rel="stylesheet" type="text/css" href="vscode-webview-resource://file///path/to/extension/out/web/out.min.css">');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<title>Easy Graph</title>');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<style>body{--git-graph-color0:#0085d9; --git-graph-color1:#d9008f; --git-graph-color2:#00d90a; --git-graph-color3:#d98500; --git-graph-color4:#a300d9; --git-graph-color5:#ff0000; --git-graph-color6:#00d9cc; --git-graph-color7:#e138e8; --git-graph-color8:#85d900; --git-graph-color9:#dc5b23; --git-graph-color10:#6f24d6; --git-graph-color11:#ffcc00; } [data-color="0"]{--git-graph-color:var(--git-graph-color0);} [data-color="1"]{--git-graph-color:var(--git-graph-color1);} [data-color="2"]{--git-graph-color:var(--git-graph-color2);} [data-color="3"]{--git-graph-color:var(--git-graph-color3);} [data-color="4"]{--git-graph-color:var(--git-graph-color4);} [data-color="5"]{--git-graph-color:var(--git-graph-color5);} [data-color="6"]{--git-graph-color:var(--git-graph-color6);} [data-color="7"]{--git-graph-color:var(--git-graph-color7);} [data-color="8"]{--git-graph-color:var(--git-graph-color8);} [data-color="9"]{--git-graph-color:var(--git-graph-color9);} [data-color="10"]{--git-graph-color:var(--git-graph-color10);} [data-color="11"]{--git-graph-color:var(--git-graph-color11);} </style>');
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src vscode-webview-resource: 'unsafe-inline'; script-src 'nonce-1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d'; img-src data:;\">"
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<link rel="stylesheet" type="text/css" href="vscode-webview-resource://file///path/to/extension/out/web/out.min.css">'
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain("<title>Easy Graph</title>");
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<style>body{--git-graph-color0:#0085d9; --git-graph-color1:#d9008f; --git-graph-color2:#00d90a; --git-graph-color3:#d98500; --git-graph-color4:#a300d9; --git-graph-color5:#ff0000; --git-graph-color6:#00d9cc; --git-graph-color7:#e138e8; --git-graph-color8:#85d900; --git-graph-color9:#dc5b23; --git-graph-color10:#6f24d6; --git-graph-color11:#ffcc00; } [data-color="0"]{--git-graph-color:var(--git-graph-color0);} [data-color="1"]{--git-graph-color:var(--git-graph-color1);} [data-color="2"]{--git-graph-color:var(--git-graph-color2);} [data-color="3"]{--git-graph-color:var(--git-graph-color3);} [data-color="4"]{--git-graph-color:var(--git-graph-color4);} [data-color="5"]{--git-graph-color:var(--git-graph-color5);} [data-color="6"]{--git-graph-color:var(--git-graph-color6);} [data-color="7"]{--git-graph-color:var(--git-graph-color7);} [data-color="8"]{--git-graph-color:var(--git-graph-color8);} [data-color="9"]{--git-graph-color:var(--git-graph-color9);} [data-color="10"]{--git-graph-color:var(--git-graph-color10);} [data-color="11"]{--git-graph-color:var(--git-graph-color11);} </style>'
+			);
 		});
 
-		it('Should get HTML when no Git executable is known', () => {
+		it("Should get HTML when no Git executable is known", () => {
 			// Setup
 			spyOnIsGitExecutableUnknown.mockReturnValueOnce(true);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<h2>Unable to load Easy Graph</h2>');
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				"<h2>Unable to load Easy Graph</h2>"
+			);
 			expect(mockedWebviewPanel.panel.webview.html).toContain(utils.UNABLE_TO_FIND_GIT_MSG);
 		});
 
-		it('Should get HTML when no repositories are found in the workspace', () => {
+		it("Should get HTML when no repositories are found in the workspace", () => {
 			// Setup
 			spyOnGetRepos.mockResolvedValueOnce({});
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<h2>Unable to load Easy Graph</h2>');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('No Git repositories were found in the current workspace when it was last scanned by Easy Graph.');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">');
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				"<h2>Unable to load Easy Graph</h2>"
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				"No Git repositories were found in the current workspace when it was last scanned by Easy Graph."
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">'
+			);
 		});
 
-		it('Should get HTML when repositories exist', () => {
+		it("Should get HTML when repositories exist", () => {
 			// Setup
-			const spyOnIsAvatarStorageAvailable = vi.spyOn(extensionState, 'isAvatarStorageAvailable');
-			vscode.mockExtensionSettingReturnValue('repository.commits.fetchAvatars', false);
+			const spyOnIsAvatarStorageAvailable = vi.spyOn(
+				extensionState,
+				"isAvatarStorageAvailable"
+			);
+			vscode.mockExtensionSettingReturnValue("repository.commits.fetchAvatars", false);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<body class="preload" data-vscode-context=');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<div id="bootLoader">Loading ...</div>');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<div id="view" tabindex="-1">');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d" src="vscode-webview-resource://file///path/to/extension/out/web/out.min.js"></script>');
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<body class="preload" data-vscode-context='
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<div id="bootLoader">Loading ...</div>'
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<div id="view" tabindex="-1">'
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">'
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d" src="vscode-webview-resource://file///path/to/extension/out/web/out.min.js"></script>'
+			);
 			expect(spyOnIsAvatarStorageAvailable).not.toHaveBeenCalled();
 		});
 
-		it('Should get HTML when repositories exist (fetch avatars enabled)', () => {
+		it("Should get HTML when repositories exist (fetch avatars enabled)", () => {
 			// Setup
-			const spyOnIsAvatarStorageAvailable = vi.spyOn(extensionState, 'isAvatarStorageAvailable');
-			vscode.mockExtensionSettingReturnValue('repository.commits.fetchAvatars', true);
+			const spyOnIsAvatarStorageAvailable = vi.spyOn(
+				extensionState,
+				"isAvatarStorageAvailable"
+			);
+			vscode.mockExtensionSettingReturnValue("repository.commits.fetchAvatars", true);
 
 			// Run
-			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			GitGraphView.createOrShow(
+				"/path/to/extension",
+				dataSource,
+				extensionState,
+				avatarManager,
+				repoManager,
+				logger,
+				null
+			);
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<div id="view" tabindex="-1">');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">');
-			expect(mockedWebviewPanel.panel.webview.html).toContain('<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d" src="vscode-webview-resource://file///path/to/extension/out/web/out.min.js"></script>');
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<div id="view" tabindex="-1">'
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">'
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d" src="vscode-webview-resource://file///path/to/extension/out/web/out.min.js"></script>'
+			);
 			expect(spyOnIsAvatarStorageAvailable).toHaveBeenCalledWith();
 		});
 	});
 });
 
-describe('standardiseCspSource', () => {
-	it('Should not affect vscode-resource scheme-only sources', () => {
+describe("standardiseCspSource", () => {
+	it("Should not affect vscode-resource scheme-only sources", () => {
 		// Run
-		const result = standardiseCspSource('vscode-resource:');
+		const result = standardiseCspSource("vscode-resource:");
 
 		// Assert
-		expect(result).toBe('vscode-resource:');
+		expect(result).toBe("vscode-resource:");
 	});
 
-	it('Should not affect file scheme-only sources', () => {
+	it("Should not affect file scheme-only sources", () => {
 		// Run
-		const result = standardiseCspSource('file:');
+		const result = standardiseCspSource("file:");
 
 		// Assert
-		expect(result).toBe('file:');
+		expect(result).toBe("file:");
 	});
 
-	it('Should not affect http scheme-only sources', () => {
+	it("Should not affect http scheme-only sources", () => {
 		// Run
-		const result = standardiseCspSource('http:');
+		const result = standardiseCspSource("http:");
 
 		// Assert
-		expect(result).toBe('http:');
+		expect(result).toBe("http:");
 	});
 
-	it('Should not affect https scheme-only sources', () => {
+	it("Should not affect https scheme-only sources", () => {
 		// Run
-		const result = standardiseCspSource('https:');
+		const result = standardiseCspSource("https:");
 
 		// Assert
-		expect(result).toBe('https:');
+		expect(result).toBe("https:");
 	});
 
-	it('Should not affect file scheme sources', () => {
+	it("Should not affect file scheme sources", () => {
 		// Run
-		const result = standardiseCspSource('file://server');
+		const result = standardiseCspSource("file://server");
 
 		// Assert
-		expect(result).toBe('file://server');
+		expect(result).toBe("file://server");
 	});
 
-	it('Should not affect http host-only sources', () => {
+	it("Should not affect http host-only sources", () => {
 		// Run
-		const result = standardiseCspSource('http://www.mhutchie.com');
+		const result = standardiseCspSource("http://www.mhutchie.com");
 
 		// Assert
-		expect(result).toBe('http://www.mhutchie.com');
+		expect(result).toBe("http://www.mhutchie.com");
 	});
 
-	it('Should not affect https host-only sources', () => {
+	it("Should not affect https host-only sources", () => {
 		// Run
-		const result = standardiseCspSource('https://www.mhutchie.com');
+		const result = standardiseCspSource("https://www.mhutchie.com");
 
 		// Assert
-		expect(result).toBe('https://www.mhutchie.com');
+		expect(result).toBe("https://www.mhutchie.com");
 	});
 
-	it('Should not affect https host-only IP sources', () => {
+	it("Should not affect https host-only IP sources", () => {
 		// Run
-		const result = standardiseCspSource('https://192.168.1.101');
+		const result = standardiseCspSource("https://192.168.1.101");
 
 		// Assert
-		expect(result).toBe('https://192.168.1.101');
+		expect(result).toBe("https://192.168.1.101");
 	});
 
-	it('Should remove the path component from http sources', () => {
+	it("Should remove the path component from http sources", () => {
 		// Run
-		const result = standardiseCspSource('http://www.mhutchie.com/path/to/file');
+		const result = standardiseCspSource("http://www.mhutchie.com/path/to/file");
 
 		// Assert
-		expect(result).toBe('http://www.mhutchie.com');
+		expect(result).toBe("http://www.mhutchie.com");
 	});
 
-	it('Should remove the path component from https sources', () => {
+	it("Should remove the path component from https sources", () => {
 		// Run
-		const result = standardiseCspSource('https://www.mhutchie.com/path/to/file');
+		const result = standardiseCspSource("https://www.mhutchie.com/path/to/file");
 
 		// Assert
-		expect(result).toBe('https://www.mhutchie.com');
+		expect(result).toBe("https://www.mhutchie.com");
 	});
 
-	it('Should remove the path component from https IP sources', () => {
+	it("Should remove the path component from https IP sources", () => {
 		// Run
-		const result = standardiseCspSource('https://192.168.1.101:8080/path/to/file');
+		const result = standardiseCspSource("https://192.168.1.101:8080/path/to/file");
 
 		// Assert
-		expect(result).toBe('https://192.168.1.101:8080');
+		expect(result).toBe("https://192.168.1.101:8080");
 	});
 
-	it('Should remove the query from http/https sources', () => {
+	it("Should remove the query from http/https sources", () => {
 		// Run
-		const result = standardiseCspSource('https://www.mhutchie.com?query');
+		const result = standardiseCspSource("https://www.mhutchie.com?query");
 
 		// Assert
-		expect(result).toBe('https://www.mhutchie.com');
+		expect(result).toBe("https://www.mhutchie.com");
 	});
 
-	it('Should remove the fragment from http/https sources', () => {
+	it("Should remove the fragment from http/https sources", () => {
 		// Run
-		const result = standardiseCspSource('https://www.mhutchie.com#fragment');
+		const result = standardiseCspSource("https://www.mhutchie.com#fragment");
 
 		// Assert
-		expect(result).toBe('https://www.mhutchie.com');
+		expect(result).toBe("https://www.mhutchie.com");
 	});
 
-	it('Should remove the path, query & fragment from http/https sources', () => {
+	it("Should remove the path, query & fragment from http/https sources", () => {
 		// Run
-		const result = standardiseCspSource('https://www.mhutchie.com:443/path/to/file?query#fragment');
+		const result = standardiseCspSource(
+			"https://www.mhutchie.com:443/path/to/file?query#fragment"
+		);
 
 		// Assert
-		expect(result).toBe('https://www.mhutchie.com:443');
+		expect(result).toBe("https://www.mhutchie.com:443");
 	});
 });

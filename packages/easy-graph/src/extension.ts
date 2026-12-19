@@ -1,17 +1,25 @@
-import * as vscode from 'vscode';
-import { AvatarManager } from './avatarManager';
-import { CommandManager } from './commands';
-import { getConfig } from './config';
-import { DataSource } from './dataSource';
-import { DiffDocProvider } from './diffDocProvider';
-import { ExtensionState } from './extensionState';
-import { GitGraphView } from './gitGraphView';
-import { GitGraphPanelView } from './gitGraphPanelView';
-import { Logger } from './logger';
-import { RepoManager } from './repoManager';
-import { StatusBarItem } from './statusBarItem';
-import { GitExecutable, UNABLE_TO_FIND_GIT_MSG, findGit, getGitExecutableFromPaths, showErrorMessage, showInformationMessage, showUnableToFindGitMessage } from './utils';
-import { EventEmitter } from './utils/event';
+import * as vscode from "vscode";
+import { AvatarManager } from "./avatarManager";
+import { CommandManager } from "./commands";
+import { getConfig } from "./config";
+import { DataSource } from "./dataSource";
+import { DiffDocProvider } from "./diffDocProvider";
+import { ExtensionState } from "./extensionState";
+import { GitGraphView } from "./gitGraphView";
+import { GitGraphPanelView } from "./gitGraphPanelView";
+import { Logger } from "./logger";
+import { RepoManager } from "./repoManager";
+import { StatusBarItem } from "./statusBarItem";
+import {
+	GitExecutable,
+	UNABLE_TO_FIND_GIT_MSG,
+	findGit,
+	getGitExecutableFromPaths,
+	showErrorMessage,
+	showInformationMessage,
+	showUnableToFindGitMessage,
+} from "./utils";
+import { EventEmitter } from "./utils/event";
 
 /**
  * Activate Git Graph.
@@ -19,7 +27,7 @@ import { EventEmitter } from './utils/event';
  */
 export async function activate(context: vscode.ExtensionContext) {
 	const logger = new Logger();
-	logger.log('Starting Easy Graph ...');
+	logger.log("Starting Easy Graph ...");
 
 	const gitExecutableEmitter = new EventEmitter<GitExecutable>();
 	const onDidChangeGitExecutable = gitExecutableEmitter.subscribe;
@@ -30,7 +38,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	try {
 		gitExecutable = await findGit(extensionState);
 		gitExecutableEmitter.emit(gitExecutable);
-		logger.log('Using ' + gitExecutable.path + ' (version: ' + gitExecutable.version + ')');
+		logger.log("Using " + gitExecutable.path + " (version: " + gitExecutable.version + ")");
 	} catch {
 		gitExecutable = null;
 		showUnableToFindGitMessage();
@@ -40,48 +48,115 @@ export async function activate(context: vscode.ExtensionContext) {
 	const configurationEmitter = new EventEmitter<vscode.ConfigurationChangeEvent>();
 	const onDidChangeConfiguration = configurationEmitter.subscribe;
 
-	const dataSource = new DataSource(gitExecutable, onDidChangeConfiguration, onDidChangeGitExecutable, logger);
+	const dataSource = new DataSource(
+		gitExecutable,
+		onDidChangeConfiguration,
+		onDidChangeGitExecutable,
+		logger
+	);
 	const avatarManager = new AvatarManager(dataSource, extensionState, logger);
-	const repoManager = new RepoManager(dataSource, extensionState, onDidChangeConfiguration, logger);
-	const statusBarItem = new StatusBarItem(repoManager.getNumRepos(), repoManager.onDidChangeRepos, onDidChangeConfiguration, logger);
-	const commandManager = new CommandManager(context, avatarManager, dataSource, extensionState, repoManager, gitExecutable, onDidChangeGitExecutable, logger);
+	const repoManager = new RepoManager(
+		dataSource,
+		extensionState,
+		onDidChangeConfiguration,
+		logger
+	);
+	const statusBarItem = new StatusBarItem(
+		repoManager.getNumRepos(),
+		repoManager.onDidChangeRepos,
+		onDidChangeConfiguration,
+		logger
+	);
+	const commandManager = new CommandManager(
+		context,
+		avatarManager,
+		dataSource,
+		extensionState,
+		repoManager,
+		gitExecutable,
+		onDidChangeGitExecutable,
+		logger
+	);
 	const diffDocProvider = new DiffDocProvider(dataSource);
 	// The view in the panel is provided regardless of `easy-graph.viewLocation`, so that changing the setting (or running
 	// "View Easy Graph in Panel") doesn't require Visual Studio Code to be restarted
-	const panelView = GitGraphPanelView.getInstance(context.extensionPath, dataSource, extensionState, avatarManager, repoManager, logger);
+	const panelView = GitGraphPanelView.getInstance(
+		context.extensionPath,
+		dataSource,
+		extensionState,
+		avatarManager,
+		repoManager,
+		logger
+	);
 	context.subscriptions.push(
 		vscode.window.registerWebviewViewProvider(GitGraphPanelView.viewType, panelView, {
 			// Like the view in the editor, keep the webview alive while the panel is hidden (if enabled)
-			webviewOptions: { retainContextWhenHidden: getConfig().retainContextWhenHidden }
+			webviewOptions: { retainContextWhenHidden: getConfig().retainContextWhenHidden },
 		}),
 		panelView,
 		// Restore the Easy Graph View in the editor after Visual Studio Code is restarted
 		vscode.window.registerWebviewPanelSerializer(GitGraphView.viewType, {
 			deserializeWebviewPanel: async (panel: vscode.WebviewPanel) => {
-				GitGraphView.revive(panel, context.extensionPath, dataSource, extensionState, avatarManager, repoManager, logger);
-			}
+				GitGraphView.revive(
+					panel,
+					context.extensionPath,
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger
+				);
+			},
 		})
 	);
 
 	context.subscriptions.push(
-		vscode.workspace.registerTextDocumentContentProvider(DiffDocProvider.scheme, diffDocProvider),
-		vscode.workspace.onDidChangeConfiguration((event) => {
-			if (event.affectsConfiguration('easy-graph')) {
+		vscode.workspace.registerTextDocumentContentProvider(
+			DiffDocProvider.scheme,
+			diffDocProvider
+		),
+		vscode.workspace.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration("easy-graph")) {
 				configurationEmitter.emit(event);
-			} else if (event.affectsConfiguration('git.path')) {
+			} else if (event.affectsConfiguration("git.path")) {
 				const paths = getConfig().gitPaths;
 				if (paths.length === 0) return;
 
-				getGitExecutableFromPaths(paths).then((gitExecutable) => {
-					gitExecutableEmitter.emit(gitExecutable);
-					showInformationMessage(vscode.l10n.t('Easy Graph is now using {0} (version: {1})', gitExecutable.path, gitExecutable.version));
-					logger.log('Easy Graph is now using ' + gitExecutable.path + ' (version: ' + gitExecutable.version + ')');
-					repoManager.searchWorkspaceForRepos();
-				}, () => {
-					const msg = 'The new value of "git.path" ("' + paths.join('", "') + '") does not ' + (paths.length > 1 ? 'contain a string that matches' : 'match') + ' the path and filename of a valid Git executable.';
-					showErrorMessage(vscode.l10n.t('The new value of "git.path" ({0}) does not match the path and filename of a valid Git executable.', '"' + paths.join('", "') + '"'));
-					logger.logError(msg);
-				});
+				getGitExecutableFromPaths(paths).then(
+					gitExecutable => {
+						gitExecutableEmitter.emit(gitExecutable);
+						showInformationMessage(
+							vscode.l10n.t(
+								"Easy Graph is now using {0} (version: {1})",
+								gitExecutable.path,
+								gitExecutable.version
+							)
+						);
+						logger.log(
+							"Easy Graph is now using " +
+								gitExecutable.path +
+								" (version: " +
+								gitExecutable.version +
+								")"
+						);
+						repoManager.searchWorkspaceForRepos();
+					},
+					() => {
+						const msg =
+							'The new value of "git.path" ("' +
+							paths.join('", "') +
+							'") does not ' +
+							(paths.length > 1 ? "contain a string that matches" : "match") +
+							" the path and filename of a valid Git executable.";
+						showErrorMessage(
+							vscode.l10n.t(
+								'The new value of "git.path" ({0}) does not match the path and filename of a valid Git executable.',
+								'"' + paths.join('", "') + '"'
+							)
+						);
+						logger.logError(msg);
+					}
+				);
 			}
 		}),
 		diffDocProvider,
@@ -95,7 +170,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		gitExecutableEmitter,
 		logger
 	);
-	logger.log('Started Easy Graph - Ready to use!');
+	logger.log("Started Easy Graph - Ready to use!");
 
 	extensionState.expireOldCodeReviews();
 }
@@ -103,4 +178,4 @@ export async function activate(context: vscode.ExtensionContext) {
 /**
  * Deactivate Git Graph.
  */
-export function deactivate() { }
+export function deactivate() {}

@@ -1,24 +1,17 @@
 # 用各语法的官方测试集检验 easy-gonz 与 easy-comb; 语料按 packages/_official_style_suites/suites.json 钉死的版本下载, 不入库.
 # 每个包提交已知失败基线(test/official-baseline.json): 新增失败即失败; 修好的用例要随修复用 --update 移出基线.
-# 每周定时运行一次, 在升级语料版本前发现上游语料或依赖带来的漂移.
 name: Official suites
-run-name: "Official suites ${{ github.event_name == 'pull_request' && format('PR #{0}', github.event.number) || github.event_name }}"
 
 on:
-    push:
-        branches: [main]
-    pull_request:
-        branches: [main]
-    schedule:
-        - cron: "0 3 * * 1"
     workflow_dispatch:
+    workflow_call:
+        inputs:
+            packages:
+                type: string
+                required: true
 
 permissions:
     contents: read
-
-concurrency:
-    group: official-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     official:
@@ -32,7 +25,9 @@ jobs:
                   path: .cache/official
                   key: official-${{ hashFiles('packages/_official_style_suites/suites.json') }}
             - run: node packages/_official_style_suites/fetch.mjs
-            - run: pnpm run test:official
+            - if: inputs.packages == '' || contains(fromJSON(inputs.packages), 'easy-gonz')
+              run: pnpm run test:official
               working-directory: packages/easy-gonz
-            - run: pnpm run test:official
+            - if: inputs.packages == '' || contains(fromJSON(inputs.packages), 'easy-comb')
+              run: pnpm run test:official
               working-directory: packages/easy-comb

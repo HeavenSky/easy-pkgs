@@ -60,7 +60,9 @@ pnpm --filter easy-ie8 test
 
 ## CI
 
-[常规检查](./.github/workflows/ci.yml)自动发现发布包。通用任务在 Node.js 24 上安装依赖、检查类型、测试和构建；没有的可选脚本会跳过。easy-np 和 easy-npd 有独立的多版本、跨平台任务。新增运行时要求时，在工作流里补对应的兼容性检查。
+在 Actions → [CI](./.github/workflows/ci.yml) → Run workflow 中，`target` 填 `all` 跑全仓，填包目录名（如 `easy-ie8`）只跑该包。两种手动方式都覆盖完整版本矩阵。[安装器基准](./.github/workflows/installer-bench.yml)单独手动运行。
+
+推送到 `main` 或向它提 PR 时，只有 `packages/`、`apps/` 下的非文档改动触发仓库检查和对应项目测试。共享安装器核心和官方语料分别触发使用它们的两个包。超过三个版本的 Node.js 矩阵只跑最低、最高和随机一个中间版本，Windows 只跑其中受支持的版本。只改根配置、锁文件或工作流时，请手动运行 CI。
 
 [官方测试集](./.github/workflows/official.yml)单独验证 easy-comb 和 easy-gonz。测试集版本登记在 [suites.json](./packages/_official_style_suites/suites.json)，下载到 `.cache/official/`。不接受新的失败；修复已知失败后，在包目录运行 `pnpm run test:official -- --update`，把基线变化和修复一起提交。
 
@@ -69,7 +71,7 @@ pnpm --filter easy-ie8 test
 **推送版本标签会触发公开发布。** 各包单独发版。发布前先按下面的平台要求完成授权，再核对[发布工作流](./.github/workflows/release.yml)。
 
 1. 同步包内 `package.json`、锁文件和中英文 CHANGELOG。英文版的版本标题使用 `## <版本>` 或 `## v<版本>`，后面可接日期和标题。处理完包内所有 `RELEASE-BLOCKER` 标记再合入 `main`。
-2. 推送 `main`，把 `<包目录名>@<版本>` 标签打在同一提交上并推送。工作流核对版本并等待该提交的 CI 通过。
+2. 推送 `main`，确认该提交的成功 CI 覆盖每个待发布包。缺少的包可在同一提交的 `main` 上手动补跑。把 `<包目录名>@<版本>` 标签打在同一提交上并推送。
 3. 在 [GitHub Actions](https://github.com/HeavenSky/easy-pkgs/actions/workflows/release.yml) 核对发布结果。GitHub Release 使用英文 CHANGELOG 的本版条目。[链接转换脚本](./scripts/release/links.mjs)会把相对链接指向发布提交，不要在源文档中写死分支。
 
 推送 main 只检查，不发布。不想自己打标签时，从 main 手动运行 Release，`targets` 填单个包目录、逗号分隔的目录列表或 `all`（未打标签的版本）。默认只预演，取消 `dry_run` 后才会自动创建缺少的标签，并按依赖顺序发布。也可在本地用 `TARGET=easy-ie8 pnpm run release:dry` 检查打包和安装。

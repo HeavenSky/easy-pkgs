@@ -1,18 +1,37 @@
 name: CI
-run-name: "CI ${{ github.event_name == 'pull_request' && format('PR #{0}', github.event.number) || github.ref_name }}"
+run-name: "CI ${{ inputs.target || github.ref_name }}"
 
 on:
+    workflow_dispatch:
+        inputs:
+            target:
+                description: "全版本检查: all 或单个包目录名, 例如 easy-ie8"
+                required: true
+                default: all
+                type: string
     push:
         branches: [main]
+        paths: &code
+            - "packages/**"
+            - "apps/**"
+            - "!**/docs/**"
+            - "!**/doc/**"
+            - "!**/*.md"
+            - "!**/*.mdx"
+            - "!**/*.rst"
+            - "!**/LICENSE"
+            - "!**/LICENSE.txt"
+            - "!**/MIT-LICENSE.txt"
     pull_request:
         branches: [main]
+        paths: *code
 
 permissions:
     contents: read
 
 # release.yml 等待同一提交的 CI, 仅取消被新提交取代的 PR 检查.
 concurrency:
-    group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+    group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -21,10 +40,28 @@ jobs:
         timeout-minutes: 5
         outputs:
             generic: ${{ steps.list.outputs.generic }}
+            gonz: ${{ steps.list.outputs.gonz }}
+            official: ${{ steps.list.outputs.official }}
+            installers: ${{ steps.list.outputs.installers }}
+            linux: ${{ steps.list.outputs.linux }}
+            windows: ${{ steps.list.outputs.windows }}
         steps:
             - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
             - id: list
-              run: node scripts/check/ci-packages.mjs >> "$GITHUB_OUTPUT"
+              env:
+                  TARGET: ${{ inputs.target }}
+              run: node scripts/check/ci-packages.mjs | tee -a "$GITHUB_OUTPUT"
+              shell: bash
+
+    official:
+        needs: discover
+        if: needs.discover.outputs.official != '[]'
+        uses: ./.github/workflows/official.yml
+        with:
+            packages: ${{ needs.discover.outputs.official }}
 
     test-budget:
         runs-on: ubuntu-latest
@@ -35,8 +72,10 @@ jobs:
             - run: pnpm run check:repo
 
     installer-contracts:
+        needs: discover
+        if: &installer-checks needs.discover.outputs.installers != '[]'
         runs-on: ${{ matrix.os }}
-        timeout-minutes: 15
+        timeout-minutes: 30
         strategy:
             fail-fast: false
             matrix:
@@ -61,6 +100,7 @@ jobs:
               run: bash scripts/check/installer-sqlite.sh
 
     generic:
+        name: ${{ matrix.package.path }}
         needs: discover
         if: needs.discover.outputs.generic != '[]'
         runs-on: ubuntu-latest
@@ -84,53 +124,53 @@ jobs:
               run: pnpm run --if-present test
             - run: pnpm run --if-present build
             - run: pnpm run --if-present check
-            # 复用 Node 24 生成的产物. setup-node 只切换运行时, 不在旧版 Node 下重新安装开发依赖.
-            - if: matrix.package.name == 'easy-ie8'
+            # 复用构建产物, 不在旧版 Node 下安装开发依赖.
+            - if: matrix.package.compat[0]
+              uses: actions/setup-node@v7
+              with:
+                  node-version: ${{ matrix.package.compat[0] }}
+            - if: matrix.package.compat[0]
               run: npm run test:compat
-            - if: matrix.package.name == 'easy-ie8' || matrix.package.name == 'easy-comb'
+            - if: matrix.package.compat[1]
               uses: actions/setup-node@v7
               with:
-                  node-version: "14.19.3"
-            - &compat-early
-              if: matrix.package.name == 'easy-ie8' || matrix.package.name == 'easy-comb'
+                  node-version: ${{ matrix.package.compat[1] }}
+            - if: matrix.package.compat[1]
               run: npm run test:compat
-            - if: matrix.package.name == 'easy-ie8' || matrix.package.name == 'easy-comb'
+            - if: matrix.package.compat[2]
               uses: actions/setup-node@v7
               with:
-                  node-version: "16.0.0"
-            - *compat-early
-            - if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
-              uses: actions/setup-node@v7
-              with:
-                  node-version: ${{ matrix.package.name == 'easy-mok' && '16.17.0' || '16.17' }}
-            - &compat-modern
-              if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
+                  node-version: ${{ matrix.package.compat[2] }}
+            - if: matrix.package.compat[2]
               run: npm run test:compat
-            - if: matrix.package.name == 'easy-comb'
+            - if: matrix.package.compat[3]
               uses: actions/setup-node@v7
               with:
-                  node-version: "16"
-            - &compat-comb
-              if: matrix.package.name == 'easy-comb'
+                  node-version: ${{ matrix.package.compat[3] }}
+            - if: matrix.package.compat[3]
               run: npm run test:compat
-            - if: matrix.package.name == 'easy-comb'
+            - if: matrix.package.compat[4]
               uses: actions/setup-node@v7
               with:
-                  node-version: "18.3"
-            - *compat-comb
-            - if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
+                  node-version: ${{ matrix.package.compat[4] }}
+            - if: matrix.package.compat[4]
+              run: npm run test:compat
+            - if: matrix.package.compat[5]
               uses: actions/setup-node@v7
               with:
-                  node-version: "18"
-            - *compat-modern
-            - if: matrix.package.name == 'easy-comb' || matrix.package.name == 'easy-mok'
+                  node-version: ${{ matrix.package.compat[5] }}
+            - if: matrix.package.compat[5]
+              run: npm run test:compat
+            - if: matrix.package.compat[6]
               uses: actions/setup-node@v7
               with:
-                  node-version: "20"
-            - *compat-modern
+                  node-version: ${{ matrix.package.compat[6] }}
+            - if: matrix.package.compat[6]
+              run: npm run test:compat
 
     # 同一 runner 复用镜像层, 仍在每个 Node 版本的独立容器里验证语料和 CLI.
     easy-gonz-compat:
+        if: needs.discover.outputs.gonz != '[]'
         needs: discover
         runs-on: ubuntu-latest
         timeout-minutes: 20
@@ -138,7 +178,7 @@ jobs:
             fail-fast: false
             max-parallel: 2
             matrix:
-                versions: ["6 8 10", "12 14 16", "18 20 22"]
+                versions: ${{ fromJSON(needs.discover.outputs.gonz) }}
         steps:
             - uses: actions/checkout@v7
             - env:
@@ -146,14 +186,17 @@ jobs:
               run: bash scripts/check/gonz-compat.sh
 
     # Node 14 自带的 npm 6 不支持 npx -y, 两个旧版本都全局安装 mocha 10.
-    test-legacy-node:
+    test:
+        needs: discover
+        if: *installer-checks
+        name: packages/${{ matrix.package }} / ${{ matrix.node-version }}
         runs-on: ubuntu-latest
         timeout-minutes: 45
         strategy:
             fail-fast: false
             matrix:
-                package: &installers [easy-np, easy-npd]
-                node-version: [14.19.3, 16.x]
+                package: &installers ${{ fromJSON(needs.discover.outputs.installers) }}
+                node-version: ${{ fromJSON(needs.discover.outputs.linux) }}
         defaults: &package-dir
             run:
                 working-directory: packages/${{ matrix.package }}
@@ -171,42 +214,24 @@ jobs:
               uses: actions/setup-node@v7
               with:
                   node-version: ${{ matrix.node-version }}
-            - run: npm i -g mocha@10
-            - run: node ../../scripts/check/check-np-sqlite.cjs
-            - run: mocha "test/*/*.test.js"
+            - if: matrix.node-version == '14.19.3' || matrix.node-version == '16.x'
+              run: npm i -g mocha@10
+            - if: matrix.node-version != '22.x'
+              run: node ../../scripts/check/check-np-sqlite.cjs
+            - if: matrix.node-version == '14.19.3' || matrix.node-version == '16.x'
+              run: mocha "test/*/*.test.js"
               env: &test-env
                   NODE_OPTIONS: --max_old_space_size=6144
-
-    test:
-        runs-on: ubuntu-latest
-        timeout-minutes: 45
-        strategy:
-            fail-fast: false
-            matrix:
-                package: *installers
-                node-version: [18.x, 22.x, 24.x]
-                include:
-                    - node-version: 22.x
-                      coverage: true
-        defaults: *package-dir
-        steps:
-            - uses: actions/checkout@v7
-            - *python
-            - *installer-node
-            - *installer-build
-            - *installer-runtime
-            - if: ${{ !matrix.coverage }}
-              run: node ../../scripts/check/check-np-sqlite.cjs
-            - if: matrix.coverage
+            - if: matrix.node-version == '22.x'
               run: npm run test-cov
               env: *test-env
-            - if: ${{ !matrix.coverage }}
+            - if: matrix.node-version == '18.x' || matrix.node-version == '24.x'
               run: node node_modules/mocha/bin/mocha.js "test/*/*.test.js"
               env: *test-env
 
     # Windows 创建依赖树和清理文件耗时最长. 按同一份有序清单轮流分配文件, 每个分片独享工作目录.
     test-windows:
-        # 先让耗时更长的 Linux 全量测试进入队列.
+        if: *installer-checks
         needs: discover
         runs-on: windows-latest
         timeout-minutes: 45
@@ -214,7 +239,7 @@ jobs:
             fail-fast: false
             matrix:
                 package: *installers
-                node-version: [22.x, 24.x]
+                node-version: ${{ fromJSON(needs.discover.outputs.windows) }}
                 shard: [1, 2, 3]
         defaults: *package-dir
         steps:

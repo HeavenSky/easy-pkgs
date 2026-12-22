@@ -1,7 +1,7 @@
 // 发布计划和渠道的离线回归检查, 不接触真实服务.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveTarget, select, notes } from "./plan.mjs";
+import { resolveTarget, select, notes, ciCoverage } from "./plan.mjs";
 import { marketplace, openVsx } from "./channels.mjs";
 
 test("推送只认原标签, main 手动发布默认预演, 完整标签只补发", () => {
@@ -99,4 +99,37 @@ test("只取对应版本并将相对链接固定到发布提交", () => {
 		assert.equal(body, "[说明](https://github.com/a/b/blob/sha/packages/core/a.md)");
 	}
 	assert.throws(() => notes("## 1.0.0\n", "1.0.0"));
+});
+
+test("发布只合并同 SHA 的 main 推送及手动成功包, 不以其他任务代替", async () => {
+	const push = {
+		head_sha: "abc",
+		head_branch: "main",
+		event: "push",
+		status: "completed",
+		conclusion: "success",
+		name: "packages/easy-ie8",
+	};
+	const other = { ...push, name: "packages/unrelated" };
+	const runs = [
+		push,
+		{ ...push, event: "workflow_dispatch", name: "packages/easy-np / 24.x" },
+		{ ...other, event: "pull_request" },
+		{ ...other, head_sha: "old" },
+		{ ...other, head_branch: "dev" },
+		{ ...other, conclusion: "failure" },
+		{ ...other, status: "in_progress" },
+	];
+	const { covered, pending } = await ciCoverage("abc", runs, async run => [
+		{ name: run.name, conclusion: "success" },
+		{ name: "packages/skipped", conclusion: "skipped" },
+		{ name: "apps/playground", conclusion: "success" },
+	]);
+	assert.deepEqual([...covered], ["easy-ie8", "easy-np"]);
+	assert.equal(pending, true);
+	const legacy = await ciCoverage("abc", [push], async () => [
+		{ name: "generic (easy-ie8)", conclusion: "success" },
+		{ name: "test (easy-npd, 24.x)", conclusion: "success" },
+	]);
+	assert.deepEqual([...legacy.covered], ["easy-ie8", "easy-npd"]);
 });

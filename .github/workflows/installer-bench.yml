@@ -1,19 +1,5 @@
 name: Installer benchmarks
 on:
-    push:
-        branches: [main]
-        paths:
-            - "packages/_official_np_core/**"
-            - "packages/easy-np/**"
-            - "packages/easy-npd/**"
-            - "scripts/bench/**"
-            - "scripts/check/check-np-equivalence.mjs"
-            - "scripts/check/check-np-project.mjs"
-            - "scripts/build/np-core.cjs"
-            - "pnpm-lock.yaml"
-            - "pnpm-workspace.yaml"
-            - ".github/actions/pnpm-install/**"
-            - ".github/workflows/installer-bench.yml"
     workflow_dispatch:
 
 permissions:

@@ -1,7 +1,7 @@
 // 在执行任何包脚本之前核验发布说明、仓库标签和目标 SHA 的 CI.
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { packages, select, notes } from "./plan.mjs";
+import { packages, select, notes, ciCoverage } from "./plan.mjs";
 import { github, output, run } from "./io.mjs";
 
 const { TARGET, MODE, SHA, GITHUB_REPOSITORY: repo } = process.env;
@@ -31,17 +31,25 @@ console.log(
 	"发布顺序:",
 	plan.map(p => p.tag)
 );
+const jobs = new Map();
 for (let i = 0; ; i++) {
 	const { workflow_runs: runs } = await github(
-		`actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${SHA}&per_page=1`
+		`actions/workflows/ci.yml/runs?branch=main&head_sha=${SHA}&per_page=100`
 	);
-	const ci = runs[0];
-	if (ci?.status === "completed") {
-		if (ci.conclusion !== "success" || ci.head_sha !== SHA)
-			throw Error(`目标提交 CI 未通过: ${ci.html_url}`);
-		break;
-	}
-	if (i >= 100 || (!ci && i >= 10)) throw Error(`未等到 main 上 ${SHA} 的成功 CI`);
+	const { covered, pending } = await ciCoverage(SHA, runs, async ({ id, run_attempt }) => {
+		const key = `${id}/${run_attempt}`;
+		if (!jobs.has(key)) {
+			const result = await github(`actions/runs/${id}/jobs?per_page=100`);
+			jobs.set(key, result.jobs);
+		}
+		return jobs.get(key);
+	});
+	const missing = plan.map(p => p.dir).filter(dir => !covered.has(dir));
+	if (!missing.length) break;
+	if (i >= 100 || (!pending && i >= 10))
+		throw Error(
+			`main 上 ${SHA} 缺少成功 CI: ${missing.join(", ")}. 请在同一提交手动运行对应包或 all`
+		);
 	await sleep(30000);
 }
 // 单标签补发优先复用已有附件, 不让新工具链重建历史产物.

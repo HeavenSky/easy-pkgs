@@ -29,7 +29,7 @@ Run the example in your project with Node.js 24 and npm. You don't need to clone
 
 ## Use it in your build
 
-- Keep generated files intact. Read a file, pipe in a script or pass a string. The CLI writes to stdout by default, and `-o` refuses to overwrite an existing file.
+- Read a file, pipe in a script or pass a string. The CLI writes to stdout by default. Use `-o` to create or overwrite a file after the ES3 check passes.
 - Keep diffs small. The converter quotes reserved property names, removes trailing commas and renames conflicting local variables where safe. It leaves unrelated text alone.
 - Catch problems before shipping. The converter checks the result against ES3 syntax and reports where it stopped. You decide separately whether to rewrite a module marker or freeze a re-exported value.
 

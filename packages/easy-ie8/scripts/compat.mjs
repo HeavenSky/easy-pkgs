@@ -1,7 +1,7 @@
 // 旧版 Node 上验证 CLI 文件输入、同步 require 和 ESM 具名导入.
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,8 @@ try {
 		timeout: 5000,
 	});
 	assert.equal(output, expected);
+	await convert(file, { output: file });
+	assert.equal(readFileSync(file, "utf8"), expected);
 } finally {
 	rmSync(dir, { recursive: true, force: true });
 }

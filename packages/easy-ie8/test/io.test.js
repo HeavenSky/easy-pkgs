@@ -104,7 +104,7 @@ test("路径拒绝远程地址, 无效字节及超大输入不产生输出", asy
 	await assert.rejects(readFile(output), { code: "ENOENT" });
 });
 
-test("CLI 输出和诊断分离, 失败时保留输入和已有文件", async t => {
+test("CLI 和 convert 默认覆盖输出, 支持原地转换, 失败时保留原文件", async t => {
 	const js = 'Object.defineProperty(exports,"__esModule",{value:true});exports.default=42;';
 	const { input, output } = await fixture(t, js);
 	const failure = run(input, "-o", output);
@@ -118,13 +118,20 @@ test("CLI 输出和诊断分离, 失败时保留输入和已有文件", async t 
 	const text = await readFile(output, "utf8");
 	assert.equal(text, 'exports["__esModule"] = true;exports["default"]=42;');
 	assert.equal(run("--module-marker", input).stdout, text);
-	await writeFile(input, "var valid = 1;");
-	await assert.rejects(convert(input, { output }), /已存在/);
-	await assert.rejects(convert(input, { output: input }), /已存在/);
-	assert.equal(await readFile(input, "utf8"), "var valid = 1;");
+	await writeFile(input, "x.default;");
+	const again = run(input, "-o", output);
+	assert.equal(again.status, 0, again.stderr);
+	assert.equal(again.stdout, "");
+	assert.equal(await readFile(output, "utf8"), 'x["default"];');
+	assert.equal(await readFile(input, "utf8"), "x.default;");
+	await convert(input, { output: input });
+	assert.equal(await readFile(input, "utf8"), 'x["default"];');
 	await writeFile(input, "const modern = 1;");
 	await assert.rejects(convert(input, { output }), /ES5/);
-	assert.equal(await readFile(output, "utf8"), text);
+	assert.equal(await readFile(output, "utf8"), 'x["default"];');
+	assert.equal(run(input, "-o", input).status, 1);
+	assert.equal(await readFile(input, "utf8"), "const modern = 1;");
+	await assert.rejects(convert({ code: "x" }, { output: tmpdir() }), /普通文件/);
 });
 
 test("CLI 无参数和帮助输出相同, 未知选项只报错", () => {

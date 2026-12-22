@@ -41,6 +41,71 @@ test("局部保留字重命名不捕获同名变量, 不能安全重命名时报
 	assert.throws(() => transform('function f(int){return eval("int")}'), /不能安全重命名/);
 });
 
+test("压缩后的加载器和递归函数不再遮蔽闭包读取的 React 或工厂的导出参数", () => {
+	const loader =
+		"(function(e){return (function(){return function e(t){return t()}(" +
+		"function(){return e.owner})})()})({owner:7})";
+	const factory =
+		"(function(e){var f=function e(n){return n?e(n-1):7};" +
+		"e.connect=f;return e})({}).connect(2)";
+	for (const input of [loader, factory]) {
+		const code = transform(input);
+		assert.match(code, /\(function\(\)\{function e\(/);
+		assert.equal(run(code), 7);
+		assert.equal(transform(code), code);
+	}
+});
+
+test("隔离全局和同层重名, 保留递归身份、只读自引用和动态读取", () => {
+	for (const input of [
+		"var f=function f(){return f}; f()===f",
+		"var f=function x(){x=0;return x}; f()===f",
+		'var f=function x(){return eval("x")}; f()===f',
+		"var f=function float(){return float}; f()===f",
+		"var f=function x(){}.default; typeof f==='undefined'",
+		"(function(){var a=function x(){return x},b=function x(){return x};" +
+			"return a()===a && b()===b && a!==b})()",
+	]) {
+		const code = transform(input);
+		assert.notEqual(code, input);
+		assert.equal(run(code), true);
+		assert.equal(transform(code), code);
+	}
+	const safe = "function outer(){return function inner(){return inner}}";
+	assert.equal(transform(safe), safe);
+});
+
+test("catch 参数不遮蔽递归调用, 同步改写异常引用而不改嵌套形参和属性名", () => {
+	const input =
+		"var _ie8_catch_0=1; var f=function e(n){" +
+		"if(n)return e(n-1);try{throw {e:4}}catch(e){" +
+		"return function(){return e.e+(function(e){return e})(2)}()}};f(2)";
+	const code = transform(input);
+	assert.match(code, /return e\(n-1\)/);
+	assert.match(code, /catch\((_ie8_catch_\w+)\).*return \1\.e\+/);
+	assert.doesNotMatch(code, /catch\(_ie8_catch_0\)/);
+	assert.equal(run(code), 6);
+	assert.equal(transform(code), code);
+});
+
+test("catch 隔离覆盖局部绑定、外层闭包和嵌套异常, 无冲突时不改名", () => {
+	const input =
+		"(function(e){var f;try{throw 2}catch(e){" +
+		"try{throw 3}catch(e){f=function(){return e}}}return e+f()})(4)";
+	const code = transform(input);
+	assert.doesNotMatch(code, /catch\(e\)/);
+	assert.equal(run(code), 7);
+	assert.equal(transform(code), code);
+	const safe = "function f(){try{return 1}catch(err){return err}}";
+	assert.equal(transform(safe), safe);
+	for (const expr of ['eval("e")', "with(obj){return e}", "var e=1"]) {
+		assert.throws(
+			() => transform("function f(e){try{}catch(e){" + expr + "}}"),
+			/catch 参数 e/
+		);
+	}
+});
+
 test("两个语义开关互相独立, 默认拒绝; 显式转换后无需普通对象上的 defineProperty", () => {
 	assert.throws(() => transform(marker, { snapshot: true }), /--module-marker/);
 	assert.throws(() => transform(getter, { moduleMarker: true }), /--snapshot/);

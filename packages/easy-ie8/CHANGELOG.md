@@ -2,6 +2,16 @@
 
 **English** · [简体中文](./zh/CHANGELOG.md)
 
+## 0.0.3 (2026-12-22)
+
+### Breaking changes
+
+- CLI `-o` and Node.js `convert(input, { output })` now overwrite existing regular files by default, even when the input and output paths match. To keep earlier results, choose a fresh output path for each run.
+
+### Fixed
+
+- IE8 no longer loses access to outer variables or recursive functions when minified code reuses a name in a function expression or a `catch` parameter. Run the [converter after minification](./docs/guide.md#convert-a-script).
+
 ## 0.0.2 (2026-12-19)
 
 ### Added

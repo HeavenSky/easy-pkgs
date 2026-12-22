@@ -22,7 +22,7 @@
 
 ## 转换脚本
 
-用 `-o` 指定新文件，脚本通过 ES3 语法检查后才会写入。命令行、`convert` 和 `createTransform` 接受不超过 8 MiB 的 UTF-8 脚本，不下载也不执行输入的代码。
+用 `-o` 创建或覆盖普通文件。脚本通过 ES3 语法检查后，转换器先把结果完整写入同目录的临时文件，再替换目标文件。命令行、`convert` 和 `createTransform` 接受不超过 8 MiB 的 UTF-8 脚本，不下载也不执行输入的代码。
 
 1. 确认项目里没有同名的 `vendor.js` 后，创建示例文件：
 
@@ -44,7 +44,13 @@
 
 每次只选一种输入：本地路径、标准输入（管道中可省略 `-`），或用 `-c` / `--code` 传入源码字符串。诊断信息写到标准错误。不要把标准输出重定向回输入文件，命令行解释器可能在转换开始前就清空原文件。
 
-看到 `目标已存在, 请指定新文件`，说明输出路径已占用，请换个文件名。看到 `需要已转成 ES5 的脚本`，请按提示的行列号检查语法，或先把代码转成 ES5。
+用 `npx easy-ie8 vendor.js -o vendor.js` 原地转换。要保留原文件，请另选输出路径。输出文件不能是符号链接。
+
+看到 `需要已转成 ES5 的脚本`，请按提示的行列号检查语法，或先把代码转成 ES5。
+
+请在压缩后运行 easy-ie8。IE8 可能把 `var helper = function e() {};` 中的函数名当成外层声明，遮蔽同名的导出参数 `e`。转换器会自动隔离有冲突的函数名和顶层具名函数表达式，无需额外开关。
+
+如果 `catch` 参数与所在作用域的变量或代码引用的外层名字冲突，easy-ie8 会同时重命名该参数和对它的引用。如果受 `eval` 等影响，转换器无法安全区分这些名字，请在源码中给异常参数换一个不重复的名字，再重新构建。
 
 ## 判断能否改写导出
 
@@ -73,7 +79,7 @@ console.log(transform("obj.default;")); // obj["default"];
 console.log(await convert({ code: "obj.class;" })); // obj["class"];
 ```
 
-给 `convert` 传入 `output`，就能在拿到结果字符串的同时写入新文件。JavaScript 选项 `moduleMarker` 和 `snapshot` 分别对应两个命令行开关，默认都是 `false`。用 `onWarning` 接收每条警告的行号、列号和消息。
+给 `convert` 传入 `output`，就能像使用 `-o` 一样创建或覆盖文件，同时拿到转换后的字符串。JavaScript 选项 `moduleMarker` 和 `snapshot` 分别对应两个命令行开关，默认都是 `false`。用 `onWarning` 接收每条警告的行号、列号和消息。
 
 ```js
 import { convert } from "easy-ie8";

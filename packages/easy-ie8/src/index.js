@@ -1,7 +1,9 @@
-// 统一读取本地文件、流或显式源码, 完成转换后才创建输出文件.
+// 统一读取本地文件、流或显式源码, 完成转换后才替换输出文件.
 "use strict";
+const { randomBytes } = require("node:crypto");
 const { createReadStream } = require("node:fs");
-const { open, writeFile } = require("node:fs/promises");
+const { lstat, open, rename, unlink } = require("node:fs/promises");
+const { dirname, join } = require("node:path");
 const { Transform } = require("node:stream");
 const { isReserved, transform } = require("./transform.js");
 
@@ -78,6 +80,31 @@ async function readLocal(path) {
 	}
 }
 
+async function writeOutput(output, code) {
+	let stat;
+	try {
+		stat = await lstat(output);
+	} catch (error) {
+		if (error.code !== "ENOENT") throw error;
+	}
+	if (stat && !stat.isFile()) throw new Error("输出目标不是普通文件");
+
+	// 直接截断目标会在写入失败时损坏旧产物, 尤其是输入和输出同路径时.
+	const temp = join(dirname(output), ".easy-ie8-" + randomBytes(12).toString("hex"));
+	const file = await open(temp, "wx", stat ? stat.mode & 0o777 : 0o666);
+	try {
+		try {
+			await file.writeFile(code);
+		} finally {
+			await file.close();
+		}
+		await rename(temp, output);
+	} catch (error) {
+		await unlink(temp);
+		throw error;
+	}
+}
+
 async function convert(input, { output, filename, ...options } = {}) {
 	let source;
 	try {
@@ -103,11 +130,11 @@ async function convert(input, { output, filename, ...options } = {}) {
 	const code = transform(source, { ...options, filename });
 	if (output !== undefined) {
 		try {
-			await writeFile(output, code, { flag: "wx" });
+			await writeOutput(output, code);
 		} catch (cause) {
-			const reason =
-				cause.code === "EEXIST" ? "目标已存在, 请指定新文件" : "无法写入目标文件";
-			throw Object.assign(new Error(output + ": " + reason), { cause });
+			throw Object.assign(new Error(output + ": 无法写入目标文件: " + cause.message), {
+				cause,
+			});
 		}
 	}
 	return code;

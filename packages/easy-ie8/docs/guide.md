@@ -22,7 +22,7 @@ Install easy-ie8 as a development dependency in the project that builds the scri
 
 ## Convert a script
 
-Use `-o` to write a new file only after the script passes the ES3 check. The CLI, `convert` and `createTransform` accept UTF-8 scripts up to 8 MiB. They do not download or execute the input.
+Use `-o` to create or overwrite a regular file. The converter checks the script against ES3 and writes the complete result to a temporary file in the same directory before replacing the destination. The CLI, `convert` and `createTransform` accept UTF-8 scripts up to 8 MiB. They do not download or execute the input.
 
 1. In your project, create a sample file. Make sure you don't already have a file named `vendor.js`:
 
@@ -44,7 +44,13 @@ Use `-o` to write a new file only after the script passes the ES3 check. The CLI
 
 Choose one input: a local path, stdin (`-` is optional in a pipe), or literal source with `-c` / `--code`. Diagnostics go to stderr. Never redirect stdout back to the input file: your shell can truncate it before the converter starts.
 
-If you see `目标已存在, 请指定新文件`, the output path is already in use. Choose a different path. If you see `需要已转成 ES5 的脚本`, check the reported line and column and fix the syntax or transpile to ES5 first.
+To convert in place, run `npx easy-ie8 vendor.js -o vendor.js`. To keep the original, use a separate output path. The converter rejects symbolic links as output files.
+
+If you see `需要已转成 ES5 的脚本`, check the reported line and column and fix the syntax or transpile to ES5 first.
+
+Run easy-ie8 after minification. IE8 can treat the name in `var helper = function e() {};` as a declaration in the surrounding scope and hide an export parameter named `e`. The converter automatically isolates conflicting names and top-level named function expressions. No switch is required.
+
+When a `catch` parameter conflicts with a surrounding binding or a name read from an outer scope, easy-ie8 renames the parameter and its references together. If the converter cannot safely separate the bindings, for example because of `eval`, give the parameter a unique name in the source and rebuild.
 
 ## Review export changes
 
@@ -73,7 +79,7 @@ console.log(transform("obj.default;")); // obj["default"];
 console.log(await convert({ code: "obj.class;" })); // obj["class"];
 ```
 
-To write a new file, pass `output` to `convert`. It also returns the converted string. The JavaScript options `moduleMarker` and `snapshot` correspond to the CLI switches and default to `false`. Use `onWarning` to receive the line, column and message for each warning.
+Pass `output` to `convert` to create or replace a file, just like `-o`. It also returns the converted string. The JavaScript options `moduleMarker` and `snapshot` correspond to the CLI switches and default to `false`. Use `onWarning` to receive the line, column and message for each warning.
 
 ```js
 import { convert } from "easy-ie8";

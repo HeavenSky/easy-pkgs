@@ -6,12 +6,16 @@ on:
     workflow_dispatch:
         inputs:
             targets:
-                description: "包目录名、逗号分隔的目录列表、all (未打标签) 或一个已有标签"
+                description: "包目录名、逗号分隔的目录列表、all (未打标签) 或指定目录名@版本"
                 required: true
             dry_run:
                 description: 仅预演, 不创建标签、不发布
                 type: boolean
                 default: true
+            skip_ci:
+                description: "跳过 CI, 仅限 main 手动指定单个目录名@版本, 不跳过产物校验"
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -50,6 +54,7 @@ jobs:
               env:
                   TARGETS: ${{ inputs.targets }}
                   DRY_RUN: ${{ inputs.dry_run }}
+                  SKIP_CI: ${{ inputs.skip_ci || false }}
             - uses: actions/checkout@v7
               with:
                   ref: ${{ steps.ref.outputs.sha }}
@@ -62,6 +67,7 @@ jobs:
                   SHA: ${{ steps.ref.outputs.sha }}
                   TARGET: ${{ steps.ref.outputs.target }}
                   MODE: ${{ steps.ref.outputs.mode }}
+                  SKIP_CI: ${{ steps.ref.outputs.skip_ci }}
             - uses: pnpm/action-setup@v4
               if: &build-needed steps.plan.outputs.reuse != 'true'
               with:

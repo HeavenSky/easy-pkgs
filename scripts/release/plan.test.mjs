@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { resolveTarget, select, notes, ciCoverage } from "./plan.mjs";
 import { marketplace, openVsx } from "./channels.mjs";
 
-test("推送只认原标签, main 手动发布默认预演, 完整标签只补发", () => {
+test("推送只认原标签, main 手动发布默认预演, 仅手动单版本可跳过 CI", () => {
 	const main = {
 		GITHUB_EVENT_NAME: "workflow_dispatch",
 		GITHUB_REF: "refs/heads/main",
@@ -18,6 +18,19 @@ test("推送只认原标签, main 手动发布默认预演, 完整标签只补�
 		GITHUB_SHA: "old",
 	};
 	const lookup = tag => (tag === "core@1.0.0" ? "old" : undefined);
+	const skip = { ...publish, SKIP_CI: "true", TARGETS: "core@2.0.0" };
+	assert.deepEqual(resolveTarget(skip, lookup), {
+		target: skip.TARGETS,
+		sha: "new",
+		mode: "manual",
+	});
+	assert.equal(resolveTarget({ ...skip, DRY_RUN: "true" }, lookup).mode, "dry-run");
+	assert.equal(resolveTarget({ ...skip, TARGETS: "core@1.0.0" }, lookup).sha, "old");
+	for (const TARGETS of ["all", "core", "core,cli", "core@1.0.0,cli@2.0.0"])
+		assert.throws(() => resolveTarget({ ...skip, TARGETS }, lookup), /skip_ci/);
+	assert.throws(() => resolveTarget({ ...push, SKIP_CI: "true" }, lookup), /skip_ci/);
+	for (const SKIP_CI of ["false", "yes"])
+		assert.throws(() => resolveTarget({ ...skip, SKIP_CI }, lookup));
 	const tagged = { target: "core@1.0.0", sha: "old", mode: "tag" };
 	assert.deepEqual(resolveTarget(push, lookup), tagged);
 	assert.deepEqual(resolveTarget({ ...publish, TARGETS: tagged.target }, lookup), tagged);

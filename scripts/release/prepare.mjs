@@ -31,8 +31,13 @@ console.log(
 	"发布顺序:",
 	plan.map(p => p.tag)
 );
+const skipCi = process.env.SKIP_CI === "true";
+if (skipCi) {
+	if (plan.length !== 1 || plan[0].tag !== TARGET) throw Error("跳过 CI 必须指定准确版本");
+	console.log(`::warning::手动跳过 CI: ${TARGET} (${SHA})`);
+}
 const jobs = new Map();
-for (let i = 0; ; i++) {
+for (let i = 0; !skipCi; i++) {
 	const { workflow_runs: runs } = await github(
 		`actions/workflows/ci.yml/runs?branch=main&head_sha=${SHA}&per_page=100`
 	);

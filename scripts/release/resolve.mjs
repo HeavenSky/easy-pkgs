@@ -2,9 +2,11 @@
 import { output, run } from "./io.mjs";
 import { resolveTarget } from "./plan.mjs";
 
-const { target, sha, mode } = resolveTarget(process.env, tag =>
-	run("git", ["rev-parse", "--verify", `refs/tags/${tag}^{commit}`])
-);
+const { target, sha, mode } = resolveTarget(process.env, tag => {
+	if (!run("git", ["tag", "--list", tag])) return;
+	return run("git", ["rev-parse", "--verify", `refs/tags/${tag}^{commit}`]);
+});
+output("skip_ci", process.env.SKIP_CI === "true");
 output("sha", sha);
 output("target", target);
 output("mode", mode);

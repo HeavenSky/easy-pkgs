@@ -42,6 +42,48 @@ describe("test/workspaces/edge-cases.test.js", () => {
 		}
 	}
 
+	it("只扫描候选工作区, 保留根目录和子目录的忽略规则", async () => {
+		await workspace(
+			{
+				"packages/a": { name: "a" },
+				"packages/b": { name: "b" },
+				"packages/c": { name: "c" },
+				"packages/d": { name: "d" },
+			},
+			{ workspaces: ["packages/*", "!packages/d"] }
+		);
+		await fs.writeFile(path.join(tmp, ".gitignore"), "packages/b/\n");
+		await fs.writeFile(path.join(tmp, "packages/.gitignore"), "c/\n");
+		await fs.mkdir(path.join(tmp, "other/.tmp_test/node_modules"), { recursive: true });
+		const script = `
+			const fs = require("node:fs");
+			const path = require("node:path");
+			const readdir = fs.readdir;
+			fs.readdir = (dir, ...args) => {
+				if (path.basename(dir) === "other") {
+					return args.pop()(Object.assign(new Error("EPERM: scandir other"), { code: "EPERM" }));
+				}
+				return readdir(dir, ...args);
+			};
+			const utils = require(process.argv[1]);
+			const assert = require("node:assert");
+			(async () => {
+				const root = process.cwd();
+				const { workspacesMap } = await utils.readWorkspaces(root);
+				assert.deepStrictEqual([...workspacesMap.keys()], ["a"]);
+				const infos = await utils.getWorkspaceInfos(root, ["packages"], workspacesMap);
+				assert.deepStrictEqual(infos.map(info => info.package.name), ["a"]);
+				const project = await utils.resolveProjectRoot(path.join(root, "packages/a"));
+				assert.strictEqual(project.workspaceName, "a");
+			})().catch(err => { console.error(err); process.exitCode = 1; });
+		`;
+		const exec = require("node:util").promisify(require("node:child_process").execFile);
+		await exec(process.execPath, ["-e", script, require.resolve("../../lib/utils")], {
+			cwd: tmp,
+			timeout: 10000,
+		});
+	});
+
 	it("should not touch local node_modules on global install", async () => {
 		await workspace({ "packages/a": { name: "pkg-a" } });
 		await fs.mkdir(path.join(tmp, "node_modules/pkg-a"), { recursive: true });

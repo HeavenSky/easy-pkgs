@@ -10,6 +10,7 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 ### Fixed
 
+- Workspace discovery now reads `.gitignore` only along candidate paths. This avoids `EPERM: scandir` on Windows when another install replaces an unrelated directory.
 - The install counter now includes transitive dependencies instead of staying at zero until a top-level package finishes.
 - [Terminal progress](./docs/troubleshooting.md#read-install-progress) shows active downloads, recent speed and cache reuse. Stages shorter than 500 ms no longer flash a spinner.
 

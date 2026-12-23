@@ -10,6 +10,7 @@ easy-np 起步于 [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1，
 
 ### 修复
 
+- 查找工作区时只读取候选路径上的 `.gitignore`，避免在 Windows 上因其他安装任务替换无关目录而报 `EPERM: scandir`。
 - 安装计数现在包含间接依赖，不再等到第一个顶层依赖安装完成才从零开始变化。
 - [终端进度](./docs/troubleshooting.md#看懂安装进度)显示正在下载的包、近期下载速度和缓存复用数量。耗时不足 500 毫秒的阶段不再闪现进度提示。
 

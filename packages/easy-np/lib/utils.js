@@ -895,6 +895,44 @@ function sortWorkspacesByDependencies(workspaceInfos) {
 }
 exports.sortWorkspacesByDependencies = sortWorkspacesByDependencies;
 
+// globby 的 gitignore: true 会递归扫描整个项目, 在 Windows 上可能撞上其他安装正在替换的目录.
+async function workspacePackageFiles(root, patterns) {
+	const files = await require("globby")(patterns, { cwd: root });
+	const ignore = require("ignore");
+	const dirs = new Set();
+	const candidates = files.map(file => {
+		const relative = path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
+		if (!ignore.isPathValid(relative)) throw new Error(`Path ${file} is not in cwd ${root}`);
+		let dir = path.posix.dirname(relative);
+		while (!dirs.has(dir)) {
+			dirs.add(dir);
+			if (dir === ".") break;
+			dir = path.posix.dirname(dir);
+		}
+		return relative;
+	});
+	const rules = ignore();
+	for (const dir of [...dirs].sort()) {
+		let source;
+		try {
+			source = await fs.readFile(path.join(root, dir, ".gitignore"), "utf8");
+		} catch (err) {
+			if (err.code === "ENOENT") continue;
+			throw err;
+		}
+		for (const line of source.split(/\r?\n/)) {
+			if (!line || line.startsWith("#")) continue;
+			const base = dir === "." ? "" : dir;
+			rules.add(
+				line.startsWith("!")
+					? "!" + path.posix.join(base, line.slice(1))
+					: path.posix.join(base, line)
+			);
+		}
+	}
+	return candidates.filter(file => !rules.ignores(file));
+}
+
 exports.readWorkspaces = async root => {
 	const workspaceInfos = [];
 	const rootPkgFile = path.join(root, "package.json");
@@ -908,7 +946,7 @@ exports.readWorkspaces = async root => {
 			// 'packages/*', 'packages/*/'
 			return workspace + (workspace.endsWith("/") ? "" : "/") + "package.json";
 		});
-		const workspacePkgFiles = await require("globby")(patterns, { cwd: root, gitignore: true });
+		const workspacePkgFiles = await workspacePackageFiles(root, patterns);
 		debug("[readWorkspaces] glob %o => %o", patterns, workspacePkgFiles);
 		for (const workspacePkgName of workspacePkgFiles) {
 			const workspacePkgFile = path.join(root, workspacePkgName);
@@ -964,10 +1002,7 @@ exports.getWorkspaceInfos = async (root, workspaceNameOrPaths, workspacesMap = n
 					(workspaceNameOrPath.endsWith("/") ? "" : "/") +
 					"*/package.json",
 			];
-			const workspacePkgFiles = await require("globby")(patterns, {
-				cwd: root,
-				gitignore: true,
-			});
+			const workspacePkgFiles = await workspacePackageFiles(root, patterns);
 			debug("[getWorkspaceInfo] glob %o => %o", patterns, workspacePkgFiles);
 			for (const workspacePkgName of workspacePkgFiles) {
 				const workspacePkgFile = path.join(root, workspacePkgName);

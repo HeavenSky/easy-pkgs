@@ -432,6 +432,7 @@ module.exports = ({ source, get, utils, mirrors, debug, label }) => {
 		if (!options.cacheDir || utils.isSudo()) {
 			debug("[%s@%s] GET streaming %j", pkg.name, pkg.version, utils.redactUrl(tarballUrl));
 			if (pkg.dist.runtimeTarball) tarballUrl = await runtimeArchiveUrl(pkg, options);
+			const end = options.progresses?.ui?.begin("Downloading", pkg);
 			const result = await get(
 				tarballUrl,
 				{
@@ -441,7 +442,7 @@ module.exports = ({ source, get, utils, mirrors, debug, label }) => {
 					streaming: true,
 				},
 				options
-			);
+			).finally(end);
 
 			if (result.status !== 200) {
 				try {
@@ -482,6 +483,7 @@ module.exports = ({ source, get, utils, mirrors, debug, label }) => {
 			const tmpFile = path.join(tmpDir, `${name}-${pkg.version}-${randomUUID()}.tgz`);
 			if (pkg.dist.runtimeTarball) tarballUrl = await runtimeArchiveUrl(pkg, options);
 			const output = createWriteStream(tmpFile);
+			const finish = options.progresses?.ui?.transfer(pkg, () => output.bytesWritten);
 			const result = await get(
 				tarballUrl,
 				{
@@ -492,11 +494,13 @@ module.exports = ({ source, get, utils, mirrors, debug, label }) => {
 				},
 				options
 			).catch(async err => {
+				finish?.(false);
 				await closeStream(output);
 				await fs.rm(tmpFile, { force: true }).catch(() => {});
 				throw err;
 			});
 
+			finish?.(result.status === 200);
 			if (result.status !== 200) {
 				throw new Error(
 					`Download ${utils.redactUrl(tarballUrl)} status: ${result.status} error, should be 200`

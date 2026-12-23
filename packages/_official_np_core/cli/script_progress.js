@@ -7,9 +7,10 @@ const crypto = require("node:crypto");
 const bytes = require("bytes");
 const ms = require("ms");
 const chalk = require("chalk");
+const { delayed } = require("./install_progress");
 
 // 后台依赖脚本不显示输出, 下载二进制等耗时步骤看起来像卡住; 这里汇总每个运行中脚本的耗时与下载进度:
-// 终端里有 spinner 时每秒刷新 spinner 文字; --detail 或非 TTY(例: CI)没有 spinner 时给运行较久的脚本定期打印一行
+// --detail 或非 TTY(例: CI)没有 spinner 时给运行较久的脚本定期打印一行
 const HOOK_FILE = path.join(__dirname, "script_progress_hook.js");
 const TICK_MS = 1000;
 const DETAIL_INTERVAL_MS = 10000;
@@ -101,7 +102,6 @@ module.exports = name => {
 					spinner.render();
 				};
 			}
-			spinner.start("Running scripts");
 		}
 
 		const tick = () => {
@@ -113,8 +113,7 @@ module.exports = name => {
 					.slice(0, SPINNER_MAX_SCRIPTS)
 					.map(entry => describe(entry, now));
 				const more = entries.length - shown.length;
-				spinner.text = `Running ${entries.length} script${entries.length > 1 ? "s" : ""}: ${shown.join(", ")}${more > 0 ? `, +${more} more` : ""}`;
-				return;
+				return `Running ${entries.length} script${entries.length > 1 ? "s" : ""}: ${shown.join(", ")}${more > 0 ? `, +${more} more` : ""}`;
 			}
 			for (const entry of entries) {
 				if (now - entry.lastPrint < DETAIL_INTERVAL_MS) continue;
@@ -122,8 +121,8 @@ module.exports = name => {
 				console.warn("%s %s", chalk.yellow("scripts.running"), describe(entry, now));
 			}
 		};
-		const timer = setInterval(tick, TICK_MS);
-		timer.unref();
+		const stopSpinner = spinner && delayed(spinner, tick);
+		const timer = !spinner && setInterval(tick, TICK_MS).unref();
 
 		return {
 			begin(name) {
@@ -150,9 +149,9 @@ module.exports = name => {
 				};
 			},
 			stop() {
-				clearInterval(timer);
+				if (timer) clearInterval(timer);
 				// 停下并清掉 spinner 行, 否则最后一帧的进度会留在屏幕上, 与随后直接打印的日志接在同一行
-				if (spinner) spinner.stop();
+				if (stopSpinner) stopSpinner();
 				options.console = console;
 				if (!enabled) return;
 				try {

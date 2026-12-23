@@ -37,6 +37,7 @@ const files = [
 	"registry/proxy.js",
 	"registry/mirror.js",
 	"cli/runtime.js",
+	"cli/install_progress.js",
 	"cli/script_progress.js",
 	"cli/script_progress_hook.js",
 	"plan/prune.js",

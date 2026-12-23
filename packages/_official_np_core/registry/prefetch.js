@@ -42,12 +42,18 @@ async function warmArchive(pkg, options, services) {
 	});
 	await fs.promises.mkdir(folder, { recursive: true });
 	const temp = path.join(folder, ".prefetch-" + crypto.randomUUID());
+	options.progresses?.ui?.resolve(pkg);
+	const finish = options.progresses?.ui?.transfer(pkg, () => bytes);
 	const response = await get(
 		url,
 		{ streaming: true, retry: 0, timeout: TIMEOUT_MS, followRedirect: false },
 		options
-	);
+	).catch(error => {
+		finish?.(false);
+		throw error;
+	});
 	if (response.status !== 200) {
+		finish?.(false);
 		// undici 会在销毁未读的重定向响应后异步发出 AbortError.
 		response.res.on("error", () => {});
 		response.res.destroy();
@@ -60,8 +66,10 @@ async function warmArchive(pkg, options, services) {
 		if (hash.digest(expected.encoding) !== expected.digest || options.signal?.aborted) return;
 		// link 只用于缓存内原子发布 tgz, 不能覆盖前台刚写入的文件.
 		await fs.promises.link(temp, target);
+		finish?.(true);
 		options.totalTarballSize += bytes;
 	} finally {
+		finish?.(false);
 		transfer.release();
 		clearTimeout(timer);
 		await fs.promises.rm(temp, { force: true });

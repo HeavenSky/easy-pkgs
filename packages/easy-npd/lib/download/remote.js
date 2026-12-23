@@ -35,12 +35,16 @@ module.exports = async (pkg, options) => {
 		)
 	);
 	const ungzipDir = await utils.makeSourceWorkDir(options);
+	let received = 0;
+	const finish = options.progresses?.ui?.transfer({ name }, () => received);
 	try {
 		const response = await utils.getTarballStream(remoteUrl, options);
+		if (finish) response.once("end", () => finish(true));
 		// 安装前用归档输入计算完整性摘要。
 		const hash = createHash("sha512");
 		const checkDigest = new Transform({
 			transform(chunk, encoding, callback) {
+				received += chunk.length;
 				hash.update(chunk);
 				callback(null, chunk);
 			},
@@ -70,6 +74,7 @@ module.exports = async (pkg, options) => {
 	} catch (err) {
 		throw new Error(`[${displayName}] ${err.message}`);
 	} finally {
+		finish?.(false);
 		// clean up
 		try {
 			await utils.rimraf(ungzipDir);

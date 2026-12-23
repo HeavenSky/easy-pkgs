@@ -63,6 +63,14 @@ no package.json in <folder>, run npd inside a project folder or name the package
 - 原因：当前目录不是项目目录，也没有指定要安装的包。
 - 解决：`cd` 进项目目录，或者写明要装的包，如 `npd lodash`。
 
+## 看懂安装进度
+
+如果 `downloaded` 数量没变，先看 `Downloading` 旁边的字节数。大包还没下完时，字节数就会增长。速度反映近期的下载情况，`reused` 表示从缓存复用的包数。
+
+npd 构建依赖树时还不知道总数。安装计划确定后，`[1/3] Installing` 表示共需安装 3 个包实例，已完成 1 个。使用 `--from-package-lock` 时，解析、下载和安装共用一行进度。
+
+终端里每个阶段持续 500 毫秒后才显示进度提示，链接依赖和运行后台脚本也一样。要逐条查看日志，请改用 `--detail`。
+
 ## 部分包安装失败
 
 ```text

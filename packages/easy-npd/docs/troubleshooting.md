@@ -63,6 +63,14 @@ no package.json in <folder>, run npd inside a project folder or name the package
 - Cause: the current folder is not a project and you named no packages.
 - Fix: `cd` into the project, or name the packages, such as `npd lodash`.
 
+## Read install progress
+
+If `downloaded` stays the same, check the byte count next to `Downloading`. It can grow before a large package finishes. The speed reflects recent transfers, and `reused` counts packages served from cache.
+
+While npd builds the dependency tree, the total is unknown. Once the plan is ready, `[1/3] Installing` means one of three package instances is installed. With `--from-package-lock`, resolution, downloads and installation share one progress line instead.
+
+Each stage, including linking and background scripts, shows a spinner only after 500 ms in a terminal. Use `--detail` for individual log entries instead.
+
 ## Some packages failed
 
 ```text

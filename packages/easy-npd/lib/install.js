@@ -9,7 +9,6 @@ const download = require("./download");
 const utils = require("./utils");
 const { queueDependencyScripts } = require("./lifecycle_scripts");
 const allowScripts = require("./allow_scripts");
-const installProgress = require("./install_progress");
 const npa = require("./npa");
 const bin = require("./bin");
 const link = require("./link");
@@ -22,7 +21,12 @@ module.exports = install;
 
 module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 	// npm 锁已为每条声明提供独立的安装路径。
-	if (options.packageLock || options.ungzipDir || pkgs.length === 0) return pkgs;
+	const ui = options.progresses.ui;
+	if (options.packageLock || options.ungzipDir || pkgs.length === 0) {
+		ui?.phase("Pipeline");
+		return pkgs;
+	}
+	ui?.phase("Planning");
 	await installContext.createStaging(options);
 	const declaredRoots = options.installRoot
 		? declared
@@ -199,6 +203,11 @@ module.exports.plan = async (pkgs, options, context, declared = pkgs) => {
 		}
 	} while (installContext.propagateNames(reachable, contextNames));
 	await installContext.assignInstances(reachable, options.storeDir);
+	if (ui && reachable.size) {
+		const dirs = new Set();
+		for (const node of reachable) dirs.add(node.dir);
+		ui.phase("Installing", dirs.size);
+	}
 	return pkgs.map((pkg, index) => {
 		const installation = inputs[index];
 		const name =
@@ -218,8 +227,12 @@ async function materializeInstance(node, options) {
 
 async function install(parentDir, pkg, ancestors, options, context) {
 	const state = {};
+	const ui = options.progresses.ui;
+	const end = ui?.begin("Installing", pkg.installation?.node.package || pkg);
 	try {
-		return await _install(parentDir, pkg, ancestors, options, context, state);
+		const result = await _install(parentDir, pkg, ancestors, options, context, state);
+		if (state.dir && !state.duplicate) ui?.installed.add(state.dir);
+		return result;
 	} catch (err) {
 		if (pkg.optional && err.code !== utils.NOT_LOCKED_CODE) {
 			// 子树中已排队的脚本不再运行, 见 lib/lifecycle_scripts.js runDependencyScripts
@@ -249,6 +262,8 @@ async function install(parentDir, pkg, ancestors, options, context) {
 				err.message
 			);
 		}
+	} finally {
+		end?.();
 	}
 }
 
@@ -326,8 +341,6 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		? { ...request.pkg, optional: pkg.optional, peer: planned.rootPeer }
 		: request.pkg;
 	const { p, parent, trusted, isLocal, displayName, ancestorsWithRoot } = request;
-	options.progresses.current = `${pkg.name}@${pkg.version}`;
-	installProgress.render(options);
 	let info;
 	let key;
 	let rangeKey;
@@ -394,6 +407,7 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 	state.dir = realPkgDir;
 	checkPackage(realPkg, displayName, options);
 	if (planned && options.visitedStoreDirs.has(realPkgDir)) {
+		state.duplicate = true;
 		await linkModule(pkg, parentDir, realPkg, realPkgDir, options, displayName, ancestors);
 		return { exists: true, dir: realPkgDir };
 	}
@@ -401,7 +415,6 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 
 	// record version
 	options.packageVersions[realPkg.name] = options.packageVersions[realPkg.name] || new Set();
-	if (!options.packageVersions[realPkg.name].has(realPkg.version)) options.progresses.packages++;
 	options.packageVersions[realPkg.name].add(realPkg.version);
 
 	// update package name when installing using git

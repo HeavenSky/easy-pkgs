@@ -17,7 +17,7 @@ const dayjs = require("dayjs");
 const util = require("util");
 const utils = require("./utils");
 const { runPackageScripts, runDependencyScripts } = require("./lifecycle_scripts");
-const installProgress = require("./install_progress");
+const installProgress = require("./_core/cli/install_progress");
 const prepublish = require("./prepublish");
 const prepare = require("./prepare");
 const allowScripts = require("./allow_scripts");
@@ -57,7 +57,7 @@ module.exports = async (options, context = new Context()) => {
 		return schedule.withSignal(options.signal, () => module.exports(options, context));
 	schedule.check(options.signal);
 	options = formatInstallOptions(options);
-	if (options.spinner) options.spinner.start();
+	installProgress.start(options);
 	let traceTimer;
 	let showTrace;
 	if (options.trace) {
@@ -114,6 +114,7 @@ module.exports = async (options, context = new Context()) => {
 		}
 		throw err;
 	} finally {
+		installProgress.stop(options);
 		await require("./_core/registry/prefetch").finish(options);
 		await require("./_core/registry/manifest_index").flush(options);
 		if (traceTimer) {
@@ -175,23 +176,23 @@ async function _install(options, context) {
 		});
 		const rootPkgsMap = new Map([...graph.skip].map(pkg => [pkg.name, true]));
 		const pending = pkgs.filter(pkg => !graph.skip.has(pkg));
+		options.progresses.installTasks = pending.length;
 		const mapper = async childPkg => {
 			childPkg.name = childPkg.name || "";
 			rootPkgsMap.set(childPkg.name, true);
-			options.progresses.installTasks++;
 			await installOne(options.targetDir, childPkg, options, context);
 		};
 
-		const stopProgress = installProgress.start(options);
 		try {
 			const planned = await install.plan(pending, options, context, pkgs);
 			await pMap(planned, mapper, { concurrency: 10 });
 			require("./_core/registry/schedule").check(options.signal);
 		} finally {
-			stopProgress();
+			options.progresses.ui?.stop();
 		}
 		options.downloadFinished = Date.now();
-		if (options.spinner) options.spinner.succeed(`Installed ${pkgs.length} packages`);
+		if (options.spinner && !options.spinner.isEnabled && !options.failures.length)
+			options.spinner.succeed(`Installed ${pkgs.length} packages`);
 		printResumed(options);
 
 		// dedupe mode https://docs.npmjs.com/cli/dedupe
@@ -204,7 +205,10 @@ async function _install(options, context) {
 
 		// 依赖脚本在整棵树(含根目录的最高版本链接与 peer 链接)就位后运行
 		await runDependencyScripts(options);
-		if (options.spinner) options.spinner.succeed(`Run ${options.runscriptCount} scripts`);
+		if (options.spinner && options.runscriptCount) {
+			const count = options.runscriptCount;
+			options.spinner.succeed(`Run ${count} script${count === 1 ? "" : "s"}`);
+		}
 		const scriptPolicyError = allowScripts.report(options);
 		if (scriptPolicyError) {
 			options.failures.push({ displayName: "allowScripts", error: scriptPolicyError });
@@ -437,16 +441,14 @@ async function validatePeerDependencies(params, options) {
 
 async function linkAllLatestVersion(rootPkgsMap, options) {
 	if (options.latestVersions.size > 0) {
+		const entries = [...options.latestVersions].filter(([name]) => !rootPkgsMap.has(name));
+		options.progresses.linkTasks += entries.length;
 		const mapper = async ([name, version]) => {
-			if (!rootPkgsMap.has(name)) {
-				options.progresses.linkTasks++;
-				// link latest package to `storeDir/node_modules`
-				await linkLatestVersion({ name, version }, options.storeDir, options);
-			}
+			await linkLatestVersion({ name, version }, options.storeDir, options);
 		};
-		await pMap(options.latestVersions, mapper, { concurrency: 20 });
+		await installProgress.links(options, entries, mapper, { concurrency: 20 });
 	}
-	if (options.spinner)
+	if (options.spinner && !options.spinner.isEnabled && options.latestVersions.size)
 		options.spinner.succeed(`Linked ${options.latestVersions.size} latest versions`);
 }
 
@@ -564,8 +566,8 @@ async function linkPeer(options) {
 	// link the matched one as a dependencies
 	// ensure peer dependencies flatten by default
 	if (options.linkPeerDependencies.length) {
-		await Promise.all(
-			options.linkPeerDependencies.map(item => checkLinkPeerDependencies(item, options))
+		await installProgress.links(options, options.linkPeerDependencies, item =>
+			checkLinkPeerDependencies(item, options)
 		);
 	}
 }

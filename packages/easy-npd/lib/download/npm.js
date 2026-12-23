@@ -21,13 +21,27 @@ const config = require("../np_config");
 const foreignConfig = require("../foreign_config");
 
 module.exports = async (pkg, options) => {
-	const realPkg = pkg.packageLock
-		? { ...pkg.packageLock.manifest, _npdPackageLockPath: pkg.packageLock.pkgPath }
-		: await resolve(pkg.subSpec || pkg, options);
+	const ui = options.progresses?.ui;
+	const end = ui?.begin("Resolving", pkg.subSpec || pkg);
+	let realPkg;
+	try {
+		realPkg = pkg.packageLock
+			? { ...pkg.packageLock.manifest, _npdPackageLockPath: pkg.packageLock.pkgPath }
+			: await resolve(pkg.subSpec || pkg, options);
+	} finally {
+		end?.();
+	}
+	ui?.resolve(realPkg);
+	const ready = ui?.begin("Preparing", realPkg);
 	// download tarball and unzip
-	const info = await download(realPkg, options);
-	info.package = realPkg;
-	return info;
+	try {
+		const info = await download(realPkg, options);
+		ui?.resolve(realPkg, true);
+		info.package = realPkg;
+		return info;
+	} finally {
+		ready?.();
+	}
 };
 
 module.exports.resolve = resolve;
@@ -259,6 +273,9 @@ async function checkShasumAndUngzip(ungzipDir, readstream, pkg, options) {
 	const expected = getExpectedDigest(pkg.dist);
 	const hash = crypto.createHash(expected.algorithm);
 	let size = 0;
+	const ui = options.progresses?.ui;
+	const finish = !readstream.tarballFile && ui?.transfer(pkg, () => size);
+	const extracted = ui?.begin("Extracting", pkg);
 	const checkDigest = new Transform({
 		transform(chunk, encoding, callback) {
 			size += chunk.length;
@@ -276,6 +293,8 @@ async function checkShasumAndUngzip(ungzipDir, readstream, pkg, options) {
 			...(options.offline ? [] : [{ onExtractBytes: transfer.add }])
 		);
 	} finally {
+		if (finish) finish(readstream.readableEnded);
+		extracted?.();
 		transfer.release();
 	}
 	const digest = hash.digest(expected.encoding);

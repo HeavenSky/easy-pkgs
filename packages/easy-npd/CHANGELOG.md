@@ -6,6 +6,13 @@ easy-npd starts from [cnpm/npminstall](https://github.com/cnpm/npminstall) 6.8.0
 
 0.0.0 lists every change relative to npminstall 6.8.0; later versions list changes relative to the previous version.
 
+## 0.0.13 (2026-12-23)
+
+### Fixed
+
+- First installs no longer show `[0/0]` while npd resolves and downloads dependencies. Once the plan is ready, the install counter includes transitive dependencies.
+- [Terminal progress](./docs/troubleshooting.md#read-install-progress) shows active downloads, recent speed and cache reuse. Stages shorter than 500 ms no longer flash a spinner.
+
 ## 0.0.12 (2026-12-19)
 
 ### Breaking changes

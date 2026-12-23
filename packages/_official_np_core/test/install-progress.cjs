@@ -59,6 +59,7 @@ exports.install = async (install, root) => {
 		frames.push(ui.render());
 	};
 	await done;
+	assert.strictEqual(options.progresses.ui, undefined);
 	frames.push(ui.render());
 	assert.strictEqual(options.progresses.installTasks, 11);
 	assert.strictEqual(ui.installed.size, 11);
@@ -83,6 +84,7 @@ exports.activity = async progress => {
 		const other = ui.transfer({ name: "other" }, () => 0);
 		assert.strictEqual(terminal.frames.length, 0);
 		await new Promise(resolve => setTimeout(resolve, 550));
+		assert(terminal.isSpinning);
 		assert.match(terminal.frames[0], /Resolved 2, downloaded 0, reused 1, installed 0, 1KB/);
 		assert.match(terminal.frames[0], /Downloading example@1.0.0 \(\+1 more\)/);
 		size *= 2;
@@ -103,6 +105,7 @@ exports.activity = async progress => {
 			concurrency: 1,
 		});
 		assert.deepStrictEqual(links, ["[0/2] Linking dependencies", "[1/2] Linking dependencies"]);
+		assert(!terminal.isSpinning);
 	} finally {
 		progress.stop(options);
 	}

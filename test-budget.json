@@ -2,7 +2,7 @@
 	"maxFile": 262144,
 	"maxBinary": 65536,
 	"packages": {
-		"_official_np_core": { "files": 2, "bytes": 2048 },
+		"_official_np_core": { "files": 2, "bytes": 5120 },
 		"easy-comb": { "files": 149, "bytes": 311296 },
 		"easy-gonz": { "files": 137, "bytes": 976896 },
 		"easy-np": { "files": 277, "bytes": 1445888 },

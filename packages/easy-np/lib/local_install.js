@@ -23,7 +23,7 @@ const formatInstallOptions = require("./format_install_options");
 const Context = require("./context");
 const { runLifecycleScripts, runDependencyScripts } = require("./lifecycle_scripts");
 const allowScripts = require("./allow_scripts");
-const installProgress = require("./install_progress");
+const installProgress = require("./_core/cli/install_progress");
 
 /**
  * npm install
@@ -54,7 +54,7 @@ module.exports = async (options, context = new Context()) => {
 		return schedule.withSignal(options.signal, () => module.exports(options, context));
 	schedule.check(options.signal);
 	options = formatInstallOptions(options);
-	if (options.spinner) options.spinner.start();
+	installProgress.start(options);
 	let traceTimer;
 	let showTrace;
 	if (options.trace) {
@@ -119,6 +119,7 @@ module.exports = async (options, context = new Context()) => {
 		}
 		throw err;
 	} finally {
+		installProgress.stop(options);
 		await require("./_core/registry/prefetch").finish(options);
 		await require("./_core/registry/manifest_index").flush(options);
 		if (traceTimer) {
@@ -192,22 +193,22 @@ async function _install(options, context) {
 	});
 	const rootPkgsMap = new Map([...graph.skip].map(pkg => [pkg.name, true]));
 	const pending = pkgs.filter(pkg => !graph.skip.has(pkg));
+	options.progresses.installTasks = pending.length;
 	const installed = new Map();
 	const mapper = async childPkg => {
 		childPkg.name = childPkg.name || "";
 		rootPkgsMap.set(childPkg.name, true);
-		options.progresses.installTasks++;
 		const result = await _installOne(options.targetDir, childPkg, options, context);
 		if (result) installed.set(childPkg, result);
 	};
 
 	// multi-thread installation
-	const stopProgress = installProgress.start(options);
+	options.progresses.ui?.phase("Pipeline");
 	try {
 		await pMap(pending, mapper, 10);
 		require("./_core/registry/schedule").check(options.signal);
 	} finally {
-		stopProgress();
+		options.progresses.ui?.stop();
 	}
 	options.downloadFinished = Date.now();
 	printResumed(options);
@@ -220,17 +221,17 @@ async function _install(options, context) {
 	if (options.enableWorkspace && options.isWorkspacePackage) {
 		const workspaceRootNodeModules = path.join(options.workspaceRoot, "node_modules");
 		const workspaceRootDepNames = await getWorkspaceRootDepNames(options, context);
-		for (const pkg of pkgs) {
-			const c = installed.get(pkg);
-			if (c && !workspaceRootDepNames.has(c.package.name)) {
-				await linkHoistedPackage(
-					{ name: c.package.name, version: c.package.version, dir: c.dir },
-					workspaceRootNodeModules,
-					options,
-					context
-				);
-			}
-		}
+		const entries = pkgs
+			.map(pkg => installed.get(pkg))
+			.filter(c => c && !workspaceRootDepNames.has(c.package.name));
+		const mapper = c =>
+			linkHoistedPackage(
+				{ name: c.package.name, version: c.package.version, dir: c.dir },
+				workspaceRootNodeModules,
+				options,
+				context
+			);
+		await installProgress.links(options, entries, mapper, { concurrency: 1 });
 	}
 
 	return async () => {
@@ -319,7 +320,8 @@ async function finishProject(options, context, rootPkg, displayName, pkgs) {
 		}
 	}
 
-	options.spinner?.succeed(`Installed ${pkgs.length} packages on ${options.root}`);
+	if (options.spinner && !options.spinner.isEnabled)
+		options.spinner.succeed(`Installed ${pkgs.length} packages on ${options.root}`);
 	// print install finished
 	finishInstall(options);
 }
@@ -490,18 +492,18 @@ async function validatePeerDependencies(params, options) {
 async function linkAllLatestVersionToFallbackDir(rootPkgsMap, options) {
 	if (options.latestVersions.size > 0) {
 		const storeDir = utils.packageStoreDir(options);
+		const entries = [...options.latestVersions].filter(([name]) => !rootPkgsMap.has(name));
+		options.progresses.linkTasks += entries.length;
 		const mapper = async ([name, version]) => {
-			if (!rootPkgsMap.has(name)) {
-				options.progresses.linkTasks++;
-				// link latest package to `<root>/node_modules/.np/node_modules`
-				await linkLatestVersion({ name, version }, storeDir, options, true);
-			}
+			await linkLatestVersion({ name, version }, storeDir, options, true);
 		};
-		await pMap(options.latestVersions, mapper, 20);
-		const fallbackStoreDir = path.join(storeDir, utils.STORE_DIR, "node_modules");
-		options.spinner?.succeed(
-			`Linked ${options.latestVersions.size} latest versions as fallback to ${fallbackStoreDir}`
-		);
+		await installProgress.links(options, entries, mapper);
+		if (options.spinner && !options.spinner.isEnabled) {
+			const fallbackStoreDir = path.join(storeDir, utils.STORE_DIR, "node_modules");
+			options.spinner.succeed(
+				`Linked ${options.latestVersions.size} latest versions as fallback to ${fallbackStoreDir}`
+			);
+		}
 	}
 }
 
@@ -529,10 +531,11 @@ async function linkPublicHoistPackagesToRoot(rootPkgsMap, options, context) {
 				);
 			}
 		};
-		await pMap(options.publicHoistLatestVersions, mapper, 20);
-		options.spinner?.succeed(
-			`Linked ${options.publicHoistLatestVersions.size} public hoist packages to ${options.storeDir}`
-		);
+		await installProgress.links(options, [...options.publicHoistLatestVersions], mapper);
+		if (options.spinner && !options.spinner.isEnabled)
+			options.spinner.succeed(
+				`Linked ${options.publicHoistLatestVersions.size} public hoist packages to ${options.storeDir}`
+			);
 	}
 }
 

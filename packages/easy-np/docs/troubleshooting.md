@@ -65,6 +65,14 @@ Search this page for the error text you see. Messages are quoted as printed, wit
 - Cause: the tarball's own `package.json` claims to be another package.
 - Fix: check whether the package is what you expect; approval and links use the registry name, so it cannot reuse the other package's approval.
 
+## Read install progress
+
+If `downloaded` stays the same, check the byte count next to `Downloading`. It can grow before a large package finishes. The speed reflects recent transfers, and `reused` counts packages served from cache.
+
+Resolution, downloads and installation overlap. The counters include transitive dependencies, so you can see progress even when the first direct dependency is still waiting for its children. There is no fixed total while np discovers packages.
+
+Each stage, including linking and background scripts, shows a spinner only after 500 ms in a terminal. Use `--detail` for individual log entries instead.
+
 ## Failed installs
 
 ### `✖ Install finished with <n> failed package(s)`

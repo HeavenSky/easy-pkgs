@@ -18,18 +18,18 @@ function checkSource(pkg, options) {
 
 module.exports = async (pkg, options) => {
 	checkSource(pkg, options);
-	if (LOCAL_TYPES.includes(pkg.type)) {
-		return await local(pkg, options);
+	const fetch = LOCAL_TYPES.includes(pkg.type)
+		? local
+		: pkg.type === "remote"
+			? remote
+			: pkg.type === "git"
+				? git
+				: npm;
+	const ui = options.progresses?.ui;
+	if (ui && fetch !== npm) {
+		return ui.source(pkg, () => fetch(pkg, options));
 	}
-	if (pkg.type === "remote") {
-		return await remote(pkg, options);
-	}
-	if (pkg.type === "git") {
-		return await git(pkg, options);
-	}
-
-	// type is `tag | version | range | alias`
-	return await npm(pkg, options);
+	return await fetch(pkg, options);
 };
 
 module.exports.checkSource = checkSource;

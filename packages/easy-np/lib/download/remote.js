@@ -39,12 +39,16 @@ module.exports = async (pkg, options) => {
 	);
 	const ungzipDir = path.join(options.storeDir, ".tmp", randomUUID());
 	await utils.mkdirp(ungzipDir);
+	let received = 0;
+	const finish = options.progresses?.ui?.transfer({ name }, () => received);
 	try {
 		const response = await utils.getTarballStream(remoteUrl, options);
+		if (finish) response.once("end", () => finish(true));
 		const hash = createHash("sha512");
 		const readstream = response.pipe(
 			new Transform({
 				transform(chunk, encoding, callback) {
+					received += chunk.length;
 					hash.update(chunk);
 					callback(null, chunk);
 				},
@@ -83,6 +87,7 @@ module.exports = async (pkg, options) => {
 	} catch (err) {
 		throw new Error(utils.redactUrl(`[${displayName}] ${err.message}`));
 	} finally {
+		finish?.(false);
 		// clean up
 		try {
 			await utils.rimraf(ungzipDir);

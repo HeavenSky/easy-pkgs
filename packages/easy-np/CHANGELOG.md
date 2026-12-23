@@ -6,6 +6,13 @@ easy-np started from [cnpm/npminstall](https://github.com/cnpm/npminstall) 8.0.1
 
 0.0.0 lists every change relative to npminstall 8.0.1; later versions list the changes relative to the previous version.
 
+## 0.0.14 (2026-12-23)
+
+### Fixed
+
+- The install counter now includes transitive dependencies instead of staying at zero until a top-level package finishes.
+- [Terminal progress](./docs/troubleshooting.md#read-install-progress) shows active downloads, recent speed and cache reuse. Stages shorter than 500 ms no longer flash a spinner.
+
 ## 0.0.13 (2026-12-19)
 
 ### Breaking changes

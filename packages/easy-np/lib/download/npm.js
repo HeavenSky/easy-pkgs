@@ -19,12 +19,26 @@ const config = require("../np_config");
 const foreignConfig = require("../foreign_config");
 
 module.exports = async (pkg, options) => {
-	const realPkg = await resolve(pkg.subSpec || pkg, options);
+	const ui = options.progresses?.ui;
+	const end = ui?.begin("Resolving", pkg.subSpec || pkg);
+	let realPkg;
+	try {
+		realPkg = await resolve(pkg.subSpec || pkg, options);
+	} finally {
+		end?.();
+	}
+	ui?.resolve(realPkg);
+	const ready = ui?.begin("Preparing", realPkg);
 	// download tarball and unzip
 	const suffix = pkg.instanceSuffix?.(realPkg);
-	const info = await download(realPkg, options, suffix);
-	info.package = realPkg;
-	return info;
+	try {
+		const info = await download(realPkg, options, suffix);
+		ui?.resolve(realPkg, true);
+		info.package = realPkg;
+		return info;
+	} finally {
+		ready?.();
+	}
 };
 
 module.exports.resolve = resolve;
@@ -232,6 +246,9 @@ async function checkShasumAndUngzip(dir, stream, pkg, options) {
 	const expected = getExpectedDigest(pkg.dist);
 	const hash = crypto.createHash(expected.algorithm);
 	let size = 0;
+	const ui = options.progresses?.ui;
+	const finish = !stream.tarballFile && ui?.transfer(pkg, () => size);
+	const extracted = ui?.begin("Extracting", pkg);
 	const input = new Transform({
 		transform(chunk, encoding, callback) {
 			hash.update(chunk);
@@ -264,6 +281,8 @@ async function checkShasumAndUngzip(dir, stream, pkg, options) {
 		}
 		return size;
 	} finally {
+		if (finish) finish(stream.readableEnded);
+		extracted?.();
 		transfer.release();
 		if (!stream.readableEnded) stream.destroy();
 	}

@@ -13,14 +13,17 @@ const resolve = require("./download/npm").resolve;
 const { REGISTRY_TYPES, LOCAL_TYPES } = require("./npa_types");
 const { queueDependencyScripts } = require("./lifecycle_scripts");
 const allowScripts = require("./allow_scripts");
-const installProgress = require("./install_progress");
 
 module.exports = install;
 
 async function install(parentDir, pkg, ancestors, options, context) {
 	const state = {};
+	const ui = options.progresses.ui;
+	const end = ui?.begin("Installing", pkg);
 	try {
-		return await _install(parentDir, pkg, ancestors, options, context, state);
+		const result = await _install(parentDir, pkg, ancestors, options, context, state);
+		if (state.dir) ui?.installed.add(state.dir);
+		return result;
 	} catch (err) {
 		if (
 			err.code === utils.NOT_LOCKED_CODE ||
@@ -58,6 +61,8 @@ async function install(parentDir, pkg, ancestors, options, context) {
 			options.failures.push({ displayName, error: err });
 			options.console.error(chalk.red("[np:install:error] %s: %s"), displayName, err.message);
 		}
+	} finally {
+		end?.();
 	}
 }
 
@@ -86,8 +91,6 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 		pkg.version,
 		parentDir
 	);
-	options.progresses.current = `${pkg.name}@${pkg.version}`;
-	installProgress.render(options);
 	// 依赖(registry, git, url 包及其本地依赖)声明的本地路径按声明者目录解析, 不受信: 只执行依赖脚本, 按声明者的身份审核;
 	// 全局安装时被装的包就是根, 它的 overrides 与本地依赖同样不受信
 	const globalRoot = options.globalRootDeclarer;
@@ -212,7 +215,6 @@ async function _install(parentDir, pkg, ancestors, options, context, state) {
 
 	// record version
 	options.packageVersions[realPkg.name] = options.packageVersions[realPkg.name] || new Set();
-	if (!options.packageVersions[realPkg.name].has(realPkg.version)) options.progresses.packages++;
 	options.packageVersions[realPkg.name].add(realPkg.version);
 
 	// update package name when installing using git

@@ -79,7 +79,8 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-latest, macos-latest]
+                # macOS ARM64 运行器容量恢复后, 在此加回 macos-latest 即可恢复下方专用检查.
+                os: [ubuntu-latest]
         steps:
             - uses: actions/checkout@v7
             - uses: ./.github/actions/pnpm-install

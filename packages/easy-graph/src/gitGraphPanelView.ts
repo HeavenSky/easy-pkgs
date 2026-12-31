@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { AvatarManager } from "./avatarManager";
 import { BaseGitGraphView, createWebviewOptions } from "./baseGitGraphView";
+import { getConfig } from "./config";
 import { DataSource } from "./dataSource";
 import { ExtensionState } from "./extensionState";
 import { Logger } from "./logger";
@@ -117,6 +118,9 @@ export class GitGraphPanelView extends BaseGitGraphView implements vscode.Webvie
 		// The Webview View hasn't been resolved yet (or was disposed). Revealing it makes Visual Studio Code resolve it,
 		// which renders the view with the pending target. If it doesn't, the target is used once it's resolved.
 		this.loadViewTo = loadViewTo;
+		if (getConfig().viewLocation === "editor") {
+			await vscode.commands.executeCommand("setContext", "easy-graph:panelRequested", true);
+		}
 		for (const command of REVEAL_PANEL_COMMANDS) {
 			try {
 				await vscode.commands.executeCommand(command);

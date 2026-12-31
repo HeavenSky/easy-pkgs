@@ -2,7 +2,7 @@
 
 **English** · [简体中文](./zh/README.md)
 
-See every branch of your repository as a commit graph in VS Code, and rebase, merge, cherry-pick or reset right from it.
+Explore Git history in VS Code, review changed files and run Git actions from the same commit graph. The graph follows your VS Code display language, with English and Simplified Chinese interfaces.
 
 [![VS Marketplace](https://vsmarketplacebadges.dev/version-short/heavensky.easy-graph.svg?label=VS%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=heavensky.easy-graph)
 [![Installs](https://vsmarketplacebadges.dev/installs-short/heavensky.easy-graph.svg)](https://marketplace.visualstudio.com/items?itemName=heavensky.easy-graph)
@@ -17,14 +17,17 @@ Open a Git repository with at least one commit in VS Code 1.101 or later.
 
 1. Install [Easy Graph](https://marketplace.visualstudio.com/items?itemName=heavensky.easy-graph). It can run alongside Git Graph and Git Graph 2.
 2. Run **Easy Graph: View Easy Graph (git log)** from the Command Palette. The graph opens with your branches and commits.
-3. Select a commit to see its changed files. Right-click the commit to see which Git actions are available.
+3. Select a commit and choose **View All Changes in VS Code** to see all its file diffs in one editor. Right-click the commit for Git actions.
 
 ## Work from the graph
 
+- [Manage repositories](./docs/setup.md#manage-repositories) from the top-right toolbar. Disable temporary repositories in bulk to keep them out of future scans without losing their settings.
+- Review a large commit one file at a time. Choose **Start Code Review** in the commit details to track which files you've opened. Right-click a file to change its review status.
 - Find the commit that changed a file. Choose **Filter in Easy Graph** from the Explorer context menu, then narrow the results by author or message.
 - Apply a series of fixes together. Select several single-parent commits and cherry-pick or revert them in one operation.
 - Reorder a linear history by dragging commits in the interactive rebase editor. For ranges with merges, the graph offers Git's terminal editor to preserve the merge structure.
-- Keep history visible as you edit. Run **Easy Graph: View Easy Graph in Panel** to move the graph out of the editor.
+
+To keep history visible while you edit, run **Easy Graph: View Easy Graph in Panel**. This opens a separate graph in the panel, whose tab is hidden by default.
 
 ## When to use something else
 

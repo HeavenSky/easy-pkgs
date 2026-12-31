@@ -85,6 +85,7 @@ export abstract class BaseGitGraphView extends Disposable {
 	protected readonly repoManager: RepoManager;
 	protected readonly logger: Logger;
 	protected isGraphViewLoaded: boolean = false;
+	private reposChangedWhileHidden = false;
 	protected isPanelVisible: boolean = true;
 	protected currentRepo: string | null = null;
 	protected loadViewTo: LoadGitGraphViewTo = null; // Is used by the next render of the webview, and is then reset to null
@@ -164,7 +165,14 @@ export abstract class BaseGitGraphView extends Disposable {
 		this.registerDisposables(
 			// Subscribe to events triggered when a repository is added or deleted from Git Graph
 			this.repoManager.onDidChangeRepos(event => {
-				if (!this.isVisible) return;
+				if (this.currentRepo !== null && !event.repos[this.currentRepo]) {
+					this.currentRepo = null;
+					this.repoFileWatcher.stop();
+				}
+				if (!this.isVisible) {
+					this.reposChangedWhileHidden = true;
+					return;
+				}
 				const loadViewTo = event.loadRepo !== null ? { repo: event.loadRepo } : null;
 				if (
 					(event.numRepos === 0 && this.isGraphViewLoaded) ||
@@ -274,6 +282,8 @@ export abstract class BaseGitGraphView extends Disposable {
 				this.currentRepo = null;
 				this.repoFileWatcher.stop();
 			}
+		} else if (this.reposChangedWhileHidden) {
+			this.update();
 		} else if (!keepContent) {
 			if (this.isGraphViewLoaded && this.loadViewTo === null) {
 				// The loaded webview is kept and its data is refreshed in place, avoiding a full reload (and the flash of
@@ -306,7 +316,10 @@ export abstract class BaseGitGraphView extends Disposable {
 			error => {
 				if (error !== null) {
 					this.logger.logError(
-						"Unable to fetch from remotes on load (" + repo + "): " + error
+						vscode.l10n.t("Unable to fetch from remotes on load (") +
+							repo +
+							"): " +
+							error
 					);
 					showErrorMessage(
 						vscode.l10n.t(
@@ -657,7 +670,7 @@ export abstract class BaseGitGraphView extends Disposable {
 				const result = await this.dataSource.getCommitWebUrl(msg.repo, msg.commitHash);
 				this.sendMessage({
 					command: "copyToClipboard",
-					type: "Commit Link",
+					type: vscode.l10n.t("Commit Link"),
 					error: result.url !== null ? await copyToClipboard(result.url) : result.error,
 				});
 				break;
@@ -668,7 +681,7 @@ export abstract class BaseGitGraphView extends Disposable {
 					command: "openExternalUrl",
 					error:
 						result.url !== null
-							? await openExternalUrl(result.url, "Commit Link")
+							? await openExternalUrl(result.url, vscode.l10n.t("Commit Link"))
 							: result.error,
 				});
 				break;
@@ -689,7 +702,7 @@ export abstract class BaseGitGraphView extends Disposable {
 				const result = await this.dataSource.getCommitPatch(msg.repo, msg.commitHash);
 				this.sendMessage({
 					command: "copyToClipboard",
-					type: "Commit Patch",
+					type: vscode.l10n.t("Commit Patch"),
 					error:
 						result.patch !== null ? await copyToClipboard(result.patch) : result.error,
 				});
@@ -703,7 +716,7 @@ export abstract class BaseGitGraphView extends Disposable {
 				);
 				this.sendMessage({
 					command: "copyToClipboard",
-					type: "Commit Subjects",
+					type: vscode.l10n.t("Commit Subjects"),
 					error:
 						result.subjects !== null
 							? await copyToClipboard(result.subjects)
@@ -726,7 +739,9 @@ export abstract class BaseGitGraphView extends Disposable {
 					message: message,
 					error:
 						message === null
-							? "Unable to load the message of commit " + msg.commitHash + "."
+							? vscode.l10n.t("Unable to load the message of commit ") +
+								msg.commitHash +
+								"."
 							: null,
 				});
 				break;
@@ -836,7 +851,9 @@ export abstract class BaseGitGraphView extends Disposable {
 						msg.forceDelete
 					);
 					errorInfos.push(
-						error !== null ? 'Branch "' + branchName + '": ' + error : null
+						error !== null
+							? vscode.l10n.t('Branch "') + branchName + '": ' + error
+							: null
 					);
 					if (error === null && Array.isArray(msg.deleteOnRemotes[branchName])) {
 						for (const remote of msg.deleteOnRemotes[branchName]) {
@@ -854,7 +871,12 @@ export abstract class BaseGitGraphView extends Disposable {
 								));
 							errorInfos.push(
 								remoteError !== null
-									? 'Branch "' + remote + "/" + branchName + '": ' + remoteError
+									? vscode.l10n.t('Branch "') +
+											remote +
+											"/" +
+											branchName +
+											'": ' +
+											remoteError
 									: null
 							);
 						}
@@ -1207,6 +1229,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			case "openFile":
 				this.sendMessage({
 					command: "openFile",
+					requestId: msg.requestId,
 					error: await openFile(msg.repo, msg.filePath, msg.hash, this.dataSource),
 				});
 				break;
@@ -1381,6 +1404,9 @@ export abstract class BaseGitGraphView extends Disposable {
 					error: await this.dataSource.renameBranch(msg.repo, msg.oldName, msg.newName),
 				});
 				break;
+			case "manageRepositories":
+				await vscode.commands.executeCommand("easy-graph.manageRepositories");
+				break;
 			case "rescanForRepos":
 				if (!(await this.repoManager.searchWorkspaceForRepos())) {
 					showErrorMessage(
@@ -1507,6 +1533,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			case "viewDiff":
 				this.sendMessage({
 					command: "viewDiff",
+					requestId: msg.requestId,
 					error: await viewDiff(
 						msg.repo,
 						msg.fromHash,
@@ -1532,6 +1559,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			case "viewFileAtRevision":
 				this.sendMessage({
 					command: "viewFileAtRevision",
+					requestId: msg.requestId,
 					error: await viewFileAtRevision(msg.repo, msg.hash, msg.filePath),
 				});
 				break;
@@ -1581,6 +1609,7 @@ export abstract class BaseGitGraphView extends Disposable {
 		// Without an attached webview there is nothing to render, `attachWebview` renders the view when one is attached
 		if (this.attached === null) return;
 		this.viewGeneration++;
+		this.reposChangedWhileHidden = false;
 		this.attached.webview.html = this.getHtmlForWebview();
 	}
 
@@ -1589,6 +1618,8 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * @returns The HTML.
 	 */
 	protected getHtmlForWebview() {
+		const chinese = /^zh(?:-|$)/i.test(vscode.env.language);
+		const ui = (english: string, translation: string) => (chinese ? translation : english);
 		const config = getConfig(),
 			nonce = getNonce();
 		const initialState: GitGraphViewInitialState = {
@@ -1655,8 +1686,8 @@ export abstract class BaseGitGraphView extends Disposable {
 
 		if (this.dataSource.isGitExecutableUnknown()) {
 			body = `<body class="unableToLoad">
-			<h2>Unable to load Easy Graph</h2>
-			<p class="unableToLoadMessage">${UNABLE_TO_FIND_GIT_MSG}</p>
+			<h2>${ui("Unable to load Easy Graph", "无法加载 Easy Graph")}</h2>
+			<p class="unableToLoadMessage">${ui(UNABLE_TO_FIND_GIT_MSG, "未找到 Git。请安装 Git 或在设置中指定 git.path，然后重启 VS Code。")}</p>
 			</body>`;
 		} else if (numRepos > 0) {
 			const stickyClassAttr = initialState.config.stickyHeader ? ' class="sticky"' : "";
@@ -1670,23 +1701,24 @@ export abstract class BaseGitGraphView extends Disposable {
 			// The view starts hidden (`preload`) and is revealed by the front-end once the repository data has rendered, so
 			// the skeleton is never shown in an intermediate, re-flowing layout
 			body = `<body class="preload" data-vscode-context='{"preventDefaultContextMenuItems":true}'>
-			<div id="bootLoader">Loading ...</div>
+			<div id="bootLoader">${ui("Loading ...", "加载中…")}</div>
 			<div id="view" tabindex="-1">
 				<div id="controls"${stickyClassAttr}>
 					<div id="filterControls">
-						<span id="repoControl" class="filterControl"><span class="unselectable">Repo</span><div id="repoDropdown" class="dropdown"></div></span>
-						<span id="branchControl" class="filterControl"><span class="unselectable">Branches</span><div id="branchDropdown" class="dropdown"></div></span>
-						<span id="pathFilterControl" class="filterControl" ${hidePathFilter} title="Select path by context menu in file explorer"><span class="unselectable">Paths</span><div id="pathFilterDropdown" class="dropdown"></div></span>
-						<span id="authorControl" class="filterControl"><span class="unselectable">Authors</span><div id="authorDropdown" class="dropdown"></div></span>
-						<span id="messageFilterControl" title="Only show the commits whose message contains this text (searches the entire history, not just the loaded commits). Press Enter to apply."><input type="text" id="messageFilterInput" placeholder="Filter Messages" spellcheck="false"></span>
-						<span id="displayControl" class="filterControl" ${hideDisplay} title="How the history is displayed: Simplify only shows the commits referenced by branches or tags, First Parent only follows the first parent of commits. All shows the complete history."><span class="unselectable">Display</span><div id="displayDropdown" class="dropdown"></div></span>
-						<span id="scopeControl" class="filterControl" ${hideScope}><span class="unselectable">Scope</span><div id="scopeDropdown" class="dropdown"></div><span id="scopeInfo" class="filterInfo"></span></span>
+						<span id="repoControl" class="filterControl"><span class="unselectable">${ui("Repo", "仓库")}</span><div id="repoDropdown" class="dropdown"></div></span>
+						<span id="branchControl" class="filterControl"><span class="unselectable">${ui("Branches", "分支")}</span><div id="branchDropdown" class="dropdown"></div></span>
+						<span id="pathFilterControl" class="filterControl" ${hidePathFilter}><span class="unselectable">${ui("Paths", "路径")}</span><div id="pathFilterDropdown" class="dropdown"></div><span class="filterInfo" data-tooltip="${ui("Type a path and press Enter, or right-click a file or folder in Explorer to filter its history.", "输入路径后回车，或在资源管理器中右键选择文件或目录来筛选历史。")}"></span></span>
+						<span id="authorControl" class="filterControl"><span class="unselectable">${ui("Authors", "作者")}</span><div id="authorDropdown" class="dropdown"></div></span>
+						<span id="messageFilterControl"><input type="text" id="messageFilterInput" placeholder="${ui("Filter Messages", "筛选提交说明")}" spellcheck="false"><span class="filterInfo" data-tooltip="${ui("Press Enter to search commit messages across the full history. Escape clears the filter.", "回车搜索全部历史中的提交说明，不限于已加载的提交。按 Esc 清空。")}"></span></span>
+						<span id="displayControl" class="filterControl" ${hideDisplay}><span class="unselectable">${ui("Display", "显示")}</span><div id="displayDropdown" class="dropdown"></div><span class="filterInfo" data-tooltip="${ui("Simplify shows commits referenced by branches or tags. First Parent follows the first parent of each merge. All shows the full history.", "精简：仅显示分支或标签指向的提交。仅第一父提交：遇到合并时沿主线回溯。全部：显示完整历史。")}"></span></span>
+						<span id="scopeControl" class="filterControl" ${hideScope}><span class="unselectable">${ui("Scope", "范围")}</span><div id="scopeDropdown" class="dropdown"></div><span id="scopeInfo" class="filterInfo"></span></span>
 					</div>
 					<div id="toolbarBtns">
-						<div id="currentBtn" title="Current"></div>
-						<div id="findBtn" title="Find"></div>
-						<div id="terminalBtn" title="Open a Terminal for this Repository"></div>
-						<div id="settingsBtn" title="Repository Settings"></div>
+						<div id="currentBtn" title="${ui("Current", "定位当前提交")}"></div>
+						<div id="findBtn" title="${ui("Find", "查找")}"></div>
+						<div id="terminalBtn" title="${ui("Open a Terminal for this Repository", "在此仓库打开终端")}"></div>
+						<button type="button" id="manageReposBtn" title="${ui("Manage Repositories", "管理仓库")}" aria-label="${ui("Manage Repositories", "管理仓库")}"></button>
+						<div id="settingsBtn" title="${ui("Repository Settings", "仓库设置")}"></div>
 						<div id="fetchBtn"></div>
 						<div id="refreshBtn"></div>
 					</div>
@@ -1702,18 +1734,19 @@ export abstract class BaseGitGraphView extends Disposable {
 			</body>`;
 		} else {
 			body = `<body class="unableToLoad">
-			<h2>Unable to load Easy Graph</h2>
-			<p class="unableToLoadMessage">No Git repositories were found in the current workspace when it was last scanned by Easy Graph.</p>
-			<p>If your repositories are in subfolders of the open workspace folder(s), make sure you have set the Easy Graph Setting "easy-graph.maxDepthOfRepoSearch" appropriately (read the <a href="https://github.com/hansu/vscode-git-graph/wiki/Extension-Settings#max-depth-of-repo-search" target="_blank">documentation</a> for more information).</p>
-			<p><div id="rescanForReposBtn" class="roundedBtn">Re-scan the current workspace for repositories</div></p>
-			<script nonce="${nonce}">(function(){ var api = acquireVsCodeApi(); document.getElementById('rescanForReposBtn').addEventListener('click', function(){ api.postMessage({command: 'rescanForRepos'}); }); })();</script>
+			<h2>${ui("No active repositories", "没有可用仓库")}</h2>
+			<p class="unableToLoadMessage">${ui("No Git repositories were found in the current workspace when it was last scanned by Easy Graph, or all repositories have been removed or disabled. Use Manage Repositories to add or enable them.", "未找到 Git 仓库，或所有仓库都已移除或禁用。点击“管理仓库”即可添加或启用。")}</p>
+			<p>${ui("For nested repositories, check the search depth:", "如果仓库在子目录中，请检查搜索深度：")} <code>easy-graph.maxDepthOfRepoSearch</code></p>
+			<p><button type="button" id="manageReposBtn" class="roundedBtn">${ui("Manage Repositories", "管理仓库")}</button></p>
+			<p><div id="rescanForReposBtn" class="roundedBtn">${ui("Re-scan the current workspace for repositories", "重新扫描工作区")}</div></p>
+			<script nonce="${nonce}">(function(){ var api = acquireVsCodeApi(); document.getElementById('manageReposBtn').addEventListener('click', function(){ api.postMessage({command: 'manageRepositories'}); }); document.getElementById('rescanForReposBtn').addEventListener('click', function(){ api.postMessage({command: 'rescanForRepos'}); }); })();</script>
 			</body>`;
 		}
 		this.isGraphViewLoaded = numRepos > 0;
 		this.loadViewTo = null;
 
 		return `<!DOCTYPE html>
-		<html lang="en">
+		<html lang="${chinese ? "zh-CN" : "en"}">
 			<head>
 				<meta charset="UTF-8">
 				<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${standardiseCspSource(this.webview.cspSource)} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:;">

@@ -4,7 +4,7 @@
 
 扩展详情页与市场页只显示英文版 README。
 
-在 VS Code 里用一张提交图查看仓库的全部分支，并直接在图上 rebase、merge、cherry-pick 或 reset。
+在 VS Code 的同一张提交图里查看 Git 历史、逐个评审文件并执行 Git 操作。提交图支持简体中文和英文，跟随 VS Code 的显示语言。
 
 [![VS Marketplace](https://vsmarketplacebadges.dev/version-short/heavensky.easy-graph.svg?label=VS%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=heavensky.easy-graph)
 [![Installs](https://vsmarketplacebadges.dev/installs-short/heavensky.easy-graph.svg)](https://marketplace.visualstudio.com/items?itemName=heavensky.easy-graph)
@@ -19,14 +19,17 @@
 
 1. 安装 [Easy Graph](https://marketplace.visualstudio.com/items?itemName=heavensky.easy-graph)。它可以和 Git Graph、Git Graph 2 共存。
 2. 在命令面板里运行 **Easy Graph: 查看 Easy Graph（git log）**，提交图会显示分支和提交。
-3. 单击提交，查看改动的文件。右键单击该提交，查看可用的 Git 操作。
+3. 选中提交，点击**在 VS Code 中查看全部更改**，在同一个编辑器中对比所有文件的差异。右键单击提交可查看 Git 操作。
 
 ## 在提交图里处理改动
 
+- 从右上角工具栏[管理仓库](./docs/setup.md#管理仓库)。批量禁用临时仓库后，后续扫描会跳过它们，仓库设置仍会保留。
+- 逐个评审大提交中的文件。在提交详情中点击**开始评审**，记录已打开的文件。右键单击文件可调整评审状态。
 - 查找改过某个文件的提交。在资源管理器里右键单击文件，选择**在 Easy Graph 中按此路径筛选**，再按作者或提交信息缩小范围。
 - 一次应用多处修复。选中多个各自只有一个父提交的提交，一起执行 cherry-pick 或 revert。
 - 调整线性历史的提交顺序。在交互式 rebase 编辑器中拖动提交即可。如果所选范围包含合并提交，图上会提示改用 Git 的终端编辑器，以保留合并关系。
-- 边写代码边看历史。运行 **Easy Graph: 在面板中查看 Easy Graph**，把提交图从编辑器移到面板。
+
+想边写代码边看历史，可以运行 **Easy Graph: 在面板中查看 Easy Graph**，在面板中另开一个提交图。面板标签默认隐藏。
 
 ## 不适用的场景
 

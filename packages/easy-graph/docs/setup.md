@@ -31,7 +31,15 @@ Easy Graph uses its own settings. Changing them doesn't change the settings of G
 
 For Git behavior such as signing or fast-forwarding, check `easy-graph.builtin` first. A non-null value overrides Git for Easy Graph only. A missing or null key follows Git. Setting the object replaces its defaults, so retain the overrides you still need.
 
-To start in the panel every time, set `easy-graph.viewLocation` to `panel`. Command titles, setting descriptions and extension messages support Simplified Chinese; the graph itself uses English.
+To start in the panel every time, set `easy-graph.viewLocation` to `panel`. The graph follows the VS Code display language. It uses Simplified Chinese for Chinese locales and English otherwise.
+
+## Manage repositories
+
+Select the **Manage Repositories** icon in the top-right toolbar or run **Easy Graph: Manage Repositories...**. Search by name or path, then use the toolbar to act on checked repositories or the buttons on a single row. Removing or disabling a repository never deletes files.
+
+- **Disable** keeps your settings and hides repositories from future scans. Use **Enable** to restore them, even when the graph is empty.
+- **Remove** clears the repository’s view settings. A later scan can add it again.
+- **Add** accepts folders in the current workspace. To skip generated folders during discovery, add a pattern such as `**/.ai-ctx/cache` to `easy-graph.repoSearchExclude`.
 
 ## Configure GitLab.com avatars
 

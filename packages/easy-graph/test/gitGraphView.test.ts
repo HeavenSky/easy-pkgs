@@ -4187,6 +4187,7 @@ describe("GitGraphView", () => {
 				// Run
 				onDidReceiveMessage({
 					command: "openFile",
+					requestId: 7,
 					repo: "/path/to/repo",
 					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					filePath: "file.txt",
@@ -4201,7 +4202,7 @@ describe("GitGraphView", () => {
 						dataSource
 					);
 					expect(messages).toStrictEqual([
-						{ command: "openFile", error: openFileResolvedValue },
+						{ command: "openFile", requestId: 7, error: openFileResolvedValue },
 					]);
 				});
 			});
@@ -4902,6 +4903,7 @@ describe("GitGraphView", () => {
 				// Run
 				onDidReceiveMessage({
 					command: "viewDiff",
+					requestId: 7,
 					repo: "/path/to/repo",
 					fromHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					toHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
@@ -4922,7 +4924,7 @@ describe("GitGraphView", () => {
 						dataSource
 					);
 					expect(messages).toStrictEqual([
-						{ command: "viewDiff", error: viewDiffResolvedValue },
+						{ command: "viewDiff", requestId: 7, error: viewDiffResolvedValue },
 					]);
 				});
 			});
@@ -4973,6 +4975,7 @@ describe("GitGraphView", () => {
 				// Run
 				onDidReceiveMessage({
 					command: "viewFileAtRevision",
+					requestId: 7,
 					repo: "/path/to/repo",
 					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					filePath: "file.txt",
@@ -4986,7 +4989,11 @@ describe("GitGraphView", () => {
 						"file.txt"
 					);
 					expect(messages).toStrictEqual([
-						{ command: "viewFileAtRevision", error: viewFileAtRevisionResolvedValue },
+						{
+							command: "viewFileAtRevision",
+							requestId: 7,
+							error: viewFileAtRevisionResolvedValue,
+						},
 					]);
 				});
 			});
@@ -5176,14 +5183,41 @@ describe("GitGraphView", () => {
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 			expect(mockedWebviewPanel.panel.webview.html).toContain(
-				"<h2>Unable to load Easy Graph</h2>"
+				"<h2>No active repositories</h2>"
 			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain('id="manageReposBtn"');
 			expect(mockedWebviewPanel.panel.webview.html).toContain(
-				"No Git repositories were found in the current workspace when it was last scanned by Easy Graph."
+				"Use Manage Repositories to add or enable them."
 			);
 			expect(mockedWebviewPanel.panel.webview.html).toContain(
 				'<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">'
 			);
+		});
+
+		it("中文界面在左侧保留仓库筛选，将管理入口放在右侧工具栏", () => {
+			vscode.env.language = "zh-cn";
+			try {
+				GitGraphView.createOrShow(
+					"/path/to/extension",
+					dataSource,
+					extensionState,
+					avatarManager,
+					repoManager,
+					logger,
+					null
+				);
+				const html = vscode.getMockedWebviewPanel(0).panel.webview.html;
+				expect(html).toContain('<html lang="zh-CN">');
+				expect(html).toContain('>仓库</span><div id="repoDropdown"');
+				expect(html).toContain('placeholder="筛选提交说明"');
+				expect(html).toContain('id="manageReposBtn" title="管理仓库"');
+				expect(html.indexOf('id="manageReposBtn"')).toBeGreaterThan(
+					html.indexOf('id="toolbarBtns"')
+				);
+				expect(html).toContain('class="filterInfo" data-tooltip="精简：');
+			} finally {
+				vscode.env.language = "en";
+			}
 		});
 
 		it("Should get HTML when repositories exist", () => {
@@ -5209,6 +5243,9 @@ describe("GitGraphView", () => {
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 			expect(mockedWebviewPanel.panel.webview.html).toContain(
 				'<body class="preload" data-vscode-context='
+			);
+			expect(mockedWebviewPanel.panel.webview.html).toContain(
+				'id="manageReposBtn" title="Manage Repositories"'
 			);
 			expect(mockedWebviewPanel.panel.webview.html).toContain(
 				'<div id="bootLoader">Loading ...</div>'

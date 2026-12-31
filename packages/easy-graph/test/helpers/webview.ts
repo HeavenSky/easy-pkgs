@@ -14,7 +14,8 @@ const WEB_DIR = fileURLToPath(new URL("../../web", import.meta.url));
  * @param names The names of the functions.
  */
 export function loadWebviewFunctions<T extends string>(
-	names: ReadonlyArray<T>
+	names: ReadonlyArray<T>,
+	lang = "en"
 ): { [name in T]: (...args: any[]) => any } {
 	const files = readdirSync(WEB_DIR)
 		.filter(
@@ -45,7 +46,7 @@ export function loadWebviewFunctions<T extends string>(
 	const noop = () => {};
 	const sandbox: { [key: string]: unknown } = {
 		acquireVsCodeApi: () => ({ getState: () => null, setState: noop, postMessage: noop }),
-		document: { addEventListener: noop },
+		document: { documentElement: { lang }, addEventListener: noop },
 		window: { addEventListener: noop },
 		setTimeout: setTimeout,
 		clearTimeout: clearTimeout,

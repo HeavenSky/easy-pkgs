@@ -2,6 +2,7 @@
 	"extension.description": "在 VS Code 里以提交图查看仓库的全部分支，并直接在图上 rebase、merge、cherry-pick 或 reset。",
 	"category": "Easy Graph",
 	"command.view": "查看 Easy Graph（git log）",
+	"command.manageRepositories": "管理仓库...",
 	"command.addGitRepository": "添加 Git 仓库...",
 	"command.clearAvatarCache": "清除头像缓存",
 	"command.endAllWorkspaceCodeReviews": "结束工作区内的全部代码评审",

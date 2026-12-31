@@ -28,8 +28,9 @@ import {
 export const UNCOMMITTED = "*";
 // The revision of the index (staging area), as used by "git show :<path>"
 export const INDEX = "";
-export const UNABLE_TO_FIND_GIT_MSG =
-	'Unable to find a Git executable. Either: Set the Visual Studio Code Setting "git.path" to the path and filename of an existing Git executable, or install Git and restart Visual Studio Code.';
+export const UNABLE_TO_FIND_GIT_MSG = vscode.l10n.t(
+	'Unable to find a Git executable. Either: Set the Visual Studio Code Setting "git.path" to the path and filename of an existing Git executable, or install Git and restart Visual Studio Code.'
+);
 
 /* Path Manipulation */
 
@@ -294,8 +295,11 @@ export function archive(repo: string, ref: string, dataSource: DataSource): Then
 	return vscode.window
 		.showSaveDialog({
 			defaultUri: vscode.Uri.file(repo),
-			saveLabel: "Create Archive",
-			filters: { "TAR Archive": ["tar"], "ZIP Archive": ["zip"] },
+			saveLabel: vscode.l10n.t("Create Archive"),
+			filters: {
+				[vscode.l10n.t("TAR Archive")]: ["tar"],
+				[vscode.l10n.t("ZIP Archive")]: ["zip"],
+			},
 		})
 		.then(
 			uri => {
@@ -307,16 +311,18 @@ export function archive(repo: string, ref: string, dataSource: DataSource): Then
 						return dataSource.archive(repo, ref, uri.fsPath, extension);
 					} else {
 						return (
-							'Invalid file extension "*.' +
+							vscode.l10n.t('Invalid file extension "*.') +
 							extension +
-							'". The archive file must have a *.tar or *.zip extension.'
+							vscode.l10n.t(
+								'". The archive file must have a *.tar or *.zip extension.'
+							)
 						);
 					}
 				} else {
-					return "No file name was provided for the archive.";
+					return vscode.l10n.t("No file name was provided for the archive.");
 				}
 			},
-			() => "Visual Studio Code was unable to display the save dialog."
+			() => vscode.l10n.t("Visual Studio Code was unable to display the save dialog.")
 		);
 }
 
@@ -342,15 +348,18 @@ export function savePatch(
 	return vscode.window
 		.showSaveDialog({
 			defaultUri: vscode.Uri.file(path.join(repo, fileName)),
-			saveLabel: "Save Patch",
+			saveLabel: vscode.l10n.t("Save Patch"),
 			filters:
 				commitHashes.length === 1
-					? { "Mailbox Patch": ["patch"], "Git Diff": ["diff"] }
-					: { "Mailbox Patch": ["patch"] },
+					? {
+							[vscode.l10n.t("Mailbox Patch")]: ["patch"],
+							[vscode.l10n.t("Git Diff")]: ["diff"],
+						}
+					: { [vscode.l10n.t("Mailbox Patch")]: ["patch"] },
 		})
 		.then(
 			uri => (uri ? dataSource.savePatch(repo, commitHashes, uri.fsPath) : null),
-			() => "Visual Studio Code was unable to display the save dialog."
+			() => vscode.l10n.t("Visual Studio Code was unable to display the save dialog.")
 		);
 }
 
@@ -371,18 +380,21 @@ export function applyPatch(
 	return vscode.window
 		.showOpenDialog({
 			defaultUri: vscode.Uri.file(repo),
-			openLabel: "Apply Patch",
+			openLabel: vscode.l10n.t("Apply Patch"),
 			canSelectFiles: true,
 			canSelectFolders: false,
 			canSelectMany: false,
-			filters: { Patch: ["patch", "diff", "eml", "mbox"], "All Files": ["*"] },
+			filters: {
+				[vscode.l10n.t("Patch")]: ["patch", "diff", "eml", "mbox"],
+				[vscode.l10n.t("All Files")]: ["*"],
+			},
 		})
 		.then(
 			uris =>
 				uris && uris.length > 0
 					? dataSource.applyPatch(repo, uris[0].fsPath, mode, threeWay)
 					: null,
-			() => "Visual Studio Code was unable to display the open dialog."
+			() => vscode.l10n.t("Visual Studio Code was unable to display the open dialog.")
 		);
 }
 
@@ -405,7 +417,7 @@ export function copyFilePathToClipboard(repo: string, filePath: string, absolute
 export function copyToClipboard(text: string): Thenable<ErrorInfo> {
 	return vscode.env.clipboard.writeText(text).then(
 		() => null,
-		() => "Visual Studio Code was unable to write to the Clipboard."
+		() => vscode.l10n.t("Visual Studio Code was unable to write to the Clipboard.")
 	);
 }
 
@@ -512,7 +524,7 @@ export function createPullRequest(
 		(_, index) => urlFieldValues[parseInt(index) - 1]
 	);
 
-	return openExternalUrl(url, "Pull Request URL");
+	return openExternalUrl(url, vscode.l10n.t("Pull Request URL"));
 }
 
 /**
@@ -524,7 +536,10 @@ export function openExtensionSettings(): Thenable<ErrorInfo> {
 		.executeCommand("workbench.action.openSettings", "@ext:heavensky.easy-graph")
 		.then(
 			() => null,
-			() => "Visual Studio Code was unable to open the Easy Graph Extension Settings."
+			() =>
+				vscode.l10n.t(
+					"Visual Studio Code was unable to open the Easy Graph Extension Settings."
+				)
 		);
 }
 
@@ -534,8 +549,12 @@ export function openExtensionSettings(): Thenable<ErrorInfo> {
  * @param type The type of URL being opened (defaults to "External URL").
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export function openExternalUrl(url: string, type: string = "External URL"): Thenable<ErrorInfo> {
-	const getErrorMessage = () => "Visual Studio Code was unable to open the " + type + ": " + url;
+export function openExternalUrl(
+	url: string,
+	type: string = vscode.l10n.t("External URL")
+): Thenable<ErrorInfo> {
+	const getErrorMessage = () =>
+		vscode.l10n.t("Visual Studio Code was unable to open the ") + type + ": " + url;
 	try {
 		return vscode.env
 			.openExternal(vscode.Uri.parse(url))
@@ -584,10 +603,14 @@ export async function openFile(
 			})
 			.then(
 				() => null,
-				() => "Visual Studio Code was unable to open " + newFilePath + "."
+				() => vscode.l10n.t("Visual Studio Code was unable to open ") + newFilePath + "."
 			);
 	} else {
-		return "The file " + newFilePath + " doesn't currently exist in this repository.";
+		return (
+			vscode.l10n.t("The file ") +
+			newFilePath +
+			vscode.l10n.t(" doesn't currently exist in this repository.")
+		);
 	}
 }
 
@@ -612,27 +635,27 @@ export async function viewDiff(
 	dataSource: DataSource | null = null
 ): Promise<ErrorInfo> {
 	if (type !== GitFileStatus.Untracked) {
-		let abbrevFromHash = fromHash === INDEX ? "Index" : abbrevCommit(fromHash),
+		let abbrevFromHash = fromHash === INDEX ? vscode.l10n.t("Index") : abbrevCommit(fromHash),
 			abbrevToHash =
 				toHash === UNCOMMITTED
-					? "Present"
+					? vscode.l10n.t("Present")
 					: toHash === INDEX
-						? "Index"
+						? vscode.l10n.t("Index")
 						: abbrevCommit(toHash),
 			pathComponents = newFilePath.split("/");
 		let desc =
 			fromHash === toHash
 				? fromHash === UNCOMMITTED
-					? "Uncommitted"
+					? vscode.l10n.t("Uncommitted")
 					: type === GitFileStatus.Added
-						? "Added in " + abbrevToHash
+						? vscode.l10n.t("Added in ") + abbrevToHash
 						: type === GitFileStatus.Deleted
-							? "Deleted in " + abbrevToHash
+							? vscode.l10n.t("Deleted in ") + abbrevToHash
 							: abbrevFromHash + "^ ↔ " + abbrevToHash
 				: type === GitFileStatus.Added
-					? "Added between " + abbrevFromHash + " & " + abbrevToHash
+					? vscode.l10n.t("Added between ") + abbrevFromHash + " & " + abbrevToHash
 					: type === GitFileStatus.Deleted
-						? "Deleted between " + abbrevFromHash + " & " + abbrevToHash
+						? vscode.l10n.t("Deleted between ") + abbrevFromHash + " & " + abbrevToHash
 						: abbrevFromHash + " ↔ " + abbrevToHash;
 		let title = pathComponents[pathComponents.length - 1] + " (" + desc + ")";
 
@@ -653,7 +676,9 @@ export async function viewDiff(
 			.then(
 				() => null,
 				() =>
-					"Visual Studio Code was unable to load the diff editor for " + newFilePath + "."
+					vscode.l10n.t("Visual Studio Code was unable to load the diff editor for ") +
+					newFilePath +
+					"."
 			);
 	} else {
 		return openFile(repo, newFilePath);
@@ -734,10 +759,10 @@ export async function viewAllChanges(
 		}));
 		title =
 			uncommittedGroup === "staged"
-				? "Staged Changes"
+				? vscode.l10n.t("Staged Changes")
 				: uncommittedGroup === "unstaged"
-					? "Unstaged Changes"
-					: "Uncommitted Changes";
+					? vscode.l10n.t("Unstaged Changes")
+					: vscode.l10n.t("Uncommitted Changes");
 	} else if (fromHash === toHash && stash !== null) {
 		const [result, subject] = await Promise.all([
 			dataSource.getStashDetails(repo, toHash, stash),
@@ -758,7 +783,8 @@ export async function viewAllChanges(
 		title =
 			(stash.selector.startsWith("refs/")
 				? stash.selector.substring(5)
-				: "dropped stash " + abbrevCommit(toHash)) + (subject ? ": " + subject : "");
+				: vscode.l10n.t("dropped stash ") + abbrevCommit(toHash)) +
+			(subject ? ": " + subject : "");
 	} else if (fromHash === toHash) {
 		// The diff from the first parent ('~1' rather than '^', see DataSource.getCommitDetails), or of a root commit from the empty tree
 		const [result, subject] = await Promise.all([
@@ -783,9 +809,9 @@ export async function viewAllChanges(
 		title =
 			abbrevCommit(fromHash) +
 			" ↔ " +
-			(toHash === UNCOMMITTED ? "Present" : abbrevCommit(toHash));
+			(toHash === UNCOMMITTED ? vscode.l10n.t("Present") : abbrevCommit(toHash));
 	}
-	if (fileChanges.length === 0) return "There are no file changes to view.";
+	if (fileChanges.length === 0) return vscode.l10n.t("There are no file changes to view.");
 
 	// Each revision only needs to be resolved to a commit hash once, rather than for every file
 	const resolvedCommits = new Map<string, Promise<string | null>>();
@@ -829,8 +855,9 @@ export async function viewAllChanges(
 	return vscode.commands.executeCommand("vscode.changes", title, resources).then(
 		() => null,
 		error =>
-			'Visual Studio Code was unable to open the changes editor (the "vscode.changes" command): ' +
-			(error instanceof Error ? error.message : String(error))
+			vscode.l10n.t(
+				'Visual Studio Code was unable to open the changes editor (the "vscode.changes" command): '
+			) + (error instanceof Error ? error.message : String(error))
 	);
 }
 
@@ -965,9 +992,9 @@ export function viewFileAtRevision(repo: string, hash: string, filePath: string)
 		.then(
 			() => null,
 			() =>
-				"Visual Studio Code was unable to open " +
+				vscode.l10n.t("Visual Studio Code was unable to open ") +
 				filePath +
-				" at commit " +
+				vscode.l10n.t(" at commit ") +
 				abbrevCommit(hash) +
 				"."
 		);
@@ -988,7 +1015,7 @@ export function viewCommitPatch(repo: string, commitHash: string) {
 		.then(
 			() => null,
 			() =>
-				"Visual Studio Code was unable to open the patch of commit " +
+				vscode.l10n.t("Visual Studio Code was unable to open the patch of commit ") +
 				abbrevCommit(commitHash) +
 				"."
 		);
@@ -1012,7 +1039,7 @@ export async function browseFilesAtCommit(
 	} catch (errorMessage) {
 		return typeof errorMessage === "string"
 			? errorMessage
-			: "Unable to list the files of commit " + abbrevCommit(commitHash) + ".";
+			: vscode.l10n.t("Unable to list the files of commit ") + abbrevCommit(commitHash) + ".";
 	}
 	const filePath = await vscode.window.showQuickPick(files, {
 		placeHolder: vscode.l10n.t("Select a file to view at commit {0}", abbrevCommit(commitHash)),
@@ -1027,7 +1054,7 @@ export async function browseFilesAtCommit(
 export function viewScm(): Thenable<ErrorInfo> {
 	return vscode.commands.executeCommand("workbench.view.scm").then(
 		() => null,
-		() => "Visual Studio Code was unable to open the Source Control View."
+		() => vscode.l10n.t("Visual Studio Code was unable to open the Source Control View.")
 	);
 }
 
@@ -1414,7 +1441,7 @@ export async function getGitExecutableFromPaths(paths: string[]): Promise<GitExe
 			return await getGitExecutable(paths[i]);
 		} catch {}
 	}
-	throw new Error("None of the provided paths are a Git executable");
+	throw new Error(vscode.l10n.t("None of the provided paths are a Git executable"));
 }
 
 /* Version Handling / Requirements */
@@ -1493,12 +1520,14 @@ export function constructIncompatibleGitVersionMessage(
 	feature?: string
 ) {
 	return (
-		"A newer version of Git (>= " +
+		vscode.l10n.t("A newer version of Git (>= ") +
 		version +
-		") is required for " +
-		(feature ? feature : "this feature") +
+		vscode.l10n.t(") is required for ") +
+		(feature ? feature : vscode.l10n.t("this feature")) +
 		". Git " +
 		executable.version +
-		" is currently installed. Please install a newer version of Git to use this feature."
+		vscode.l10n.t(
+			" is currently installed. Please install a newer version of Git to use this feature."
+		)
 	);
 }

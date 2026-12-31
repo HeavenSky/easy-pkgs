@@ -2,6 +2,7 @@
 	"extension.description": "See every branch of your repository as a commit graph in VS Code, and rebase, merge, cherry-pick or reset right from it.",
 	"category": "Easy Graph",
 	"command.view": "View Easy Graph (git log)",
+	"command.manageRepositories": "Manage Repositories...",
 	"command.addGitRepository": "Add Git Repository...",
 	"command.clearAvatarCache": "Clear Avatar Cache",
 	"command.endAllWorkspaceCodeReviews": "End All Code Reviews in Workspace",

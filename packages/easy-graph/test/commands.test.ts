@@ -116,7 +116,7 @@ describe("CommandManager", () => {
 
 	it("Should construct a CommandManager, and be disposed", () => {
 		// Assert
-		expect(commandManager["disposables"]).toHaveLength(21);
+		expect(commandManager["disposables"]).toHaveLength(22);
 		expect(commandManager["gitExecutable"]).toStrictEqual({
 			path: "/path/to/git",
 			version: "2.25.0",
@@ -621,7 +621,7 @@ describe("CommandManager", () => {
 				expect(vscode.window.showOpenDialog).toHaveBeenCalledWith({
 					canSelectFiles: false,
 					canSelectFolders: true,
-					canSelectMany: false,
+					canSelectMany: true,
 				});
 				expect(spyOnIsPathInWorkspace).toHaveBeenCalledWith(
 					"/path/to/workspace-folder/repo"
@@ -659,7 +659,7 @@ describe("CommandManager", () => {
 				expect(vscode.window.showOpenDialog).toHaveBeenCalledWith({
 					canSelectFiles: false,
 					canSelectFolders: true,
-					canSelectMany: false,
+					canSelectMany: true,
 				});
 				expect(spyOnIsPathInWorkspace).toHaveBeenCalledWith(
 					"/path/to/workspace-folder/repo"
@@ -693,7 +693,7 @@ describe("CommandManager", () => {
 				expect(vscode.window.showOpenDialog).toHaveBeenCalledWith({
 					canSelectFiles: false,
 					canSelectFolders: true,
-					canSelectMany: false,
+					canSelectMany: true,
 				});
 				expect(spyOnIsPathInWorkspace).toHaveBeenCalledWith(
 					"/path/to/non-workspace-folder/repo"
@@ -720,7 +720,7 @@ describe("CommandManager", () => {
 				expect(vscode.window.showOpenDialog).toHaveBeenCalledWith({
 					canSelectFiles: false,
 					canSelectFolders: true,
-					canSelectMany: false,
+					canSelectMany: true,
 				});
 				expect(spyOnIsPathInWorkspace).not.toHaveBeenCalled();
 			});
@@ -741,7 +741,7 @@ describe("CommandManager", () => {
 				expect(vscode.window.showOpenDialog).toHaveBeenCalledWith({
 					canSelectFiles: false,
 					canSelectFolders: true,
-					canSelectMany: false,
+					canSelectMany: true,
 				});
 				expect(spyOnIsPathInWorkspace).not.toHaveBeenCalled();
 			});
@@ -768,12 +768,13 @@ describe("CommandManager", () => {
 	});
 
 	describe("easy-graph.removeGitRepository", () => {
-		let spyOnIgnoreRepo: MockInstance;
+		let spyOnHideRepos: MockInstance;
 		beforeAll(() => {
-			spyOnIgnoreRepo = vi.spyOn(repoManager, "ignoreRepo");
+			spyOnHideRepos = vi.spyOn(repoManager, "hideRepos");
+			vi.spyOn(repoManager, "getDisabledRepos").mockReturnValue({});
 		});
 
-		it("Should ignore the selected repository", async () => {
+		it("移除选中仓库而不禁用", async () => {
 			// Setup
 			const repos = {
 				"/path/to/repo2": mockRepoState({ name: "Custom Name", workspaceFolderIndex: 1 }),
@@ -783,7 +784,7 @@ describe("CommandManager", () => {
 			vscode.window.showQuickPick.mockResolvedValueOnce([
 				{ label: "repo1", description: "/path/to/repo1" },
 			]);
-			spyOnIgnoreRepo.mockReturnValueOnce(true);
+			spyOnHideRepos.mockReturnValueOnce(new Set(["/path/to/repo1"]));
 			vscode.window.showInformationMessage.mockResolvedValueOnce(null);
 			const spyOnGetSortedRepositoryPaths = vi.spyOn(utils, "getSortedRepositoryPaths");
 
@@ -807,6 +808,7 @@ describe("CommandManager", () => {
 					{
 						placeHolder: "Select the repositories to remove from Easy Graph:",
 						canPickMany: true,
+						matchOnDescription: true,
 					}
 				);
 				expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
@@ -815,7 +817,7 @@ describe("CommandManager", () => {
 			});
 		});
 
-		it("Should ignore all of the selected repositories", async () => {
+		it("一次移除选中的多个仓库", async () => {
 			// Setup
 			spyOnGetRepos.mockReturnValueOnce({
 				"/path/to/repo1": mockRepoState({ name: null, workspaceFolderIndex: 0 }),
@@ -825,8 +827,7 @@ describe("CommandManager", () => {
 				{ label: "repo1", description: "/path/to/repo1" },
 				{ label: "Custom Name", description: "/path/to/repo2" },
 			]);
-			spyOnIgnoreRepo.mockReturnValueOnce(true);
-			spyOnIgnoreRepo.mockReturnValueOnce(true);
+			spyOnHideRepos.mockReturnValueOnce(new Set(["/path/to/repo1", "/path/to/repo2"]));
 			vscode.window.showInformationMessage.mockResolvedValueOnce(null);
 
 			// Run
@@ -834,8 +835,10 @@ describe("CommandManager", () => {
 
 			// Assert
 			await waitForExpect(() => {
-				expect(spyOnIgnoreRepo).toHaveBeenCalledWith("/path/to/repo1");
-				expect(spyOnIgnoreRepo).toHaveBeenCalledWith("/path/to/repo2");
+				expect(spyOnHideRepos).toHaveBeenCalledWith(
+					["/path/to/repo1", "/path/to/repo2"],
+					"remove"
+				);
 				expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
 					'The repositories "repo1", "Custom Name" were removed from Easy Graph.'
 				);
@@ -851,7 +854,7 @@ describe("CommandManager", () => {
 			vscode.window.showQuickPick.mockResolvedValueOnce([
 				{ label: "repo1", description: "/path/to/repo1" },
 			]);
-			spyOnIgnoreRepo.mockReturnValueOnce(false);
+			spyOnHideRepos.mockReturnValueOnce(new Set());
 			vscode.window.showErrorMessage.mockResolvedValueOnce(null);
 
 			// Run
@@ -870,6 +873,7 @@ describe("CommandManager", () => {
 					{
 						placeHolder: "Select the repositories to remove from Easy Graph:",
 						canPickMany: true,
+						matchOnDescription: true,
 					}
 				);
 				expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
@@ -878,7 +882,7 @@ describe("CommandManager", () => {
 			});
 		});
 
-		it("Shouldn't attempt to ignore a repository if none was selected", async () => {
+		it("没有选择时不移除仓库", async () => {
 			// Setup
 			spyOnGetRepos.mockReturnValueOnce({
 				"/path/to/repo1": mockRepoState({ name: null, workspaceFolderIndex: 0 }),
@@ -902,9 +906,10 @@ describe("CommandManager", () => {
 					{
 						placeHolder: "Select the repositories to remove from Easy Graph:",
 						canPickMany: true,
+						matchOnDescription: true,
 					}
 				);
-				expect(spyOnIgnoreRepo).not.toHaveBeenCalled();
+				expect(spyOnHideRepos).not.toHaveBeenCalled();
 			});
 		});
 
@@ -932,6 +937,7 @@ describe("CommandManager", () => {
 					{
 						placeHolder: "Select the repositories to remove from Easy Graph:",
 						canPickMany: true,
+						matchOnDescription: true,
 					}
 				);
 			});
@@ -954,6 +960,65 @@ describe("CommandManager", () => {
 					utils.UNABLE_TO_FIND_GIT_MSG
 				);
 			});
+		});
+	});
+
+	describe("easy-graph.manageRepositories", () => {
+		it("在同一弹窗按路径区分同名仓库，支持批量启用和逐行禁用", async () => {
+			const paths = ["/a/demo", "/b/demo"];
+			const repos = Object.fromEntries(paths.map(path => [path, mockRepoState()]));
+			spyOnGetRepos
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce(repos)
+				.mockReturnValueOnce(repos);
+			vi.spyOn(repoManager, "getDisabledRepos")
+				.mockReturnValueOnce(repos)
+				.mockReturnValue({});
+			const register = vi
+				.spyOn(repoManager, "registerRepos")
+				.mockResolvedValueOnce({ added: 2, errors: [] });
+			const hide = vi.spyOn(repoManager, "hideRepos").mockReturnValue(new Set([paths[0]]));
+			const picker = {
+				items: [] as { path: string; buttons: unknown[] }[],
+				selectedItems: [] as unknown[],
+				buttons: [] as unknown[],
+				onDidTriggerButton: vi.fn(),
+				onDidTriggerItemButton: vi.fn(),
+				onDidAccept: vi.fn(),
+				onDidHide: vi.fn(),
+				show: vi.fn(),
+			};
+			vscode.window.createQuickPick.mockReturnValueOnce(picker);
+			vscode.window.showInformationMessage.mockResolvedValueOnce(null);
+			vscode.commands.executeCommand("easy-graph.manageRepositories");
+			expect(picker.show).toHaveBeenCalledOnce();
+			expect(picker.items.map(row => row.path)).toEqual(paths);
+			picker.selectedItems = picker.items;
+			await picker.onDidTriggerButton.mock.calls[0][0](picker.buttons[1]);
+			expect(register).toHaveBeenCalledWith(paths, true);
+			const item = picker.items[0];
+			await picker.onDidTriggerItemButton.mock.calls[0][0]({ item, button: item.buttons[0] });
+			expect(hide).toHaveBeenCalledWith([paths[0]], "disable");
+			expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+		});
+
+		it("一次添加多个仓库时只注册工作区内的路径", async () => {
+			const paths = ["/a", "/b", "/outside"];
+			vscode.window.showOpenDialog.mockResolvedValueOnce(paths.map(p => vscode.Uri.file(p)));
+			vi.spyOn(utils, "isPathInWorkspace")
+				.mockReturnValueOnce(true)
+				.mockReturnValueOnce(true)
+				.mockReturnValueOnce(false);
+			const register = vi
+				.spyOn(repoManager, "registerRepos")
+				.mockResolvedValueOnce({ added: 2, errors: [] });
+			vscode.window.showErrorMessage.mockResolvedValueOnce(null);
+			vscode.window.showInformationMessage.mockResolvedValueOnce(null);
+			vscode.commands.executeCommand("easy-graph.addGitRepository");
+			await waitForExpect(() => expect(register).toHaveBeenCalledWith(["/a", "/b"], false));
+			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+				expect.stringContaining("/outside")
+			);
 		});
 	});
 

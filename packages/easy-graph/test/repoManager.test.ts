@@ -972,76 +972,60 @@ describe("RepoManager", () => {
 		});
 	});
 
-	describe("ignoreRepo", () => {
-		it("Should ignore the repository and return TRUE, when the repository is known", async () => {
-			// Setup
-			mockRepositoryWithNoSubmodules();
-			const repoManager = await constructRepoManagerAndWaitUntilStarted(
-				["/path/to/workspace-folder1"],
-				["/path/to/workspace-folder1"]
+	describe("仓库管理", () => {
+		it("批量禁用只刷新一次, 重启后扫描跳过禁用仓库, 启用恢复原设置", async () => {
+			const paths = ["/a/demo", "/b/demo"];
+			const repos = Object.fromEntries(
+				paths.map(path => [path, mockRepoState({ name: path })])
 			);
+			paths.forEach(() => mockRepositoryWithNoSubmodules());
+			const manager = await constructRepoManagerAndWaitUntilStarted(paths, repos);
+			const events: RepoChangeEvent[] = [];
+			manager.onDidChangeRepos(event => events.push(event));
+			expect(manager.hideRepos([...paths, paths[0]], "disable")).toEqual(new Set(paths));
+			expect(spyOnSetIgnoredRepos).toHaveBeenLastCalledWith(paths);
+			expect(manager.getRepos()).toStrictEqual({});
+			expect(events).toStrictEqual([{ repos: {}, numRepos: 0, loadRepo: null }]);
+			const saved = spyOnSaveRepos.mock.lastCall![0];
+			expect(saved[paths[0]].name).toBe(paths[0]);
+			manager.dispose();
 
-			const onDidChangeReposEvents: RepoChangeEvent[] = [];
-			repoManager.onDidChangeRepos(event => onDidChangeReposEvents.push(event));
-
-			// Run
-			const result = repoManager.ignoreRepo("/path/to/workspace-folder1");
-
-			// Assert
-			expect(result).toBe(true);
-			expect(spyOnSetIgnoredRepos).toHaveBeenCalledWith(["/path/to/workspace-folder1"]);
-			expect(repoManager.getRepos()).toStrictEqual({});
-			expect(onDidChangeReposEvents).toStrictEqual([
-				{ repos: {}, numRepos: 0, loadRepo: null },
-			]);
-
-			// Teardown
-			repoManager.dispose();
+			spyOnLog.mockClear();
+			paths.forEach(() => mockRepository());
+			const restored = await constructRepoManagerAndWaitUntilStarted(paths, saved, paths);
+			expect(restored.getRepos()).toStrictEqual({});
+			expect(Object.keys(restored.getDisabledRepos())).toEqual(paths);
+			paths.forEach(() => mockRepositoryWithNoSubmodules());
+			expect(await restored.registerRepos(paths, true)).toEqual({ added: 2, errors: [] });
+			expect(restored.getRepos()).toEqual(saved);
+			expect(spyOnSetIgnoredRepos).toHaveBeenLastCalledWith([]);
+			restored.dispose();
 		});
 
-		it("Should ignore the repository and return TRUE, when the repository is known (without creating duplicates in the list of ignored repositories)", async () => {
-			// Setup
+		it("移除不阻止下次扫描, 未知仓库不产生变更", async () => {
+			const path = "/demo";
 			mockRepositoryWithNoSubmodules();
-			const repoManager = await constructRepoManagerAndWaitUntilStarted(
-				["/path/to/workspace-folder1"],
-				["/path/to/workspace-folder1"],
-				["/path/to/workspace-folder1"]
-			);
-
-			const onDidChangeReposEvents: RepoChangeEvent[] = [];
-			repoManager.onDidChangeRepos(event => onDidChangeReposEvents.push(event));
-
-			// Run
-			const result = repoManager.ignoreRepo("/path/to/workspace-folder1");
-
-			// Assert
-			expect(result).toBe(true);
-			expect(spyOnSetIgnoredRepos).toHaveBeenCalledWith(["/path/to/workspace-folder1"]);
-			expect(repoManager.getRepos()).toStrictEqual({});
-			expect(onDidChangeReposEvents).toStrictEqual([
-				{ repos: {}, numRepos: 0, loadRepo: null },
-			]);
-
-			// Teardown
-			repoManager.dispose();
+			const manager = await constructRepoManagerAndWaitUntilStarted([path], [path]);
+			expect(manager.hideRepos(["/unknown"], "disable").size).toBe(0);
+			expect(manager.hideRepos([path], "remove")).toEqual(new Set([path]));
+			expect(manager.getRepos()).toStrictEqual({});
+			expect(manager.getDisabledRepos()).toStrictEqual({});
+			mockRepositoryWithNoSubmodules();
+			expect(await manager.searchWorkspaceForRepos()).toBe(true);
+			expect(manager.isKnownRepo(path)).toBe(true);
+			manager.dispose();
 		});
 
-		it("Should return FALSE, when the repository is unknown", async () => {
-			// Setup
-			mockDirectoryThatsNotRepository();
-			const repoManager = await constructRepoManagerAndWaitUntilStarted(
-				["/path/to/workspace-folder1"],
-				[]
-			);
-
-			// Run
-			const result = repoManager.ignoreRepo("/path/to/workspace-folder1");
-
-			// Assert
-			expect(result).toBe(false);
-
-			// Teardown
-			repoManager.dispose();
+		it("旧版忽略记录可移除, 无效目录启用失败时不能误加父仓库", async () => {
+			const path = "/repo/child";
+			const manager = await constructRepoManagerAndWaitUntilStarted([], [], [path]);
+			mockRepository(() => "/repo");
+			const result = await manager.registerRepos([path], true);
+			expect(result.errors).toHaveLength(1);
+			expect(manager.getNumRepos()).toBe(0);
+			expect(manager.hideRepos([path], "remove")).toEqual(new Set([path]));
+			expect(spyOnSetIgnoredRepos).toHaveBeenLastCalledWith([]);
+			manager.dispose();
 		});
 	});
 

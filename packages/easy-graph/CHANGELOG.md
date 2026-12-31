@@ -4,6 +4,28 @@
 
 Upgrading from Git Graph? Start with [Before you switch](#before-you-switch).
 
+## v0.0.5 2026-12-31 Bilingual graph and repository management
+
+### Upgrade notes
+
+- **Remove** now clears the repository's view settings and allows future scans to find it again. Choose **Disable** to keep a repository hidden and retain its settings. Repositories removed in earlier versions appear as disabled. Neither action deletes files.
+- The panel tab is hidden by default. Run **Easy Graph: View Easy Graph in Panel** to open it, or set `easy-graph.viewLocation` to `panel` to use it by default.
+
+### Added
+
+- The graph, menus, dialogs and tooltips now follow the VS Code display language, with Simplified Chinese for Chinese locales and English otherwise.
+- [Manage Repositories](./docs/setup.md#manage-repositories) lets you search by name or path, add folders, enable, disable or remove multiple repositories, and rescan the workspace from one list.
+
+### Changed
+
+- Narrower filters leave more room for the graph. Hover over the question marks for details about paths, message search, display options and commit sources.
+- The commit details toolbar now opens **View All Changes in VS Code**. If you use an external directory diff tool, right-click a changed file to open it.
+- Code reviews show a reviewed-file count and mark each file as pending or reviewed.
+
+### Fixed
+
+- A failed attempt to open a file or diff no longer counts the file as reviewed. Late responses from a previous review no longer advance the current one.
+
 ## v0.0.4 2026-11-30 Safer Git operations
 
 ### Changed

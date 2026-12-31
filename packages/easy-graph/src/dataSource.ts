@@ -555,7 +555,7 @@ export class DataSource extends Disposable {
 			})
 			.catch(errorMessage => {
 				this.logger.logError(
-					'Unable to find the dangling commits of the repository "' +
+					vscode.l10n.t('Unable to find the dangling commits of the repository "') +
 						repo +
 						'": ' +
 						errorMessage
@@ -945,7 +945,10 @@ export class DataSource extends Disposable {
 									author: "*",
 									email: "",
 									date: Math.round(new Date().getTime() / 1000),
-									message: "Uncommitted Changes (" + numUncommittedChanges + ")",
+									message:
+										vscode.l10n.t("Uncommitted Changes (") +
+										numUncommittedChanges +
+										")",
 								});
 							}
 							break;
@@ -1300,7 +1303,9 @@ export class DataSource extends Disposable {
 					config: null,
 					error:
 						errorMessage ||
-						"An unexpected error occurred while spawning the Git child process.",
+						vscode.l10n.t(
+							"An unexpected error occurred while spawning the Git child process."
+						),
 				};
 			});
 	}
@@ -1635,7 +1640,7 @@ export class DataSource extends Disposable {
 		requireMailbox = false
 	): Promise<{ patch: string | null; error: ErrorInfo }> {
 		if (!COMMIT_HASH_REGEXP.test(commitHash)) {
-			return { patch: null, error: "Invalid commit hash." };
+			return { patch: null, error: vscode.l10n.t("Invalid commit hash.") };
 		}
 		try {
 			let patch = await this.spawnGit(
@@ -1658,9 +1663,11 @@ export class DataSource extends Disposable {
 					return {
 						patch: null,
 						error:
-							"Commit " +
+							vscode.l10n.t("Commit ") +
 							abbrevCommit(commitHash) +
-							" cannot be exported as a mailbox patch. Choose Git Diff to save a plain diff.",
+							vscode.l10n.t(
+								" cannot be exported as a mailbox patch. Choose Git Diff to save a plain diff."
+							),
 					};
 				patch = await this.spawnGit(
 					[
@@ -1695,12 +1702,14 @@ export class DataSource extends Disposable {
 		commitHashes: ReadonlyArray<string>,
 		filePath: string
 	): Promise<ErrorInfo> {
-		if (commitHashes.length === 0) return "Select a commit before saving a patch.";
+		if (commitHashes.length === 0)
+			return vscode.l10n.t("Select a commit before saving a patch.");
 		const patches: string[] = [];
 		if (filePath.toLowerCase().endsWith(".diff")) {
-			if (commitHashes.length !== 1) return "Select one commit to save a Git diff.";
+			if (commitHashes.length !== 1)
+				return vscode.l10n.t("Select one commit to save a Git diff.");
 			const hash = commitHashes[0];
-			if (!COMMIT_HASH_REGEXP.test(hash)) return "Invalid commit hash.";
+			if (!COMMIT_HASH_REGEXP.test(hash)) return vscode.l10n.t("Invalid commit hash.");
 			try {
 				const diff = await this.spawnGit(
 					[
@@ -1719,7 +1728,7 @@ export class DataSource extends Disposable {
 					repo,
 					stdout => stdout
 				);
-				if (diff === "") return "The selected commit has no diff to save.";
+				if (diff === "") return vscode.l10n.t("The selected commit has no diff to save.");
 				patches.push(diff);
 			} catch (error) {
 				return String(error);
@@ -1737,7 +1746,7 @@ export class DataSource extends Disposable {
 			return null;
 		} catch (error) {
 			return (
-				'Unable to write the patch file "' +
+				vscode.l10n.t('Unable to write the patch file "') +
 				filePath +
 				'": ' +
 				(error instanceof Error ? error.message : String(error))
@@ -1760,7 +1769,9 @@ export class DataSource extends Disposable {
 		threeWay: boolean
 	): Promise<ErrorInfo> {
 		if (mode === "apply" && threeWay) {
-			return "Three-way application requires the index. Select the Working Tree & Index or Mailbox mode.";
+			return vscode.l10n.t(
+				"Three-way application requires the index. Select the Working Tree & Index or Mailbox mode."
+			);
 		}
 		let amStatePath: string | null = null;
 		if (mode === "am") {
@@ -1771,7 +1782,9 @@ export class DataSource extends Disposable {
 					stdout => path.resolve(repo, stdout.replace(/\r?\n$/, ""))
 				);
 				if (await gitStateExists(amStatePath)) {
-					return "A patch or rebase operation is already in progress. Finish or abort it before applying a patch.";
+					return vscode.l10n.t(
+						"A patch or rebase operation is already in progress. Finish or abort it before applying a patch."
+					);
 				}
 			} catch (error) {
 				return String(error);
@@ -1801,14 +1814,19 @@ export class DataSource extends Disposable {
 					return (
 						error +
 						(abortError === null
-							? "\n\nThe patch operation was rolled back."
-							: "\n\nUnable to roll back the patch operation: " + abortError)
+							? "\n\n" + vscode.l10n.t("The patch operation was rolled back.")
+							: "\n\n" +
+								vscode.l10n.t("Unable to roll back the patch operation: ") +
+								abortError)
 					);
 				}
 			} catch (stateError) {
 				return (
 					error +
-					"\n\nUnable to determine whether the patch operation can be rolled back: " +
+					"\n\n" +
+					vscode.l10n.t(
+						"Unable to determine whether the patch operation can be rolled back: "
+					) +
 					String(stateError)
 				);
 			}
@@ -1829,17 +1847,23 @@ export class DataSource extends Disposable {
 		if (commitHashes.length < 2 || commitHashes.some(hash => !COMMIT_HASH_REGEXP.test(hash))) {
 			return Promise.resolve({
 				mergeBase: null,
-				error: "At least two valid commits are required.",
+				error: vscode.l10n.t("At least two valid commits are required."),
 			});
 		}
 		return this.spawnGit(["merge-base", ...commitHashes], repo, stdout => stdout.trim()).then(
 			mergeBase =>
 				mergeBase !== ""
 					? { mergeBase: mergeBase, error: null }
-					: { mergeBase: null, error: "The commits don't have a common ancestor." },
+					: {
+							mergeBase: null,
+							error: vscode.l10n.t("The commits don't have a common ancestor."),
+						},
 			(error: string) => ({
 				mergeBase: null,
-				error: error !== "" ? error : "The commits don't have a common ancestor.",
+				error:
+					error !== ""
+						? error
+						: vscode.l10n.t("The commits don't have a common ancestor."),
 			})
 		);
 	}
@@ -1857,7 +1881,10 @@ export class DataSource extends Disposable {
 		toHash: string
 	): Promise<{ subjects: string | null; error: ErrorInfo }> {
 		if (!COMMIT_HASH_REGEXP.test(fromHash) || !COMMIT_HASH_REGEXP.test(toHash)) {
-			return Promise.resolve({ subjects: null, error: "Invalid commit hash." });
+			return Promise.resolve({
+				subjects: null,
+				error: vscode.l10n.t("Invalid commit hash."),
+			});
 		}
 		return this.spawnGit(
 			[
@@ -1955,7 +1982,7 @@ export class DataSource extends Disposable {
 	public async deleteBackups(repo: string, refs: ReadonlyArray<string>): Promise<ErrorInfo> {
 		for (const ref of refs) {
 			if (!ref.startsWith(BACKUP_REF_PREFIX)) {
-				return 'Invalid backup reference "' + ref + '".';
+				return vscode.l10n.t('Invalid backup reference "') + ref + '".';
 			}
 			const error = await this.runGitCommand(["update-ref", "-d", ref], repo);
 			if (error !== null) {
@@ -1973,7 +2000,7 @@ export class DataSource extends Disposable {
 	 */
 	public async restoreBackup(repo: string, ref: string): Promise<ErrorInfo> {
 		if (!ref.startsWith(BACKUP_REF_PREFIX)) {
-			return 'Invalid backup reference "' + ref + '".';
+			return vscode.l10n.t('Invalid backup reference "') + ref + '".';
 		}
 		if (getConfig().backupBeforeDangerousActions)
 			await this.backupBeforeDangerousAction(repo, "HEAD", "restore");
@@ -1994,7 +2021,7 @@ export class DataSource extends Disposable {
 			stdout.split(EOL_REGEX).filter(remote => remote !== "")
 		).catch(() => <string[]>[]);
 		if (remotes.length === 0) {
-			return { url: null, error: "The repository has no remotes." };
+			return { url: null, error: vscode.l10n.t("The repository has no remotes.") };
 		}
 		const upstreamRemote = await this.spawnGit(
 			["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
@@ -2011,7 +2038,9 @@ export class DataSource extends Disposable {
 			: {
 					url: null,
 					error:
-						'Unable to construct a web URL from the URL of the remote "' +
+						vscode.l10n.t(
+							'Unable to construct a web URL from the URL of the remote "'
+						) +
 						remote +
 						'"' +
 						(remoteUrl !== null ? ": " + remoteUrl : "") +
@@ -2080,7 +2109,7 @@ export class DataSource extends Disposable {
 				error: constructIncompatibleGitVersionMessage(
 					this.gitExecutable,
 					GitVersionRequirement.TagDetails,
-					"retrieving Tag Details"
+					vscode.l10n.t("retrieving Tag Details")
 				),
 			});
 		}
@@ -2103,7 +2132,8 @@ export class DataSource extends Disposable {
 			repo,
 			stdout => {
 				const data = stdout.split(GIT_LOG_SEPARATOR);
-				if (data.length < 6) throw new Error("The selected tag no longer exists.");
+				if (data.length < 6)
+					throw new Error(vscode.l10n.t("The selected tag no longer exists."));
 				return {
 					hash: data[0],
 					taggerName: data[1],
@@ -2452,8 +2482,10 @@ export class DataSource extends Disposable {
 		if (pruneTags === true) {
 			if (prune === false) {
 				return Promise.resolve(
-					"In order to Prune Tags, pruning must also be enabled when fetching from " +
-						(remote !== null ? "a remote" : "remote(s)") +
+					vscode.l10n.t(
+						"In order to Prune Tags, pruning must also be enabled when fetching from "
+					) +
+						(remote !== null ? vscode.l10n.t("a remote") : "remote(s)") +
 						"."
 				);
 			} else if (
@@ -2467,7 +2499,7 @@ export class DataSource extends Disposable {
 					constructIncompatibleGitVersionMessage(
 						this.gitExecutable,
 						GitVersionRequirement.FetchAndPruneTags,
-						"pruning tags when fetching"
+						vscode.l10n.t("pruning tags when fetching")
 					)
 				);
 			}
@@ -2530,7 +2562,11 @@ export class DataSource extends Disposable {
 		skipHooks: boolean
 	): Promise<ErrorInfo[]> {
 		if (remotes.length === 0) {
-			return ["No remote(s) were specified to push the branch " + branchName + " to."];
+			return [
+				vscode.l10n.t("No remote(s) were specified to push the branch ") +
+					branchName +
+					vscode.l10n.t(" to."),
+			];
 		}
 
 		const results: ErrorInfo[] = [];
@@ -2568,10 +2604,10 @@ export class DataSource extends Disposable {
 		force: boolean
 	): Promise<ErrorInfo> {
 		if (!COMMIT_HASH_REGEXP.test(commitHash)) {
-			return "Invalid commit hash.";
+			return vscode.l10n.t("Invalid commit hash.");
 		}
 		if (remote.startsWith("-") || branchName === "" || branchName.startsWith("-")) {
-			return "Invalid remote or branch name.";
+			return vscode.l10n.t("Invalid remote or branch name.");
 		}
 		if (force) {
 			if (getConfig().backupBeforeDangerousActions)
@@ -2606,7 +2642,11 @@ export class DataSource extends Disposable {
 		force: boolean = false
 	): Promise<ErrorInfo[]> {
 		if (remotes.length === 0) {
-			return ["No remote(s) were specified to push the tag " + tagName + " to."];
+			return [
+				vscode.l10n.t("No remote(s) were specified to push the tag ") +
+					tagName +
+					vscode.l10n.t(" to."),
+			];
 		}
 
 		if (!skipRemoteCheck) {
@@ -2967,7 +3007,9 @@ export class DataSource extends Disposable {
 				!FULL_COMMIT_HASH_REGEXP.test(nativeRebaseTarget.head) ||
 				!FULL_COMMIT_HASH_REGEXP.test(nativeRebaseTarget.onto))
 		) {
-			return "The merge-topology preview is invalid. Open it again before rebasing.";
+			return vscode.l10n.t(
+				"The merge-topology preview is invalid. Open it again before rebasing."
+			);
 		}
 		const backup = getConfig().backupBeforeDangerousActions;
 		if (backup && nativeRebaseTarget === undefined)
@@ -2982,7 +3024,7 @@ export class DataSource extends Disposable {
 						? obj
 						: null;
 			if (target === null) {
-				return 'Unable to resolve "' + obj + '" to a commit.';
+				return vscode.l10n.t('Unable to resolve "') + obj + vscode.l10n.t('" to a commit.');
 			}
 			if (nativeRebaseTarget !== undefined) {
 				const inProgressError = await this.getOperationInProgressError(repo).catch(String);
@@ -2991,7 +3033,9 @@ export class DataSource extends Disposable {
 					target !== nativeRebaseTarget.onto ||
 					(await this.resolveCommit(repo, "HEAD")) !== nativeRebaseTarget.head
 				) {
-					return "HEAD or the rebase target changed. Open the preview again before rebasing.";
+					return vscode.l10n.t(
+						"HEAD or the rebase target changed. Open the preview again before rebasing."
+					);
 				}
 				if (backup)
 					await this.backupBeforeDangerousAction(repo, nativeRebaseTarget.head, "rebase");
@@ -3048,9 +3092,9 @@ export class DataSource extends Disposable {
 			upstreamHash = await this.resolveCommit(repo, upstream);
 		if (newBaseHash === null || upstreamHash === null) {
 			return (
-				'Unable to resolve "' +
+				vscode.l10n.t('Unable to resolve "') +
 				(newBaseHash === null ? newBase : upstream) +
-				'" to a commit.'
+				vscode.l10n.t('" to a commit.')
 			);
 		}
 		if (getConfig().backupBeforeDangerousActions)
@@ -3079,7 +3123,9 @@ export class DataSource extends Disposable {
 			() => false
 		).catch(() => true);
 		if (!hasStagedChanges) {
-			return "There are no staged changes. Stage the changes that should be combined with the commit first.";
+			return vscode.l10n.t(
+				"There are no staged changes. Stage the changes that should be combined with the commit first."
+			);
 		}
 		const args = ["commit", (squash ? "--squash=" : "--fixup=") + commitHash];
 		if (squash) {
@@ -3117,7 +3163,9 @@ export class DataSource extends Disposable {
 			if (hasLocalChanges) {
 				return {
 					items: null,
-					error: "The repository has uncommitted changes. Please commit or stash them before rebasing.",
+					error: vscode.l10n.t(
+						"The repository has uncommitted changes. Please commit or stash them before rebasing."
+					),
 				};
 			}
 			const [head, onto] = await Promise.all([
@@ -3125,7 +3173,10 @@ export class DataSource extends Disposable {
 				this.resolveCommit(repo, rebaseTargetRef(obj, actionOn)),
 			]);
 			if (head === null || onto === null)
-				return { items: null, error: "Unable to resolve HEAD or the rebase target." };
+				return {
+					items: null,
+					error: vscode.l10n.t("Unable to resolve HEAD or the rebase target."),
+				};
 			if (await this.hasRebaseMergeCommits(repo, { head, onto })) {
 				return { items: null, nativeRebaseTarget: { head, onto }, error: null };
 			}
@@ -3200,7 +3251,9 @@ export class DataSource extends Disposable {
 					!allowedActions.has(entry.action) || !FULL_COMMIT_HASH_REGEXP.test(entry.hash)
 			)
 		) {
-			return "The rebase preview is missing or invalid. Open it again before rebasing.";
+			return vscode.l10n.t(
+				"The rebase preview is missing or invalid. Open it again before rebasing."
+			);
 		}
 		const selected = new Set(entries.map(entry => entry.hash));
 		if (
@@ -3208,21 +3261,25 @@ export class DataSource extends Disposable {
 			new Set(preview.commits).size !== preview.commits.length ||
 			preview.commits.some(hash => !selected.has(hash))
 		) {
-			return "The edited list does not match the rebase preview.";
+			return vscode.l10n.t("The edited list does not match the rebase preview.");
 		}
 		const [head, onto] = await Promise.all([
 			this.resolveCommit(repo, "HEAD"),
 			this.resolveCommit(repo, rebaseTargetRef(obj, actionOn)),
 		]);
 		if (head !== preview.head || onto !== preview.onto) {
-			return "HEAD or the rebase target changed. Open the preview again before rebasing.";
+			return vscode.l10n.t(
+				"HEAD or the rebase target changed. Open the preview again before rebasing."
+			);
 		}
 		const inProgressError = await this.getOperationInProgressError(repo).catch(String);
 		if (inProgressError !== null) return inProgressError;
 
 		try {
 			if (await this.hasRebaseMergeCommits(repo, preview)) {
-				return "This range contains merge commits. Open a new rebase preview to continue in Git’s terminal editor.";
+				return vscode.l10n.t(
+					"This range contains merge commits. Open a new rebase preview to continue in Git’s terminal editor."
+				);
 			}
 		} catch (error) {
 			return String(error);
@@ -3230,7 +3287,9 @@ export class DataSource extends Disposable {
 
 		const sequenceEditor = checkedRebaseTodoEditor(this.gitExecutable.path, preview, entries);
 		if (sequenceEditor.length > 30000) {
-			return "The rebase todo is too large for the graph editor. Use Git’s interactive rebase in the terminal.";
+			return vscode.l10n.t(
+				"The rebase todo is too large for the graph editor. Use Git’s interactive rebase in the terminal."
+			);
 		}
 		if (getConfig().backupBeforeDangerousActions)
 			await this.backupBeforeDangerousAction(repo, head, "rebase");
@@ -3309,7 +3368,7 @@ export class DataSource extends Disposable {
 		action: GitOperationAction
 	): Promise<ErrorInfo> {
 		if (action === "skip" && operation === "merge") {
-			return Promise.resolve("A merge can't be skipped.");
+			return Promise.resolve(vscode.l10n.t("A merge can't be skipped."));
 		}
 		// Continuing can create commits, keep the prepared commit messages instead of waiting for an editor (that can't be shown)
 		return this.runGitCommandWithEnv([operation, "--" + action], repo, { GIT_EDITOR: "true" });
@@ -3323,9 +3382,8 @@ export class DataSource extends Disposable {
 	private async getOperationInProgressError(repo: string): Promise<ErrorInfo> {
 		const operation = await this.getOperationInProgress(repo);
 		return operation !== null
-			? "A " +
-					operation +
-					" is in progress. Please complete or abort it first (git " +
+			? vscode.l10n.t("A {0}", operation) +
+					vscode.l10n.t(" is in progress. Please complete or abort it first (git ") +
 					operation +
 					" --continue / --abort)."
 			: null;
@@ -3447,7 +3505,7 @@ export class DataSource extends Disposable {
 		commitHash: string,
 		backup: boolean = true
 	): Promise<ErrorInfo> {
-		if (!FULL_COMMIT_HASH_REGEXP.test(commitHash)) return "Invalid commit hash.";
+		if (!FULL_COMMIT_HASH_REGEXP.test(commitHash)) return vscode.l10n.t("Invalid commit hash.");
 		const range = await this.getLinearHistoryContaining(repo, [commitHash]);
 		if (typeof range === "string") return range;
 		const inProgressError = await this.getOperationInProgressError(repo).catch(String);
@@ -3455,7 +3513,9 @@ export class DataSource extends Disposable {
 
 		const drop = async () => {
 			if ((await this.resolveCommit(repo, "HEAD")) !== range.head)
-				return "HEAD changed. Refresh the graph and select the commit again.";
+				return vscode.l10n.t(
+					"HEAD changed. Refresh the graph and select the commit again."
+				);
 			const args = ["rebase"];
 			args.push(...getSignArgs(repo));
 			args.push("--onto", range.base, commitHash);
@@ -3473,9 +3533,9 @@ export class DataSource extends Disposable {
 	 */
 	public async dropCommits(repo: string, commits: ReadonlyArray<string>): Promise<ErrorInfo> {
 		if (commits.length === 0) {
-			return "No commits selected for dropping.";
+			return vscode.l10n.t("No commits selected for dropping.");
 		} else if (commits.some(hash => !FULL_COMMIT_HASH_REGEXP.test(hash))) {
-			return "Invalid commit hash.";
+			return vscode.l10n.t("Invalid commit hash.");
 		} else if (commits.length === 1) {
 			return this.dropCommit(repo, commits[0]);
 		}
@@ -3496,7 +3556,9 @@ export class DataSource extends Disposable {
 		args.push(range.base);
 		return this.withBackup(repo, "HEAD", "drop", async () => {
 			if ((await this.resolveCommit(repo, "HEAD")) !== range.head)
-				return "HEAD changed. Refresh the graph and select the commits again.";
+				return vscode.l10n.t(
+					"HEAD changed. Refresh the graph and select the commits again."
+				);
 			return this.runGitCommandWithEnv(args, repo, {
 				GIT_SEQUENCE_EDITOR: rebaseTodoActionEditor("drop", commits),
 				GIT_EDITOR: "true",
@@ -3519,25 +3581,29 @@ export class DataSource extends Disposable {
 		noVerify: boolean
 	): Promise<ErrorInfo> {
 		if (commits.length < 2) {
-			return "At least 2 commits are required for squashing.";
+			return vscode.l10n.t("At least 2 commits are required for squashing.");
 		}
 
 		// Everything after the parent of the oldest commit ends up in the squashed commit, so the commits must form an unbroken chain from HEAD
 		const head = await this.resolveCommit(repo, "HEAD");
 		if (head === null || head !== commits[0]) {
-			return "The newest selected commit must be the commit checked out (HEAD).";
+			return vscode.l10n.t(
+				"The newest selected commit must be the commit checked out (HEAD)."
+			);
 		}
 		let base: string | null = null;
 		for (let i = 0; i < commits.length; i++) {
 			const parents = await this.getCommitParents(repo, commits[i]);
 			if (parents === null || parents.length !== 1) {
 				return (
-					"Commit " +
+					vscode.l10n.t("Commit ") +
 					abbrevCommit(commits[i]) +
-					" is a merge commit or a root commit, and can't be squashed."
+					vscode.l10n.t(" is a merge commit or a root commit, and can't be squashed.")
 				);
 			} else if (i < commits.length - 1 && parents[0] !== commits[i + 1]) {
-				return "The selected commits must be consecutive (each commit must be the parent of the next).";
+				return vscode.l10n.t(
+					"The selected commits must be consecutive (each commit must be the parent of the next)."
+				);
 			}
 			base = parents[0];
 		}
@@ -3553,7 +3619,9 @@ export class DataSource extends Disposable {
 			() => true
 		).catch(() => false);
 		if (!indexIsClean) {
-			return "The repository has staged changes, which would be included in the squashed commit. Please commit or unstage them first.";
+			return vscode.l10n.t(
+				"The repository has staged changes, which would be included in the squashed commit. Please commit or unstage them first."
+			);
 		}
 
 		if (getConfig().backupBeforeDangerousActions)
@@ -3603,7 +3671,7 @@ export class DataSource extends Disposable {
 		commits: ReadonlyArray<string>
 	): Promise<{ base: string; head: string } | string> {
 		const head = await this.resolveCommit(repo, "HEAD");
-		if (head === null) return "Unable to resolve HEAD.";
+		if (head === null) return vscode.l10n.t("Unable to resolve HEAD.");
 		// On a linear history, the common ancestor of all of the commits is the oldest of them
 		const oldest =
 			commits.length === 1
@@ -3612,14 +3680,18 @@ export class DataSource extends Disposable {
 						stdout.trim()
 					).catch(() => null);
 		if (oldest === null || !commits.includes(oldest)) {
-			return "The selected commits must all be on the current branch, without merge commits between them.";
+			return vscode.l10n.t(
+				"The selected commits must all be on the current branch, without merge commits between them."
+			);
 		}
 		const oldestParents = await this.getCommitParents(repo, oldest);
 		if (oldestParents === null || oldestParents.length !== 1) {
 			return (
-				"Commit " +
+				vscode.l10n.t("Commit ") +
 				abbrevCommit(oldest) +
-				" is a merge commit or a root commit, and can't be dropped with other commits."
+				vscode.l10n.t(
+					" is a merge commit or a root commit, and can't be dropped with other commits."
+				)
 			);
 		}
 
@@ -3633,14 +3705,20 @@ export class DataSource extends Disposable {
 					.map(line => line.split(" "))
 		).catch(() => null);
 		if (history === null) {
-			return "Unable to load the history of HEAD.";
+			return vscode.l10n.t("Unable to load the history of HEAD.");
 		} else if (history.some(entry => entry.length !== 2)) {
-			return "The selected commits must all be on the current branch, without merge commits between them.";
+			return vscode.l10n.t(
+				"The selected commits must all be on the current branch, without merge commits between them."
+			);
 		}
 		const hashes = new Set(history.map(entry => entry[0]));
 		const missing = commits.find(hash => !hashes.has(hash));
 		if (typeof missing !== "undefined") {
-			return "Commit " + abbrevCommit(missing) + " is not on the current branch.";
+			return (
+				vscode.l10n.t("Commit ") +
+				abbrevCommit(missing) +
+				vscode.l10n.t(" is not on the current branch.")
+			);
 		}
 		return { base: oldestParents[0], head: head };
 	}
@@ -3687,9 +3765,11 @@ export class DataSource extends Disposable {
 	public async undoLastCommit(repo: string): Promise<ErrorInfo> {
 		const parents = await this.getCommitParents(repo, "HEAD");
 		if (parents === null) {
-			return "Unable to find the commit checked out (HEAD).";
+			return vscode.l10n.t("Unable to find the commit checked out (HEAD).");
 		} else if (parents.length === 0) {
-			return "The last commit is the root commit of the repository, and can't be reset.";
+			return vscode.l10n.t(
+				"The last commit is the root commit of the repository, and can't be reset."
+			);
 		}
 		return this.withBackup(repo, "HEAD", "undo-commit", () =>
 			this.runGitCommand(["reset", "--soft", parents[0]], repo)
@@ -3711,11 +3791,11 @@ export class DataSource extends Disposable {
 		noVerify: boolean
 	): Promise<ErrorInfo> {
 		if (!FULL_COMMIT_HASH_REGEXP.test(commitHash)) {
-			return "Invalid commit hash.";
+			return vscode.l10n.t("Invalid commit hash.");
 		}
 		const head = await this.resolveCommit(repo, "HEAD");
 		if (head === null) {
-			return "Unable to find the commit checked out (HEAD).";
+			return vscode.l10n.t("Unable to find the commit checked out (HEAD).");
 		} else if (head !== commitHash) {
 			return this.rewordAncestorOfHead(repo, commitHash, message, noVerify);
 		}
@@ -3751,7 +3831,9 @@ export class DataSource extends Disposable {
 	): Promise<ErrorInfo> {
 		const parents = await this.getCommitParents(repo, commitHash);
 		if (parents === null || parents.length !== 1) {
-			return "The message of a merge commit or a root commit can only be edited when it is HEAD.";
+			return vscode.l10n.t(
+				"The message of a merge commit or a root commit can only be edited when it is HEAD."
+			);
 		}
 		const onCurrentBranch = await this.spawnGit(
 			["merge-base", "--is-ancestor", commitHash, "HEAD"],
@@ -3759,7 +3841,7 @@ export class DataSource extends Disposable {
 			() => true
 		).catch(() => false);
 		if (!onCurrentBranch) {
-			return "The commit is not on the current branch.";
+			return vscode.l10n.t("The commit is not on the current branch.");
 		}
 		const inProgressError = await this.getOperationInProgressError(repo).catch(
 			(error: string) => error
@@ -3773,9 +3855,11 @@ export class DataSource extends Disposable {
 			stdout => stdout.trim()
 		).catch(() => null);
 		if (status === null) {
-			return "Unable to check the repository for uncommitted changes.";
+			return vscode.l10n.t("Unable to check the repository for uncommitted changes.");
 		} else if (status !== "") {
-			return "The repository has uncommitted changes. Please commit or stash them before editing the message of an older commit.";
+			return vscode.l10n.t(
+				"The repository has uncommitted changes. Please commit or stash them before editing the message of an older commit."
+			);
 		}
 
 		const args = ["-c", "commit.cleanup=whitespace"];
@@ -3911,7 +3995,8 @@ export class DataSource extends Disposable {
 	 * @returns The ErrorInfo from the executed command.
 	 */
 	public applyStash(repo: string, stashHash: string, reinstateIndex: boolean) {
-		if (!FULL_COMMIT_HASH_REGEXP.test(stashHash)) return Promise.resolve("Invalid stash hash.");
+		if (!FULL_COMMIT_HASH_REGEXP.test(stashHash))
+			return Promise.resolve(vscode.l10n.t("Invalid stash hash."));
 		let args = ["stash", "apply"];
 		if (reinstateIndex) args.push("--index");
 		args.push(stashHash);
@@ -3963,7 +4048,9 @@ export class DataSource extends Disposable {
 			(await this.resolveCommit(repo, selector)) === stashHash
 		)
 			return null;
-		return "The stash has changed. Refresh the graph and confirm your selection again.";
+		return vscode.l10n.t(
+			"The stash has changed. Refresh the graph and confirm your selection again."
+		);
 	}
 
 	/**
@@ -4087,7 +4174,7 @@ export class DataSource extends Disposable {
 						repo,
 						this.gitExecutable.path,
 						args.join(" "),
-						"Open External Directory Diff"
+						vscode.l10n.t("Open External Directory Diff")
 					);
 				}
 				setTimeout(() => resolve(null), 1500);
@@ -4146,14 +4233,16 @@ export class DataSource extends Disposable {
 		}
 		if (args.some(arg => arg.includes("'") || arg.includes("\n"))) {
 			return Promise.resolve(
-				"The file path contains characters that can't be passed to the external diff tool in a terminal."
+				vscode.l10n.t(
+					"The file path contains characters that can't be passed to the external diff tool in a terminal."
+				)
 			);
 		}
 		// The command is typed into a terminal, so each argument is quoted to prevent the terminal's shell from interpreting it
 		return this.openGitTerminal(
 			repo,
 			args.map(arg => (/^[A-Za-z0-9_./:=^~-]+$/.test(arg) ? arg : "'" + arg + "'")).join(" "),
-			"Open External Diff"
+			vscode.l10n.t("Open External Diff")
 		);
 	}
 
@@ -4307,7 +4396,9 @@ export class DataSource extends Disposable {
 					return {};
 				}
 			} else {
-				errorMessage = "An unexpected error occurred while spawning the Git child process.";
+				errorMessage = vscode.l10n.t(
+					"An unexpected error occurred while spawning the Git child process."
+				);
 			}
 			throw errorMessage;
 		});
@@ -4869,7 +4960,9 @@ export class DataSource extends Disposable {
 		const source = getRemoteBranchSource(ref, await this.getRemoteFetchSpecs(repo));
 		return source?.remote === remote && source.branch === branch
 			? null
-			: "The remote branch mapping changed or is ambiguous. Refresh the graph and select the branch again.";
+			: vscode.l10n.t(
+					"The remote branch mapping changed or is ambiguous. Refresh the graph and select the branch again."
+				);
 	}
 
 	/**
@@ -4899,7 +4992,9 @@ export class DataSource extends Disposable {
 					if (parsingDetails) {
 						if (signature !== null) {
 							throw new Error(
-								"Multiple Signatures Exist: As Git currently doesn't support them, nor does Easy Graph (for consistency)."
+								vscode.l10n.t(
+									"Multiple Signatures Exist: As Git currently doesn't support them, nor does Easy Graph (for consistency)."
+								)
 							);
 						} else {
 							signature = {
@@ -4924,7 +5019,7 @@ export class DataSource extends Disposable {
 				if (signature !== null) {
 					return signature;
 				} else {
-					throw new Error("No Signature could be parsed.");
+					throw new Error(vscode.l10n.t("No Signature could be parsed."));
 				}
 			})
 			.catch(() => ({ status: GitSignatureStatus.CannotBeChecked, key: "", signer: "" }));
@@ -5126,7 +5221,9 @@ export class DataSource extends Disposable {
 	private async checkSquashIndex(repo: string): Promise<ErrorInfo> {
 		try {
 			return (await this.areStagedChanges(repo))
-				? "The index already contains changes. Commit or unstage them before squashing."
+				? vscode.l10n.t(
+						"The index already contains changes. Commit or unstage them before squashing."
+					)
 				: null;
 		} catch (error) {
 			return String(error);
@@ -5715,6 +5812,11 @@ export function validateCustomLogArgs(text: string): ErrorInfo {
 		const option = arg.startsWith("--") ? arg.split("=")[0] : arg.substring(0, 2);
 		return BLOCKED_CUSTOM_LOG_ARGS.includes(option);
 	});
+	if (blocked.length && /^zh(?:-|$)/i.test(vscode.env.language)) {
+		return (
+			"不支持以下 git log 参数：" + blocked.join("、") + "。请在仓库设置的日志参数中移除。"
+		);
+	}
 	return blocked.length > 0
 		? "The custom git log argument" +
 				(blocked.length > 1 ? "s" : "") +
@@ -5911,7 +6013,10 @@ export function convertCygwinPath(p: string) {
 export function addCredentialHelperHint(errorMessage: string) {
 	return HTTPS_AUTH_FAILURE_REGEXP.test(errorMessage)
 		? errorMessage +
-				'\n\nHint: Git was unable to authenticate with the remote. If it uses an HTTPS URL, configure a Git credential helper so that your credentials can be provided and stored (e.g. "git config --global credential.helper manager" for Git Credential Manager, "osxkeychain" on macOS, or "store"), or use an SSH URL for the remote.'
+				"\n\n" +
+				vscode.l10n.t(
+					'Hint: Git was unable to authenticate with the remote. If it uses an HTTPS URL, configure a Git credential helper so that your credentials can be provided and stored (e.g. "git config --global credential.helper manager" for Git Credential Manager, "osxkeychain" on macOS, or "store"), or use an SSH URL for the remote.'
+				)
 		: errorMessage;
 }
 

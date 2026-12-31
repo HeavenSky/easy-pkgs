@@ -1174,11 +1174,13 @@ export interface ResponseOpenExternalUrl extends ResponseWithErrorInfo {
 
 export interface RequestOpenFile extends RepoRequest {
 	readonly command: "openFile";
+	readonly requestId: number;
 	readonly hash: string;
 	readonly filePath: string;
 }
 export interface ResponseOpenFile extends ResponseWithErrorInfo {
 	readonly command: "openFile";
+	readonly requestId: number;
 }
 
 export interface RequestOpenTerminal extends RepoRequest {
@@ -1367,6 +1369,10 @@ export interface RequestRenameBranch extends RepoRequest {
 }
 export interface ResponseRenameBranch extends ResponseWithErrorInfo {
 	readonly command: "renameBranch";
+}
+
+export interface RequestManageRepositories extends BaseMessage {
+	readonly command: "manageRepositories";
 }
 
 export interface RequestRescanForRepos extends BaseMessage {
@@ -1618,6 +1624,7 @@ export interface ResponseUpdateCodeReview extends ResponseWithErrorInfo {
 
 export interface RequestViewDiff extends RepoRequest {
 	readonly command: "viewDiff";
+	readonly requestId: number;
 	readonly fromHash: string;
 	readonly toHash: string;
 	readonly oldFilePath: string;
@@ -1626,6 +1633,7 @@ export interface RequestViewDiff extends RepoRequest {
 }
 export interface ResponseViewDiff extends ResponseWithErrorInfo {
 	readonly command: "viewDiff";
+	readonly requestId: number;
 }
 
 export interface RequestViewAllChanges extends RepoRequest {
@@ -1651,11 +1659,13 @@ export interface ResponseViewDiffWithWorkingFile extends ResponseWithErrorInfo {
 
 export interface RequestViewFileAtRevision extends RepoRequest {
 	readonly command: "viewFileAtRevision";
+	readonly requestId: number;
 	readonly hash: string;
 	readonly filePath: string;
 }
 export interface ResponseViewFileAtRevision extends ResponseWithErrorInfo {
 	readonly command: "viewFileAtRevision";
+	readonly requestId: number;
 }
 
 export interface RequestViewScm extends BaseMessage {
@@ -1741,6 +1751,7 @@ export type RequestMessage =
 	| RequestRebaseInteractive
 	| RequestRebaseOnto
 	| RequestRenameBranch
+	| RequestManageRepositories
 	| RequestRescanForRepos
 	| RequestResetFileToRevision
 	| RequestResetToCommit

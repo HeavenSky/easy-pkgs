@@ -94,7 +94,7 @@ export const commands = {
 	}),
 };
 
-export const env = { clipboard: { writeText: vi.fn() }, openExternal: vi.fn() };
+export const env = { language: "en", clipboard: { writeText: vi.fn() }, openExternal: vi.fn() };
 
 export const extensions = { getExtension: vi.fn() };
 
@@ -230,6 +230,7 @@ export const window = {
 	showErrorMessage: vi.fn(),
 	showInformationMessage: vi.fn(),
 	showOpenDialog: vi.fn(),
+	createQuickPick: vi.fn(),
 	showQuickPick: vi.fn(),
 	showSaveDialog: vi.fn(),
 	tabGroups: { activeTabGroup: { activeTab: undefined as any } },

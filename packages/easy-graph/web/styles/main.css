@@ -413,7 +413,9 @@ table {
 	position: absolute;
 	right: 0;
 	width: 32px;
-	overflow: hidden;
+	overflow-x: hidden;
+	overflow-y: auto;
+	scrollbar-width: none;
 }
 
 .cdvControlBtn {
@@ -433,10 +435,6 @@ table {
 	display: none;
 }
 
-#cdvCodeReview {
-	border-radius: 4px;
-}
-
 #cdvFileViewTypeTree {
 	border-radius: 4px 4px 0 0;
 	margin-bottom: 0;
@@ -449,11 +447,25 @@ table {
 	background-color: rgba(128, 128, 128, 0.125);
 }
 
-#cdvExternalDiff {
+button.cdvControlBtn {
+	display: block;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	border-radius: 4px;
+}
+button.cdvControlBtn[hidden] {
 	display: none;
 }
-#cdvExternalDiff.enabled {
-	display: block;
+button.cdvControlBtn:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+}
+#cdvCodeReview.active {
+	background: var(--vscode-inputOption-activeBackground);
+}
+#cdvCodeReview.active svg {
+	fill: var(--vscode-inputOption-activeForeground);
+	fill-opacity: 1;
 }
 
 .cdvControlBtn svg {
@@ -615,10 +627,19 @@ table {
 	flex-direction: column;
 }
 #cdvFilesFilter {
+	display: flex;
+	align-items: center;
 	flex: 0 0 auto;
 	padding: 6px 32px 2px 10px;
 }
+#cdvReviewProgress:not(:empty) {
+	margin-left: 8px;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+	color: var(--vscode-foreground);
+}
 #cdvFilesFilterInput {
+	min-width: 0;
 	box-sizing: border-box;
 	width: 100%;
 	padding: 2px 6px;
@@ -895,6 +916,18 @@ svg.fileIcon {
 	color: var(--vscode-gitDecoration-deletedResourceForeground);
 }
 
+#cdvFilesView.reviewing .fileTreeFileIcon svg {
+	display: none;
+}
+#cdvFilesView.reviewing .fileTreeFileIcon::before {
+	content: "✓";
+	color: var(--vscode-gitDecoration-addedResourceForeground);
+	font-weight: bold;
+}
+#cdvFilesView.reviewing .pendingReview .fileTreeFileIcon::before {
+	content: "○";
+	color: var(--vscode-descriptionForeground);
+}
 .fileTreeFolder.pendingReview .gitFolderName,
 .fileTreeFile.pendingReview .gitFileName {
 	font-weight: 700;
@@ -1113,9 +1146,9 @@ body:not(.preload) #bootLoader {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 12px;
+	gap: 4px 8px;
 	position: relative;
-	padding: 6px 8px 6px 10px;
+	padding: 4px 6px 4px 8px;
 	background-color: var(--vscode-editor-background);
 	border-bottom: 1px solid rgba(128, 128, 128, 0.35);
 	line-height: 22px;
@@ -1123,8 +1156,7 @@ body:not(.preload) #bootLoader {
 	-webkit-user-select: none;
 	user-select: none;
 	container-type: inline-size;
-	/* One width for the Repo, Branches, Paths and Authors dropdowns, which narrows only once the view is too narrow for it */
-	--filterDropdownWidth: clamp(60px, 100cqw - 120px, 150px);
+	--filterDropdownWidth: clamp(72px, 8cqw, 108px);
 }
 
 #controls.sticky {
@@ -1138,14 +1170,14 @@ body:not(.preload) #bootLoader {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 12px;
+	gap: 4px 8px;
 	flex: 1 1 280px;
 	min-width: 0;
 }
 .filterControl {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	min-width: 0;
 	white-space: nowrap;
 }
@@ -1160,8 +1192,21 @@ body:not(.preload) #bootLoader {
 	fill: var(--vscode-descriptionForeground, currentColor);
 	opacity: 0.7;
 }
-#controls.singleRepo #repoControl {
-	display: none;
+#controls #repoDropdown,
+#controls #branchDropdown,
+#controls #scopeDropdown {
+	width: clamp(88px, 9cqw, 122px);
+}
+#controls #pathFilterDropdown,
+#controls #authorDropdown {
+	width: clamp(68px, 7cqw, 92px);
+}
+#controls .filterInfo svg {
+	width: 13px;
+	height: 13px;
+}
+#controls .dropdownMenu {
+	min-width: min(220px, 80vw);
 }
 #controls .dropdown {
 	flex: none;
@@ -1172,6 +1217,7 @@ body:not(.preload) #bootLoader {
 	vertical-align: middle;
 }
 #controls .dropdownCurrentValue {
+	padding-left: 6px;
 	height: 24px;
 	line-height: 22px;
 }
@@ -1184,10 +1230,12 @@ body:not(.preload) #bootLoader {
 
 #messageFilterControl {
 	display: flex;
+	align-items: center;
+	gap: 4px;
 	min-width: 0;
 }
 #messageFilterInput {
-	width: 240px;
+	width: clamp(120px, 12cqw, 168px);
 	min-width: 80px;
 	height: 24px;
 	padding: 0 8px;
@@ -1226,7 +1274,16 @@ body:not(.preload) #bootLoader {
 	gap: 2px;
 	margin-left: auto;
 }
-#toolbarBtns > div {
+#toolbarBtns > button {
+	background: transparent;
+	border: 0;
+	padding: 0;
+}
+#toolbarBtns > button:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+}
+#toolbarBtns > div,
+#toolbarBtns > button {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -1235,7 +1292,8 @@ body:not(.preload) #bootLoader {
 	border-radius: 4px;
 	cursor: pointer;
 }
-#toolbarBtns > div:hover {
+#toolbarBtns > div:hover,
+#toolbarBtns > button:hover {
 	background-color: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
 }
 #toolbarBtns svg {
@@ -1244,7 +1302,8 @@ body:not(.preload) #bootLoader {
 	fill: var(--vscode-icon-foreground, var(--vscode-editor-foreground));
 	opacity: 0.85;
 }
-#toolbarBtns > div:hover svg {
+#toolbarBtns > div:hover svg,
+#toolbarBtns > button:hover svg {
 	opacity: 1;
 }
 #toolbarBtns > #fetchBtn {

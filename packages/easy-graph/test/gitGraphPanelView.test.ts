@@ -119,6 +119,7 @@ describe("GitGraphPanelView", () => {
 	let spyOnLogError: MockInstance;
 
 	beforeAll(() => {
+		vscode.commands.registerCommand("setContext", () => Promise.resolve());
 		onDidChangeConfiguration = new EventEmitter<ConfigurationChangeEvent>();
 		onDidChangeGitExecutable = new EventEmitter<utils.GitExecutable>();
 		onDidChangeRepos = new EventEmitter<RepoChangeEvent>();
@@ -422,6 +423,11 @@ describe("GitGraphPanelView", () => {
 			await panelView.show({ repo: "/path/to/repo" });
 
 			// Assert
+			expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+				"setContext",
+				"easy-graph:panelRequested",
+				true
+			);
 			expect(vscode.commands.executeCommand).toHaveBeenCalledWith("easy-graph.panel.focus");
 			expect(webviewView.webview.html).toContain('"loadViewTo":{"repo":"/path/to/repo"}');
 			expect(spyOnLog).toHaveBeenCalledWith(

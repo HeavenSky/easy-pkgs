@@ -47,7 +47,7 @@ export class RepoManager extends Disposable {
 	private readonly logger: Logger;
 
 	private repos: GitRepoSet;
-	private ignoredRepos: string[];
+	private readonly disabledRepos: GitRepoSet = {};
 	private maxDepthOfRepoSearch: number;
 	private repoSearchExclude: RegExp[] | null = null;
 
@@ -78,7 +78,10 @@ export class RepoManager extends Disposable {
 		this.extensionState = extensionState;
 		this.logger = logger;
 		this.repos = extensionState.getRepos();
-		this.ignoredRepos = extensionState.getIgnoredRepos();
+		for (const repo of extensionState.getIgnoredRepos()) {
+			this.disabledRepos[repo] = this.repos[repo] ?? { ...DEFAULT_REPO_STATE };
+			delete this.repos[repo];
+		}
 		this.maxDepthOfRepoSearch = getConfig().maxDepthOfRepoSearch;
 
 		this.configWatcher = vscode.workspace.createFileSystemWatcher(
@@ -132,7 +135,7 @@ export class RepoManager extends Disposable {
 					}
 				}
 				if (this.updateReposWorkspaceFolderIndex()) {
-					this.extensionState.saveRepos(this.repos);
+					this.saveRepos();
 					changes = true;
 				}
 
@@ -150,7 +153,7 @@ export class RepoManager extends Disposable {
 					this.repoSearchExclude = null;
 				}
 				if (event.affectsConfiguration("easy-graph.repositories")) {
-					this.addConfiguredRepos(true);
+					this.addConfiguredRepos();
 				}
 			}),
 
@@ -208,7 +211,7 @@ export class RepoManager extends Disposable {
 	private async startupTasks() {
 		this.removeReposNotInWorkspace();
 		if (this.updateReposWorkspaceFolderIndex()) {
-			this.extensionState.saveRepos(this.repos);
+			this.saveRepos();
 		}
 		if (!(await this.checkReposExist())) {
 			// On startup, ensure that sendRepo is called (even if no changes were made)
@@ -218,14 +221,13 @@ export class RepoManager extends Disposable {
 		await this.checkReposForNewSubmodules();
 		await this.searchWorkspaceForRepos();
 		this.startWatchingFolders();
-		await this.addConfiguredRepos(false);
+		await this.addConfiguredRepos();
 	}
 
 	/**
 	 * Add the repositories declared in the `easy-graph.repositories` Extension Setting.
-	 * @param unignore Add the repositories even if they were previously removed by the user (used when the setting is changed).
 	 */
-	private async addConfiguredRepos(unignore: boolean) {
+	private async addConfiguredRepos() {
 		let changes = false;
 		const paths = getConfiguredRepoPaths();
 		for (let i = 0; i < paths.length; i++) {
@@ -239,11 +241,6 @@ export class RepoManager extends Disposable {
 				continue;
 			}
 			if (this.isKnownRepo(root)) continue;
-			if (this.ignoredRepos.includes(root)) {
-				if (!unignore) continue;
-				this.ignoredRepos.splice(this.ignoredRepos.indexOf(root), 1);
-				this.extensionState.setIgnoredRepos(this.ignoredRepos);
-			}
 			if (await this.addRepo(root)) changes = true;
 		}
 		if (changes) this.sendRepos();
@@ -280,48 +277,82 @@ export class RepoManager extends Disposable {
 		path: string,
 		loadRepo: boolean
 	): Promise<{ root: string | null; error: string | null }> {
-		let root = await this.dataSource.repoRoot(path);
-		if (root === null) {
-			return { root: null, error: 'The folder "' + path + '" is not a Git repository.' };
+		const result = await this.registerPath(path, false);
+		if (result.root !== null) this.sendRepos(loadRepo ? result.root : null);
+		return result;
+	}
+
+	public async registerRepos(paths: string[], enableOnly: boolean) {
+		const errors: string[] = [];
+		let added = 0;
+		for (const path of paths) {
+			const result = await this.registerPath(path, enableOnly);
+			if (result.error !== null) errors.push(result.error);
+			else added++;
+		}
+		if (added > 0) this.sendRepos();
+		return { added, errors };
+	}
+
+	private async registerPath(path: string, enableOnly: boolean) {
+		const root = await this.dataSource.repoRoot(path);
+		if (root === null || (enableOnly && (root !== path || !this.disabledRepos[root]))) {
+			return {
+				root: null,
+				error:
+					vscode.l10n.t('The folder "') +
+					path +
+					vscode.l10n.t('" is not a Git repository.'),
+			};
 		} else if (typeof this.repos[root] !== "undefined") {
 			return {
 				root: null,
 				error:
-					'The folder "' +
+					vscode.l10n.t('The folder "') +
 					path +
-					'" is contained within the known repository "' +
+					vscode.l10n.t('" is contained within the known repository "') +
 					root +
 					'".',
 			};
 		} else {
-			if (this.ignoredRepos.includes(root)) {
-				this.ignoredRepos.splice(this.ignoredRepos.indexOf(root), 1);
-				this.extensionState.setIgnoredRepos(this.ignoredRepos);
+			const saved = this.disabledRepos[root];
+			if (saved) {
+				delete this.disabledRepos[root];
+				this.extensionState.setIgnoredRepos(Object.keys(this.disabledRepos));
 			}
-			await this.addRepo(root);
-			this.sendRepos(loadRepo ? root : null);
-			return { root: root, error: null };
+			await this.addRepo(root, saved);
+			return { root, error: null };
 		}
 	}
 
-	/**
-	 * Ignore a repository known to Git Graph. Unlike `removeRepo`, ignoring the repository will prevent it from being automatically detected and re-added the next time Visual Studio Code is started.
-	 * @param repo The path of the repository.
-	 * @returns TRUE => Repository was ignored, FALSE => Repository is not know to Git Graph.
-	 */
-	public ignoreRepo(repo: string) {
-		if (this.isKnownRepo(repo)) {
-			if (!this.ignoredRepos.includes(repo)) this.ignoredRepos.push(repo);
-			this.extensionState.setIgnoredRepos(this.ignoredRepos);
-			this.removeRepo(repo);
+	public getDisabledRepos() {
+		return { ...this.disabledRepos };
+	}
+
+	public hideRepos(paths: string[], action: "disable" | "remove") {
+		const changed = new Set<string>();
+		for (const repo of paths) {
+			if (action === "disable") {
+				if (!this.isKnownRepo(repo)) continue;
+				this.disabledRepos[repo] = this.repos[repo];
+			} else {
+				if (!this.isKnownRepo(repo) && !this.disabledRepos[repo]) continue;
+				delete this.disabledRepos[repo];
+			}
+			delete this.repos[repo];
+			changed.add(repo);
+		}
+		if (changed.size > 0) {
+			this.extensionState.setIgnoredRepos(Object.keys(this.disabledRepos));
+			this.saveRepos();
 			this.sendRepos();
-			return true;
-		} else {
-			return false;
 		}
+		return changed;
 	}
 
-	/* Repo Management */
+	private saveRepos() {
+		this.extensionState.saveRepos({ ...this.disabledRepos, ...this.repos });
+	}
 
 	/**
 	 * Get a set of all known repositories in the current workspace.
@@ -409,17 +440,18 @@ export class RepoManager extends Disposable {
 	/**
 	 * Add a new repository to Git Graph.
 	 * @param repo The path of the repository.
+	 * @param saved 禁用前保存的仓库设置.
 	 * @returns TRUE => The repository was added, FALSE => The repository is ignored and couldn't be added.
 	 */
-	private async addRepo(repo: string) {
-		if (this.ignoredRepos.includes(repo)) {
+	private async addRepo(repo: string, saved?: GitRepoState) {
+		if (this.disabledRepos[repo]) {
 			return false;
 		} else {
-			this.repos[repo] = Object.assign({}, DEFAULT_REPO_STATE);
+			this.repos[repo] = saved ?? { ...DEFAULT_REPO_STATE };
 			this.updateReposWorkspaceFolderIndex(repo);
-			this.extensionState.saveRepos(this.repos);
+			this.saveRepos();
 			this.logger.log("Added new repo: " + repo);
-			await this.checkRepoForNewConfig(repo, true);
+			await this.checkRepoForNewConfig(repo, !saved);
 			await this.searchRepoForSubmodules(repo);
 			return true;
 		}
@@ -431,7 +463,7 @@ export class RepoManager extends Disposable {
 	 */
 	private removeRepo(repo: string) {
 		delete this.repos[repo];
-		this.extensionState.saveRepos(this.repos);
+		this.saveRepos();
 		this.logger.log("Removed repo: " + repo);
 	}
 
@@ -485,7 +517,8 @@ export class RepoManager extends Disposable {
 			.then(results => {
 				for (let i = 0; i < repoPaths.length; i++) {
 					const root = results[i];
-					if (root === null) {
+					if (!this.isKnownRepo(repoPaths[i])) continue;
+					if (root === null || (root !== undefined && this.disabledRepos[root])) {
 						this.removeRepo(repoPaths[i]);
 						changes = true;
 					} else if (root !== undefined && repoPaths[i] !== root) {
@@ -546,7 +579,7 @@ export class RepoManager extends Disposable {
 	public setRepoState(repo: string, state: Partial<GitRepoState>) {
 		if (!this.isKnownRepo(repo)) return false;
 		this.repos[repo] = { ...this.repos[repo], ...state };
-		this.extensionState.saveRepos(this.repos);
+		this.saveRepos();
 		return true;
 	}
 
@@ -559,7 +592,7 @@ export class RepoManager extends Disposable {
 		this.repos[newRepo] = this.repos[oldRepo];
 		delete this.repos[oldRepo];
 		this.updateReposWorkspaceFolderIndex(newRepo);
-		this.extensionState.saveRepos(this.repos);
+		this.saveRepos();
 		this.extensionState.transferRepo(oldRepo, newRepo);
 
 		this.logger.log("Transferred repo state: " + oldRepo + " -> " + newRepo);
@@ -613,7 +646,7 @@ export class RepoManager extends Disposable {
 				.repoRoot(directory)
 				.then(async root => {
 					if (root !== null) {
-						resolve(await this.addRepo(root));
+						resolve(!this.isKnownRepo(root) && (await this.addRepo(root)));
 					} else if (maxDepth > 0) {
 						fs.readdir(directory, async (err, dirContents) => {
 							if (err) {
@@ -867,7 +900,7 @@ export class RepoManager extends Disposable {
 							applyExternalConfigFile(file, state);
 						}
 						state.lastImportAt = file.exportedAt;
-						this.extensionState.saveRepos(this.repos);
+						this.saveRepos();
 						if (!isRepoNew && action === yes) {
 							showInformationMessage(
 								vscode.l10n.t(
@@ -916,7 +949,7 @@ export class RepoManager extends Disposable {
 				showInformationMessage(message);
 				if (this.isKnownRepo(repo)) {
 					this.repos[repo].lastImportAt = file.exportedAt!;
-					this.extensionState.saveRepos(this.repos);
+					this.saveRepos();
 				}
 				return null;
 			},
@@ -1149,7 +1182,9 @@ function writeExternalConfigFile(repo: string, file: ExternalRepoConfig.File) {
 				fs.writeFile(configPath, JSON.stringify(file, null, 4), err => {
 					if (err) {
 						reject(
-							'Failed to write the Easy Graph Repository Configuration File to "' +
+							vscode.l10n.t(
+								'Failed to write the Easy Graph Repository Configuration File to "'
+							) +
 								getPathFromStr(configPath) +
 								'".'
 						);
@@ -1164,9 +1199,11 @@ function writeExternalConfigFile(repo: string, file: ExternalRepoConfig.File) {
 				});
 			} else {
 				reject(
-					'An unexpected error occurred while checking if the "' +
+					vscode.l10n.t('An unexpected error occurred while checking if the "') +
 						getPathFromStr(vscodePath) +
-						'" directory exists. This directory is used to store the Easy Graph Repository Configuration file.'
+						vscode.l10n.t(
+							'" directory exists. This directory is used to store the Easy Graph Repository Configuration file.'
+						)
 				);
 			}
 		});

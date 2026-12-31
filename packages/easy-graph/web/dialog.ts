@@ -207,7 +207,7 @@ class Dialog {
 			DialogType.Form,
 			message,
 			actionName,
-			"Cancel",
+			ui("Cancel", "取消"),
 			() => {
 				this.close();
 				actioned();
@@ -378,7 +378,7 @@ class Dialog {
 		actionName: string,
 		actioned: (values: DialogInputValue[]) => void,
 		target: DialogTarget | null,
-		secondaryActionName: string = "Cancel",
+		secondaryActionName: string = ui("Cancel", "取消"),
 		secondaryActioned: ((values: DialogInputValue[]) => void) | null = null,
 		includeLineBreak: boolean = true
 	) {
@@ -615,7 +615,9 @@ class Dialog {
 				alterClass(this.elem, CLASS_DIALOG_NO_INPUT, noInput);
 				if (alterClass(this.elem, CLASS_DIALOG_INPUT_INVALID, !noInput && invalidInput)) {
 					dialogAction.title = invalidInput
-						? "Unable to " + actionName + ", one or more invalid characters entered."
+						? ui("Unable to ", "无法") +
+							actionName +
+							ui(", one or more invalid characters entered.", "，输入包含无效字符。")
 						: "";
 				}
 			});
@@ -662,7 +664,7 @@ class Dialog {
 	 * @param html The HTML to display in the dialog.
 	 */
 	public showMessage(html: string) {
-		this.show(DialogType.Message, html, null, "Close", null, null, null);
+		this.show(DialogType.Message, html, null, ui("Close", "关闭"), null, null, null);
 	}
 
 	/**
@@ -682,7 +684,7 @@ class Dialog {
 			DialogType.Message,
 			'<span class="dialogAlert">' +
 				SVG_ICONS.alert +
-				"Error: " +
+				ui("Error: ", "错误：") +
 				message +
 				"</span>" +
 				(reason !== null
@@ -691,7 +693,7 @@ class Dialog {
 						"</span>"
 					: ""),
 			actionName,
-			"Dismiss",
+			ui("Dismiss", "知道了"),
 			() => {
 				this.close();
 				if (actioned !== null) actioned();
@@ -710,7 +712,7 @@ class Dialog {
 			DialogType.ActionRunning,
 			'<span class="actionRunning">' + SVG_ICONS.loading + action + " ...</span>",
 			null,
-			"Dismiss",
+			ui("Dismiss", "知道了"),
 			null,
 			null,
 			null
@@ -1393,7 +1395,7 @@ class CustomSelect {
 				this.data.options
 					.filter((_, index) => this.selected[index])
 					.map(option => option.name)
-			) || "None";
+			) || ui("None", "无");
 		this.currentElem.title = value;
 		this.currentElem.innerHTML = escapeHtml(value);
 	}

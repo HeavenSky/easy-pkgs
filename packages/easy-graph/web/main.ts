@@ -50,6 +50,11 @@ class GitGraphView {
 	};
 	private loadViewTo: GG.LoadGitGraphViewTo = null;
 	private commitDetailsRequestId = 0;
+	private fileViewRequestId = 0;
+	private readonly pendingFileViews = new Map<
+		number,
+		{ file: GG.GitFileChange; review: GG.CodeReview | null }
+	>();
 	private commitParentsRequestId = 0;
 	private pendingCommitParents: {
 		repo: string;
@@ -123,15 +128,26 @@ class GitGraphView {
 
 		this.graph = new Graph("commitGraph", viewElem, this.config.graph, this.config.mute);
 
-		this.repoDropdown = new Dropdown("repoDropdown", true, false, "Repos", values => {
-			this.loadRepo(values[0]);
+		const manageReposBtn = document.getElementById("manageReposBtn")!;
+		manageReposBtn.innerHTML = SVG_ICONS.manageRepos;
+		manageReposBtn.addEventListener("click", () => {
+			sendMessage({ command: "manageRepositories" });
 		});
+		this.repoDropdown = new Dropdown(
+			"repoDropdown",
+			true,
+			false,
+			ui("Repos", "仓库"),
+			values => {
+				this.loadRepo(values[0]);
+			}
+		);
 
 		this.branchDropdown = new Dropdown(
 			"branchDropdown",
 			false,
 			true,
-			"Branches",
+			ui("Branches", "分支"),
 			values => {
 				this.currentBranches = values;
 				this.maxCommits = this.config.initialLoadCommits;
@@ -149,7 +165,7 @@ class GitGraphView {
 			"authorDropdown",
 			false,
 			true,
-			"Authors",
+			ui("Authors", "作者"),
 			values => {
 				this.currentAuthors = values;
 				// Remember the selected authors for the repository
@@ -167,30 +183,44 @@ class GitGraphView {
 		);
 		// The Display dropdown overrides easy-graph.repository.simplifyByDecoration & onlyFollowFirstParent for the current repository,
 		// "All" turns both off (i.e. the complete history)
-		this.displayDropdown = new Dropdown("displayDropdown", false, true, "Options", values => {
-			this.saveRepoStateValue(
-				this.currentRepo,
-				"simplifyByDecoration",
-				values.includes(DISPLAY_OPTION_SIMPLIFY)
-					? GG.BooleanOverride.Enabled
-					: GG.BooleanOverride.Disabled
-			);
-			this.saveRepoStateValue(
-				this.currentRepo,
-				"onlyFollowFirstParent",
-				values.includes(DISPLAY_OPTION_FIRST_PARENT)
-					? GG.BooleanOverride.Enabled
-					: GG.BooleanOverride.Disabled
-			);
-			this.refresh(true);
-		});
+		this.displayDropdown = new Dropdown(
+			"displayDropdown",
+			false,
+			true,
+			ui("Options", "选项"),
+			values => {
+				this.saveRepoStateValue(
+					this.currentRepo,
+					"simplifyByDecoration",
+					values.includes(DISPLAY_OPTION_SIMPLIFY)
+						? GG.BooleanOverride.Enabled
+						: GG.BooleanOverride.Disabled
+				);
+				this.saveRepoStateValue(
+					this.currentRepo,
+					"onlyFollowFirstParent",
+					values.includes(DISPLAY_OPTION_FIRST_PARENT)
+						? GG.BooleanOverride.Enabled
+						: GG.BooleanOverride.Disabled
+				);
+				this.refresh(true);
+			}
+		);
 		// The Scope dropdown selects the sources of the commits loaded when showing all branches, "All" is the union of every scope
-		document.getElementById("scopeInfo")!.innerHTML = SVG_ICONS.question;
-		this.scopeDropdown = new Dropdown("scopeDropdown", false, true, "Scopes", values => {
-			this.saveRepoStateValue(this.currentRepo, "scope", <GG.RepoScopeOption[]>values);
-			this.maxCommits = this.config.initialLoadCommits;
-			this.refresh(true);
+		this.controlsElem.querySelectorAll(".filterInfo").forEach(icon => {
+			icon.innerHTML = SVG_ICONS.question;
 		});
+		this.scopeDropdown = new Dropdown(
+			"scopeDropdown",
+			false,
+			true,
+			ui("Scopes", "范围"),
+			values => {
+				this.saveRepoStateValue(this.currentRepo, "scope", <GG.RepoScopeOption[]>values);
+				this.maxCommits = this.config.initialLoadCommits;
+				this.refresh(true);
+			}
+		);
 
 		this.messageFilterElem = <HTMLInputElement>document.getElementById("messageFilterInput")!;
 		const applyMessageFilter = () => {
@@ -218,7 +248,7 @@ class GitGraphView {
 			"pathFilterDropdown",
 			false,
 			false,
-			"Paths",
+			ui("Paths", "路径"),
 			values => {
 				this.handlePathFilterChange(values[0]);
 			},
@@ -328,7 +358,7 @@ class GitGraphView {
 			terminalBtn = document.getElementById("terminalBtn")!;
 		currentBtn.innerHTML = SVG_ICONS.current;
 		currentBtn.addEventListener("click", () => this.jumpToHead());
-		fetchBtn.title = "Fetch from Remote(s)";
+		fetchBtn.title = ui("Fetch from Remote(s)", "从远程获取");
 		fetchBtn.innerHTML = SVG_ICONS.download;
 		fetchBtn.addEventListener("click", () => this.fetchFromRemotesAction());
 		findBtn.innerHTML = SVG_ICONS.search;
@@ -346,7 +376,7 @@ class GitGraphView {
 				repo: this.currentRepo,
 				name: this.gitRepos[this.currentRepo].name || getRepoName(this.currentRepo),
 			},
-			"Opening Terminal"
+			ui("Opening Terminal", "正在打开终端")
 		);
 	}
 
@@ -380,7 +410,6 @@ class GitGraphView {
 			newRepo = this.currentRepo;
 		}
 
-		alterClass(this.controlsElem, "singleRepo", Object.keys(repos).length === 1);
 		this.renderRepoDropdownOptions(newRepo);
 
 		if (loadViewTo !== null) {
@@ -389,9 +418,12 @@ class GitGraphView {
 			} else {
 				this.loadViewTo = null;
 				showErrorMessage(
-					'Unable to load the Easy Graph View for the repository "' +
+					ui('Unable to load the Easy Graph View for the repository "', "无法加载仓库“") +
 						loadViewTo.repo +
-						'". It is not currently included in Easy Graph.'
+						ui(
+							'". It is not currently included in Easy Graph.',
+							"”，它尚未加入 Easy Graph。"
+						)
 				);
 			}
 		} else {
@@ -498,14 +530,16 @@ class GitGraphView {
 			selected.push(DISPLAY_OPTION_FIRST_PARENT);
 		this.displayDropdown.setOptions(
 			[
-				{ name: "All", value: DISPLAY_OPTION_ALL },
+				{ name: ui("All", "全部"), value: DISPLAY_OPTION_ALL },
 				{
-					name: "Simplify",
+					name: ui("Simplify", "精简"),
 					value: DISPLAY_OPTION_SIMPLIFY,
-					hint: pathFilterActive ? "unavailable with a path filter" : undefined,
+					hint: pathFilterActive
+						? ui("unavailable with a path filter", "按路径筛选时不可用")
+						: undefined,
 					disabled: pathFilterActive,
 				},
-				{ name: "First Parent", value: DISPLAY_OPTION_FIRST_PARENT },
+				{ name: ui("First Parent", "仅第一父提交"), value: DISPLAY_OPTION_FIRST_PARENT },
 			],
 			selected
 		);
@@ -518,7 +552,7 @@ class GitGraphView {
 		const scope = this.gitRepos[this.currentRepo].scope;
 		this.scopeDropdown.setOptions(
 			[
-				{ name: "All", value: SCOPE_OPTION_ALL },
+				{ name: ui("All", "全部"), value: SCOPE_OPTION_ALL },
 				...REPO_SCOPES.map(value => ({ name: REPO_SCOPE_NAMES[value], value: value })),
 			],
 			scope === null
@@ -544,18 +578,32 @@ class GitGraphView {
 			.getElementById("scopeInfo")!
 			.setAttribute(
 				"data-tooltip",
-				(showAll ? "" : 'Only applies when Branches is "Show All". ') +
-					"Where the commits are loaded from: Local (branches, tags & stashes), Remote (remote-tracking branches), Reflog (commits only mentioned by reflogs), Dangling (commits that no reference reaches, e.g. of deleted branches & dropped stashes, " +
-					"except those already removed by git gc). HEAD is always loaded. " +
-					"Without Local and Remote, only the commits that aren't referenced by a branch or tag are shown. Remote also controls whether remote branches are shown."
+				(showAll
+					? ""
+					: ui(
+							'Only applies when Branches is "Show All". ',
+							"仅在分支选择“全部”时生效。"
+						)) +
+					ui(
+						"Where the commits are loaded from: Local (branches, tags & stashes), Remote (remote-tracking branches), Reflog (commits only mentioned by reflogs), Dangling (commits that no reference reaches, e.g. of deleted branches & dropped stashes, ",
+						"本地：分支、标签和贮藏。远程：远程跟踪分支。引用日志：仅由 reflog 记录的提交。悬空：无引用可达的提交，如已删分支或贮藏的提交，"
+					) +
+					ui(
+						"except those already removed by git gc). HEAD is always loaded. ",
+						"不含已被 git gc 清理的提交。始终加载 HEAD。"
+					) +
+					ui(
+						"Without Local and Remote, only the commits that aren't referenced by a branch or tag are shown. Remote also controls whether remote branches are shown.",
+						"若不选本地和远程，仅显示未被分支或标签引用的提交。远程选项同时控制远程分支的显示。"
+					)
 			);
 	}
 
 	private getPathFilterOptions(): DropdownOption[] {
-		const options: DropdownOption[] = [{ name: "All", value: SHOW_ALL_BRANCHES }];
+		const options: DropdownOption[] = [{ name: ui("All", "全部"), value: SHOW_ALL_BRANCHES }];
 		const wsPaths = this.workspaceFolderPaths[this.currentRepo] || [];
 		if (wsPaths.length > 1) {
-			options.push({ name: "Workspace (all)", value: PATH_FILTER_WS_ALL });
+			options.push({ name: ui("Workspace (all)", "工作区全部"), value: PATH_FILTER_WS_ALL });
 		}
 		for (const filePath of wsPaths) {
 			options.push({ name: filePath, value: "literal:" + JSON.stringify([filePath]) });
@@ -931,9 +979,15 @@ class GitGraphView {
 					}
 				} else {
 					showErrorMessage(
-						"Unable to resume Code Review, it could not be found in the latest " +
+						ui(
+							"Unable to resume Code Review, it could not be found in the latest ",
+							"无法恢复评审，最近加载的 "
+						) +
 							this.maxCommits +
-							" commits that were loaded in this repository."
+							ui(
+								" commits that were loaded in this repository.",
+								" 个提交中未找到相关提交。"
+							)
 					);
 				}
 			} else if (this.loadViewTo.scrollToCommit) {
@@ -993,7 +1047,10 @@ class GitGraphView {
 				msg.worktrees
 			);
 		} else {
-			this.displayLoadDataError("Unable to load Repository Info", msg.error);
+			this.displayLoadDataError(
+				ui("Unable to load Repository Info", "无法加载仓库信息"),
+				msg.error
+			);
 		}
 	}
 
@@ -1022,9 +1079,9 @@ class GitGraphView {
 		} else {
 			const error =
 				this.gitBranches.length === 0 && msg.error.indexOf("bad revision 'HEAD'") > -1
-					? "There are no commits in this repository."
+					? ui("There are no commits in this repository.", "仓库暂无提交。")
 					: msg.error;
-			this.displayLoadDataError("Unable to load Commits", error);
+			this.displayLoadDataError(ui("Unable to load Commits", "无法加载提交"), error);
 		}
 	}
 
@@ -1034,8 +1091,6 @@ class GitGraphView {
 		if (msg.config !== null) {
 			this.gitConfig = msg.config;
 			this.saveState();
-
-			this.renderCdvExternalDiffBtn();
 		}
 		this.settingsWidget.refresh();
 		this.authorDropdown.setOptions(this.getAuthorOptions(), this.currentAuthors);
@@ -1047,7 +1102,7 @@ class GitGraphView {
 		this.currentRepoRefreshState.inProgress = false;
 		this.loadViewTo = null;
 		this.renderRefreshButton();
-		dialog.showError(message, reason, "Retry", () => {
+		dialog.showError(message, reason, ui("Retry", "重试"), () => {
 			this.refresh(true);
 		});
 	}
@@ -1083,20 +1138,20 @@ class GitGraphView {
 			// Options of the Branches dropdown. HEAD follows whatever is checked out, including a detached HEAD, and isn't
 			// offered for the initial branches (Repository Settings), where "Checked Out Branch" serves this purpose. A local branch
 			// that is literally called "HEAD" (which older versions of Git allowed) takes its place, as both would have the same value.
-			options.push({ name: "Show All", value: SHOW_ALL_BRANCHES });
+			options.push({ name: ui("Show All", "全部"), value: SHOW_ALL_BRANCHES });
 			if (!this.gitBranches.includes("HEAD")) {
 				options.push({ name: "HEAD", value: "HEAD", standalone: true });
 			}
 			// The checked out branch and its upstream
 			options.push({
-				name: "HEAD + upstream",
+				name: ui("HEAD + upstream", "HEAD 与上游"),
 				value: HEAD_AND_UPSTREAM_BRANCH,
 				standalone: true,
 			});
 		}
 		for (let i = 0; i < this.config.customBranchGlobPatterns.length; i++) {
 			options.push({
-				name: "Glob: " + this.config.customBranchGlobPatterns[i].name,
+				name: ui("Glob: ", "通配：") + this.config.customBranchGlobPatterns[i].name,
 				value: this.config.customBranchGlobPatterns[i].glob,
 			});
 		}
@@ -1113,7 +1168,7 @@ class GitGraphView {
 			// Tags can also be selected
 			for (let i = 0; i < this.gitTags.length; i++) {
 				options.push({
-					name: "Tag: " + this.gitTags[i],
+					name: ui("Tag: ", "标签：") + this.gitTags[i],
 					value: TAG_BRANCH_OPTION_PREFIX + this.gitTags[i],
 					standalone: true,
 				});
@@ -1123,7 +1178,7 @@ class GitGraphView {
 	}
 	public getAuthorOptions(): ReadonlyArray<DialogSelectInputOption> {
 		const options: DialogSelectInputOption[] = [];
-		options.push({ name: "All", value: SHOW_ALL_BRANCHES });
+		options.push({ name: ui("All", "全部"), value: SHOW_ALL_BRANCHES });
 		if (this.gitConfig && this.gitConfig.authors) {
 			for (let i = 0; i < this!.gitConfig!.authors.length; i++) {
 				const author = this!.gitConfig!.authors[i];
@@ -1225,8 +1280,9 @@ class GitGraphView {
 	private setGitBuiltin(builtin: GG.GitBuiltinState) {
 		this.gitBuiltin = builtin;
 		abbrevLength = builtin.abbrevLength;
-		document.getElementById("fetchBtn")!.title =
-			"Fetch" + (builtin.fetchPrune ? " & Prune" : "") + " from Remote(s)";
+		document.getElementById("fetchBtn")!.title = builtin.fetchPrune
+			? ui("Fetch & Prune from Remote(s)", "从远程获取并清理")
+			: ui("Fetch from Remote(s)", "从远程获取");
 	}
 
 	public getRepoConfig(): Readonly<GG.GitRepoConfig> | null {
@@ -1336,7 +1392,7 @@ class GitGraphView {
 		this.renderRefreshButton();
 		if (this.commits.length === 0) {
 			this.tableElem.innerHTML =
-				'<h2 id="loadingHeader">' + SVG_ICONS.loading + "Loading ...</h2>";
+				'<h2 id="loadingHeader">' + SVG_ICONS.loading + ui("Loading ...</h2>", "加载中…");
 		}
 		sendMessage({ command: "loadOperationInProgress", repo: this.currentRepo });
 
@@ -1757,24 +1813,32 @@ class GitGraphView {
 			.map(hash => this.commits[this.commitLookup[hash]].message)
 			.join("\n\n");
 		dialog.showForm(
-			"Are you sure you want to squash " +
+			ui("Are you sure you want to squash ", "确认将 ") +
 				commits.length +
-				" commits into one?<br><br>" +
+				`${ui(" commits into one?", " 个提交压缩为一个提交？")}<br><br>` +
 				this.getCommitListHtml(commits),
 			[
 				{
 					type: DialogInputType.TextArea,
-					name: "Commit Message",
+					name: ui("Commit Message", "提交说明"),
 					default: initialMessage,
-					placeholder: "Enter the commit message for the squashed commit",
+					placeholder: ui(
+						"Enter the commit message for the squashed commit",
+						"输入压缩后的提交说明"
+					),
 				},
-				{ type: DialogInputType.Checkbox, name: "No Verify", value: false },
+				{ type: DialogInputType.Checkbox, name: ui("No Verify", "跳过钩子"), value: false },
 			],
-			"Yes, squash commits",
+			ui("Yes, squash commits", "确认压缩"),
 			values => {
 				const message = <string>values[0];
 				if (message.trim() === "") {
-					dialog.showError("Commit message cannot be empty.", null, null, null);
+					dialog.showError(
+						ui("Commit message cannot be empty.", "提交说明不能为空。"),
+						null,
+						null,
+						null
+					);
 					return;
 				}
 				runAction(
@@ -1785,7 +1849,7 @@ class GitGraphView {
 						commitMessage: message,
 						noVerify: <boolean>values[1],
 					},
-					"Squashing Commits"
+					ui("Squashing Commits", "正在压缩提交")
 				);
 				this.clearCommitSelection();
 			},
@@ -1795,19 +1859,19 @@ class GitGraphView {
 
 	private showDropCommitsDialog(commits: string[], target: DialogTarget & CommitTarget) {
 		const firstParentNote = this.onlyFollowFirstParent
-			? "<br/><br/><i>Note: By selecting First Parent in the Display dropdown, some commits may have been hidden from the Easy Graph View that could affect the outcome of performing this action.</i>"
+			? `<br/><br/><i>${ui("Note: By selecting First Parent in the Display dropdown, some commits may have been hidden from the Easy Graph View that could affect the outcome of performing this action.", "注意：“仅第一父提交”可能隐藏会影响此操作结果的提交。")}</i>`
 			: "";
 		dialog.showConfirmation(
-			"Are you sure you want to permanently drop " +
+			ui("Are you sure you want to permanently drop ", "确认永久丢弃 ") +
 				commits.length +
-				" commits?<br><br>" +
+				`${ui(" commits?", " 个提交？")}<br><br>` +
 				this.getCommitListHtml(commits) +
 				firstParentNote,
-			"Yes, drop",
+			ui("Yes, drop", "确认丢弃"),
 			() => {
 				runAction(
 					{ command: "dropCommits", repo: this.currentRepo, commits: commits },
-					"Dropping Commits"
+					ui("Dropping Commits", "正在丢弃提交")
 				);
 				this.clearCommitSelection();
 			},
@@ -1830,21 +1894,28 @@ class GitGraphView {
 		};
 
 		dialog.showForm(
-			"Edit commit message for <b><i>" + abbrevCommit(hash) + "</i></b>:",
+			`${ui("Edit commit message for ", "编辑提交说明：")}<b><i>` +
+				abbrevCommit(hash) +
+				"</i></b>:",
 			[
 				{
 					type: DialogInputType.TextArea,
-					name: "Commit Message",
+					name: ui("Commit Message", "提交说明"),
 					default: message,
-					placeholder: "Enter the new commit message",
+					placeholder: ui("Enter the new commit message", "输入新的提交说明"),
 				},
-				{ type: DialogInputType.Checkbox, name: "No Verify", value: false },
+				{ type: DialogInputType.Checkbox, name: ui("No Verify", "跳过钩子"), value: false },
 			],
-			"Update Message",
+			ui("Update Message", "更新说明"),
 			values => {
 				const newMessage = <string>values[0];
 				if (newMessage.trim() === "") {
-					dialog.showError("Commit message cannot be empty.", null, null, null);
+					dialog.showError(
+						ui("Commit message cannot be empty.", "提交说明不能为空。"),
+						null,
+						null,
+						null
+					);
 					return;
 				}
 				if (newMessage === message) return;
@@ -1856,7 +1927,7 @@ class GitGraphView {
 						message: newMessage,
 						noVerify: <boolean>values[1],
 					},
-					"Editing Commit Message"
+					ui("Editing Commit Message", "正在更新提交说明")
 				);
 			},
 			target
@@ -1879,18 +1950,18 @@ class GitGraphView {
 
 		const currentNotes = notes !== null ? notes : "";
 		dialog.showForm(
-			"Edit the notes of commit <b><i>" +
+			`${ui("Edit the notes of commit ", "编辑提交备注：")}<b><i>` +
 				abbrevCommit(hash) +
-				"</i></b> (leave empty to remove the notes):",
+				`</i></b>${ui(" (leave empty to remove the notes):", "（留空则移除备注）：")}`,
 			[
 				{
 					type: DialogInputType.TextArea,
-					name: "Notes",
+					name: ui("Notes", "备注"),
 					default: currentNotes,
-					placeholder: "Enter the notes of the commit",
+					placeholder: ui("Enter the notes of the commit", "输入提交备注"),
 				},
 			],
-			"Save Notes",
+			ui("Save Notes", "保存备注"),
 			values => {
 				const newNotes = <string>values[0];
 				if (newNotes === currentNotes) return;
@@ -1901,7 +1972,7 @@ class GitGraphView {
 						commitHash: hash,
 						notes: newNotes,
 					},
-					"Saving Notes"
+					ui("Saving Notes", "正在保存备注")
 				);
 			},
 			target
@@ -1965,14 +2036,16 @@ class GitGraphView {
 		);
 
 		let html =
-			'<tr id="tableColHeaders"><th id="tableHeaderGraphCol" class="tableColHeader" data-col="0">Graph</th><th class="tableColHeader" data-col="1">Description</th>' +
+			`<tr id="tableColHeaders"><th id="tableHeaderGraphCol" class="tableColHeader" data-col="0">${ui("Graph", "提交图")}</th><th class="tableColHeader" data-col="1">${ui("Description", "提交说明")}</th>` +
 			(colVisibility.date
-				? '<th class="tableColHeader dateCol" data-col="2">Date</th>'
+				? `<th class="tableColHeader dateCol" data-col="2">${ui("Date", "日期")}</th>`
 				: "") +
 			(colVisibility.author
-				? '<th class="tableColHeader authorCol" data-col="3">Author</th>'
+				? `<th class="tableColHeader authorCol" data-col="3">${ui("Author", "作者")}</th>`
 				: "") +
-			(colVisibility.commit ? '<th class="tableColHeader" data-col="4">Commit</th>' : "") +
+			(colVisibility.commit
+				? `<th class="tableColHeader" data-col="4">${ui("Commit", "提交")}</th>`
+				: "") +
 			"</tr>";
 
 		for (let i = 0; i < this.commits.length; i++) {
@@ -2003,7 +2076,10 @@ class GitGraphView {
 						? '<span class="gitRef head worktree" data-name="' +
 							refName +
 							'" title="' +
-							escapeHtml("Checked out in the worktree: " + worktreePath) +
+							escapeHtml(
+								ui("Checked out in the worktree: ", "已在此工作树检出：") +
+									worktreePath
+							) +
 							'">' +
 							SVG_ICONS.worktree
 						: '<span class="gitRef head' +
@@ -2078,9 +2154,12 @@ class GitGraphView {
 					(commit.parents.length > 0 && commit.parents[0] !== commit.stash.baseHash
 						? ' title="' +
 							escapeHtml(
-								"The base commit " +
+								ui("The base commit ", "此贮藏的基准提交 ") +
 									abbrevCommit(commit.stash.baseHash) +
-									" of this stash isn't shown, so the stash is displayed on its nearest visible ancestor " +
+									ui(
+										" of this stash isn't shown, so the stash is displayed on its nearest visible ancestor ",
+										" 未显示，现挂在最近可见的祖先提交下："
+									) +
 									abbrevCommit(commit.parents[0]) +
 									"."
 							) +
@@ -2100,18 +2179,19 @@ class GitGraphView {
 				refBranches +=
 					'<span class="danglingLabel" title="' +
 					escapeHtml(DANGLING_COMMIT_TITLE) +
-					'">dangling</span>';
+					`">${ui("dangling", "悬空")}</span>`;
 			}
 
 			let descTitle = commit.message;
 			if (commit.heads.length > 0 || commit.remotes.length > 0)
 				descTitle +=
-					"\nBranches: " +
+					ui("\nBranches: ", "\n分支：") +
 					commit.heads.concat(commit.remotes.map(remote => remote.name)).join(", ");
 			if (commit.tags.length > 0)
-				descTitle += "\nTags: " + commit.tags.map(tag => tag.name).join(", ");
+				descTitle +=
+					ui("\nTags: ", "\n标签：") + commit.tags.map(tag => tag.name).join(", ");
 			if (commit.stash !== null)
-				descTitle += "\nStash: " + getStashName(commit.stash.selector);
+				descTitle += ui("\nStash: ", "\n贮藏：") + getStashName(commit.stash.selector);
 			if (commit.dangling === true) descTitle += "\n" + DANGLING_COMMIT_TITLE;
 			const descTd = '<td title="' + escapeHtml(descTitle) + '">';
 
@@ -2119,10 +2199,10 @@ class GitGraphView {
 				commit.hash === this.commitHead
 					? '<span class="commitHeadDot" title="' +
 						(branchCheckedOutAtCommit !== null
-							? "The branch " +
+							? ui("The branch ", "分支 ") +
 								escapeHtml('"' + branchCheckedOutAtCommit + '"') +
-								" is currently checked out at this commit"
-							: "This commit is currently checked out") +
+								ui(" is currently checked out at this commit", " 已检出到此提交")
+							: ui("This commit is currently checked out", "当前检出的提交")) +
 						'."></span>'
 					: "";
 
@@ -2212,7 +2292,7 @@ class GitGraphView {
 		}
 		this.tableElem.innerHTML = "<table>" + html + "</table>";
 		this.footerElem.innerHTML = this.moreCommitsAvailable
-			? '<div id="loadMoreCommitsBtn" class="roundedBtn">Load More Commits</div>'
+			? `<div id="loadMoreCommitsBtn" class="roundedBtn">${ui("Load More Commits", "加载更多提交")}</div>`
 			: "";
 		this.makeTableResizable();
 		this.findWidget.refresh();
@@ -2331,7 +2411,7 @@ class GitGraphView {
 
 	public renderRefreshButton() {
 		const enabled = !this.currentRepoRefreshState.inProgress;
-		this.refreshBtnElem.title = enabled ? "Refresh" : "Refreshing";
+		this.refreshBtnElem.title = enabled ? ui("Refresh", "刷新") : ui("Refreshing", "刷新中");
 		this.refreshBtnElem.innerHTML = enabled ? SVG_ICONS.refresh : SVG_ICONS.loading;
 		alterClass(this.refreshBtnElem, CLASS_REFRESHING, !enabled);
 	}
@@ -2350,16 +2430,16 @@ class GitGraphView {
 			}
 		);
 		dialog.showMessage(
-			"Tag <b><i>" +
+			`${ui("Tag ", "标签 ")}<b><i>` +
 				escapeHtml(tagName) +
 				'</i></b><br><span class="messageContent">' +
-				"<b>Object: </b>" +
+				`<b>${ui("Object: ", "对象：")}</b>` +
 				escapeHtml(details.hash) +
 				"<br>" +
-				"<b>Commit: </b>" +
+				`<b>${ui("Commit: ", "提交：")}</b>` +
 				escapeHtml(commitHash) +
 				"<br>" +
-				"<b>Tagger: </b>" +
+				`<b>${ui("Tagger: ", "创建者：")}</b>` +
 				escapeHtml(details.taggerName) +
 				' &lt;<a class="' +
 				CLASS_EXTERNAL_URL +
@@ -2370,7 +2450,7 @@ class GitGraphView {
 				"</a>&gt;" +
 				(details.signature !== null ? generateSignatureHtml(details.signature) : "") +
 				"<br>" +
-				"<b>Date: </b>" +
+				`<b>${ui("Date: ", "日期：")}</b>` +
 				formatLongDate(details.taggerDate) +
 				"<br><br>" +
 				textFormatter.format(details.message) +
@@ -2394,20 +2474,20 @@ class GitGraphView {
 		return [
 			[
 				{
-					title: "Checkout Branch",
+					title: ui("Checkout Branch", "检出分支"),
 					visible: visibility.checkout && this.gitBranchHead !== refName,
 					onClick: () => this.checkoutBranchAction(refName, null, null, target),
 				},
 				{
-					title: "Rename Branch" + ELLIPSIS,
+					title: ui("Rename Branch", "重命名分支") + ELLIPSIS,
 					visible: visibility.rename,
 					onClick: () => {
 						dialog.showRefInput(
-							"Enter the new name for branch <b><i>" +
+							`${ui("Enter the new name for branch ", "输入分支的新名称：")}<b><i>` +
 								escapeHtml(refName) +
 								"</i></b>:",
 							refName,
-							"Rename Branch",
+							ui("Rename Branch", "重命名分支"),
 							newName => {
 								runAction(
 									{
@@ -2416,7 +2496,7 @@ class GitGraphView {
 										oldName: refName,
 										newName: newName,
 									},
-									"Renaming Branch"
+									ui("Renaming Branch", "正在重命名分支")
 								);
 							},
 							target
@@ -2424,7 +2504,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Create Branch" + ELLIPSIS,
+					title: ui("Create Branch", "新建分支") + ELLIPSIS,
 					visible: visibility.createBranch,
 					// Like on a commit, "Check out" defaults to the "easy-graph.dialog.createBranch.checkOut" Extension Setting
 					onClick: () =>
@@ -2436,7 +2516,7 @@ class GitGraphView {
 						),
 				},
 				{
-					title: "Delete Branch" + ELLIPSIS,
+					title: ui("Delete Branch", "删除分支") + ELLIPSIS,
 					visible: visibility.delete && this.gitBranchHead !== refName,
 					onClick: () => {
 						let remotesWithBranch = this.gitRemotes.filter(remote =>
@@ -2445,7 +2525,7 @@ class GitGraphView {
 						let inputs: DialogInput[] = [
 							{
 								type: DialogInputType.Checkbox,
-								name: "Force Delete",
+								name: ui("Force Delete", "强制删除"),
 								value: this.config.dialogDefaults.deleteBranch.forceDelete,
 							},
 						];
@@ -2453,23 +2533,23 @@ class GitGraphView {
 							inputs.push({
 								type: DialogInputType.Checkbox,
 								name:
-									"Delete this branch on the remote" +
-									(this.gitRemotes.length > 1 ? "s" : ""),
+									ui("Delete this branch on the remote", "同时删除远程分支") +
+									(!useChinese && this.gitRemotes.length > 1 ? "s" : ""),
 								value: this.config.dialogDefaults.deleteBranch.deleteOnRemote,
 								info:
-									"This branch is on the remote" +
-									(remotesWithBranch.length > 1 ? "s: " : " ") +
+									ui("This branch is on the remote", "此分支所在的远程") +
+									(remotesWithBranch.length > 1 ? ui("s: ", "：") : " ") +
 									formatCommaSeparatedList(
 										remotesWithBranch.map(remote => '"' + remote + '"')
 									),
 							});
 						}
 						dialog.showForm(
-							"Are you sure you want to delete the branch <b><i>" +
+							`${ui("Are you sure you want to delete the branch ", "确认删除分支 ")}<b><i>` +
 								escapeHtml(refName) +
 								"</i></b>?",
 							inputs,
-							"Yes, delete",
+							ui("Yes, delete", "确认删除"),
 							values => {
 								runAction(
 									{
@@ -2482,7 +2562,7 @@ class GitGraphView {
 												? remotesWithBranch
 												: [],
 									},
-									"Deleting Branch"
+									ui("Deleting Branch", "正在删除分支")
 								);
 							},
 							target
@@ -2490,12 +2570,12 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Delete Multiple Branches" + ELLIPSIS,
+					title: ui("Delete Multiple Branches", "批量删除分支") + ELLIPSIS,
 					visible: visibility.deleteMultiple,
 					onClick: () => this.deleteBranchesAction(refName, target),
 				},
 				{
-					title: "Merge into current branch" + ELLIPSIS,
+					title: ui("Merge into current branch", "合并到当前分支") + ELLIPSIS,
 					visible: visibility.merge && this.gitBranchHead !== refName,
 					onClick: () =>
 						this.mergeAction(
@@ -2506,7 +2586,8 @@ class GitGraphView {
 						),
 				},
 				{
-					title: "Rebase current Branch on Branch" + ELLIPSIS,
+					title:
+						ui("Rebase current Branch on Branch", "将当前分支变基到此分支") + ELLIPSIS,
 					visible: visibility.rebase && this.gitBranchHead !== refName,
 					onClick: () =>
 						this.rebaseAction(
@@ -2517,27 +2598,38 @@ class GitGraphView {
 						),
 				},
 				{
-					title: "Push Branch" + ELLIPSIS,
+					title: ui("Push Branch", "推送分支") + ELLIPSIS,
 					visible: visibility.push && this.gitRemotes.length > 0,
 					onClick: () => {
 						const multipleRemotes = this.gitRemotes.length > 1;
 						const inputs: DialogInput[] = [
 							{
 								type: DialogInputType.Checkbox,
-								name: "Set Upstream",
+								name: ui("Set Upstream", "设置上游"),
 								value: this.gitBuiltin.pushSetUpstream,
 							},
-							getNoVerifyInput("Skip the pre-push hook (--no-verify)."),
+							getNoVerifyInput(
+								ui(
+									"Skip the pre-push hook (--no-verify).",
+									"跳过 pre-push 钩子 (--no-verify)。"
+								)
+							),
 							{
 								type: DialogInputType.Radio,
-								name: "Push Mode",
+								name: ui("Push Mode", "推送方式"),
 								options: [
-									{ name: "Normal", value: GG.GitPushBranchMode.Normal },
 									{
-										name: "Force With Lease",
+										name: ui("Normal", "普通"),
+										value: GG.GitPushBranchMode.Normal,
+									},
+									{
+										name: ui("Force With Lease", "安全强推"),
 										value: GG.GitPushBranchMode.ForceWithLease,
 									},
-									{ name: "Force", value: GG.GitPushBranchMode.Force },
+									{
+										name: ui("Force", "强制推送"),
+										value: GG.GitPushBranchMode.Force,
+									},
 								],
 								default: this.config.dialogDefaults.pushBranch.mode,
 							},
@@ -2546,7 +2638,7 @@ class GitGraphView {
 						if (multipleRemotes) {
 							inputs.unshift({
 								type: DialogInputType.Select,
-								name: "Push to Remote(s)",
+								name: ui("Push to Remote(s)", "推送到远程"),
 								defaults: [this.getPushRemote(refName)],
 								options: this.gitRemotes.map(remote => ({
 									name: remote,
@@ -2557,17 +2649,17 @@ class GitGraphView {
 						}
 
 						dialog.showForm(
-							"Are you sure you want to push the branch <b><i>" +
+							`${ui("Are you sure you want to push the branch ", "确认推送分支 ")}<b><i>` +
 								escapeHtml(refName) +
 								"</i></b>" +
 								(multipleRemotes
 									? ""
-									: " to the remote <b><i>" +
+									: `${ui(" to the remote ", " 到远程 ")}<b><i>` +
 										escapeHtml(this.gitRemotes[0]) +
 										"</i></b>") +
 								"?",
 							inputs,
-							"Yes, push",
+							ui("Yes, push", "确认推送"),
 							values => {
 								const remotes = multipleRemotes
 									? <string[]>values.shift()
@@ -2592,7 +2684,7 @@ class GitGraphView {
 												this.gitConfig.branches[refName].remote !==
 													remotes[remotes.length - 1]),
 									},
-									"Pushing Branch"
+									ui("Pushing Branch", "正在推送分支")
 								);
 							},
 							target
@@ -2600,7 +2692,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Pull Branch" + ELLIPSIS,
+					title: ui("Pull Branch", "拉取分支") + ELLIPSIS,
 					visible: visibility.pull && this.gitRemotes.length > 0,
 					onClick: () => this.updateBranchFromUpstreamAction(refName, target),
 				},
@@ -2608,7 +2700,7 @@ class GitGraphView {
 			[
 				this.getViewIssueAction(refName, visibility.viewIssue, target),
 				{
-					title: "Create Pull Request" + ELLIPSIS,
+					title: ui("Create Pull Request", "创建拉取请求") + ELLIPSIS,
 					visible:
 						visibility.createPullRequest &&
 						this.gitRepos[this.currentRepo].pullRequestConfig !== null,
@@ -2616,12 +2708,12 @@ class GitGraphView {
 						const config = this.gitRepos[this.currentRepo].pullRequestConfig;
 						if (config === null) return;
 						dialog.showCheckbox(
-							"Are you sure you want to create a Pull Request for branch <b><i>" +
+							`${ui("Are you sure you want to create a Pull Request for branch ", "确认从此分支创建拉取请求：")}<b><i>` +
 								escapeHtml(refName) +
 								"</i></b>?",
-							"Push branch before creating the Pull Request",
+							ui("Push branch before creating the Pull Request", "创建前先推送分支"),
 							true,
-							"Yes, create Pull Request",
+							ui("Yes, create Pull Request", "确认创建拉取请求"),
 							push => {
 								runAction(
 									{
@@ -2634,7 +2726,7 @@ class GitGraphView {
 										sourceBranch: refName,
 										push: push,
 									},
-									"Creating Pull Request"
+									ui("Creating Pull Request", "正在创建拉取请求")
 								);
 							},
 							target
@@ -2644,7 +2736,7 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "Create Archive",
+					title: ui("Create Archive", "创建归档"),
 					visible: visibility.createArchive,
 					onClick: () => {
 						runAction(
@@ -2653,36 +2745,36 @@ class GitGraphView {
 								repo: this.currentRepo,
 								ref: "refs/heads/" + refName,
 							},
-							"Creating Archive"
+							ui("Creating Archive", "正在创建归档")
 						);
 					},
 				},
 				{
-					title: "Select in Branches Dropdown",
+					title: ui("Select in Branches Dropdown", "选中此分支"),
 					visible:
 						visibility.selectInBranchesDropdown &&
 						(!isSelectedInBranchesDropdown || this.branchDropdown.isShowAllSelected()),
 					onClick: e => this.branchDropdown.selectOption(refName, e),
 				},
 				{
-					title: "Unselect in Branches Dropdown",
+					title: ui("Unselect in Branches Dropdown", "取消选中此分支"),
 					visible: visibility.unselectInBranchesDropdown && isSelectedInBranchesDropdown,
 					onClick: () => this.branchDropdown.unselectOption(refName),
 				},
 				{
-					title: "Hide Branch",
+					title: ui("Hide Branch", "隐藏分支"),
 					visible: visibility.hide && this.gitBranchHead !== refName,
 					onClick: () => this.hideBranch(refName),
 				},
 			],
 			[
 				{
-					title: "Copy Branch Name to Clipboard",
+					title: ui("Copy Branch Name to Clipboard", "复制分支名"),
 					visible: visibility.copyName,
 					onClick: () => {
 						sendMessage({
 							command: "copyToClipboard",
-							type: "Branch Name",
+							type: ui("Branch Name", "分支名"),
 							data: refName,
 						});
 					},
@@ -2698,27 +2790,30 @@ class GitGraphView {
 		const inputs: DialogInput[] = [
 			{
 				type: DialogInputType.Select,
-				name: "Branches",
+				name: ui("Branches", "分支"),
 				options: branches.map(branch => ({ name: branch, value: branch })),
 				defaults: branches.includes(refName) ? [refName] : [],
 				multiple: true,
 			},
 			{
 				type: DialogInputType.Checkbox,
-				name: "Force Delete",
+				name: ui("Force Delete", "强制删除"),
 				value: this.config.dialogDefaults.deleteBranch.forceDelete,
 			},
 			{
 				type: DialogInputType.Checkbox,
-				name: "Delete on Remotes",
+				name: ui("Delete on Remotes", "同时删除远程分支"),
 				value: this.config.dialogDefaults.deleteBranch.deleteOnRemote,
-				info: "Also delete the branches with the same name on the remotes.",
+				info: ui(
+					"Also delete the branches with the same name on the remotes.",
+					"同时删除远程上的同名分支。"
+				),
 			},
 		];
 		dialog.showForm(
-			"Select the local branches to delete:",
+			ui("Select the local branches to delete:", "选择要删除的本地分支："),
 			inputs,
-			"Yes, delete",
+			ui("Yes, delete", "确认删除"),
 			values => {
 				const branchNames = <string[]>values[0];
 				if (branchNames.length === 0) return;
@@ -2738,7 +2833,7 @@ class GitGraphView {
 						forceDelete: <boolean>values[1],
 						deleteOnRemotes: deleteOnRemotes,
 					},
-					"Deleting Branches"
+					ui("Deleting Branches", "正在批量删除分支")
 				);
 			},
 			target
@@ -2754,7 +2849,7 @@ class GitGraphView {
 		const squashable = this.getSquashableSelection();
 		if (squashable !== null) {
 			multiSelectActions.push({
-				title: "Squash Selected Commits" + ELLIPSIS,
+				title: ui("Squash Selected Commits", "压缩所选提交") + ELLIPSIS,
 				visible: visibility.squash,
 				onClick: () => this.showSquashCommitsDialog(squashable, target),
 			});
@@ -2780,27 +2875,30 @@ class GitGraphView {
 				.join("<br>");
 			multiSelectActions.push(
 				{
-					title: "Cherry Pick Selected Commits" + ELLIPSIS,
+					title: ui("Cherry Pick Selected Commits", "拣选所选提交") + ELLIPSIS,
 					visible: visibility.cherrypick,
 					onClick: () => {
 						dialog.showForm(
-							"Are you sure you want to cherry pick these " +
+							ui("Are you sure you want to cherry pick these ", "确认将这 ") +
 								selectedCommits.length +
-								" commits onto " +
+								ui(" commits onto ", " 个提交拣选到 ") +
 								(this.gitBranchHead !== null
 									? "<b><i>" + escapeHtml(this.gitBranchHead) + "</i></b>"
-									: "the current branch") +
-								" (oldest first)?<br><br>" +
+									: ui("the current branch", "当前分支")) +
+								`${ui(" (oldest first)?", "（从旧到新）？")}<br><br>` +
 								commitsList,
 							[
 								{
 									type: DialogInputType.Checkbox,
-									name: "Allow Empty",
+									name: ui("Allow Empty", "允许空提交"),
 									value: false,
-									info: "Create a commit even if it has no changes, because it is empty or its changes are already on the current branch (--keep-redundant-commits), instead of stopping the cherry pick at it.",
+									info: ui(
+										"Create a commit even if it has no changes, because it is empty or its changes are already on the current branch (--keep-redundant-commits), instead of stopping the cherry pick at it.",
+										"即使提交为空或更改已在当前分支中，也创建提交而不中断拣选 (--keep-redundant-commits)。"
+									),
 								},
 							],
-							"Yes, cherry pick",
+							ui("Yes, cherry pick", "确认拣选"),
 							values => {
 								runAction(
 									{
@@ -2809,7 +2907,7 @@ class GitGraphView {
 										commitHashes: selectedCommits,
 										allowEmpty: values[0] === true,
 									},
-									"Cherry picking Commits"
+									ui("Cherry picking Commits", "正在拣选提交")
 								);
 								this.clearCommitSelection();
 							},
@@ -2818,15 +2916,15 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Revert Selected Commits" + ELLIPSIS,
+					title: ui("Revert Selected Commits", "还原所选提交") + ELLIPSIS,
 					visible: visibility.revert,
 					onClick: () => {
 						dialog.showConfirmation(
-							"Are you sure you want to revert these " +
+							ui("Are you sure you want to revert these ", "确认还原这 ") +
 								selectedCommits.length +
-								" commits (newest first)?<br><br>" +
+								`${ui(" commits (newest first)?", " 个提交（从新到旧）？")}<br><br>` +
 								commitsList,
-							"Yes, revert",
+							ui("Yes, revert", "确认还原"),
 							() => {
 								runAction(
 									{
@@ -2834,7 +2932,7 @@ class GitGraphView {
 										repo: this.currentRepo,
 										commitHashes: selectedCommits,
 									},
-									"Reverting Commits"
+									ui("Reverting Commits", "正在还原提交")
 								);
 								this.clearCommitSelection();
 							},
@@ -2848,7 +2946,7 @@ class GitGraphView {
 		const droppable = this.getDroppableSelection();
 		if (droppable !== null) {
 			multiSelectActions.push({
-				title: "Drop Selected Commits" + ELLIPSIS,
+				title: ui("Drop Selected Commits", "丢弃所选提交") + ELLIPSIS,
 				visible: visibility.drop,
 				onClick: () => this.showDropCommitsDialog(droppable, target),
 			});
@@ -2859,7 +2957,7 @@ class GitGraphView {
 			// selectedCommits is ordered newest to oldest (as displayed)
 			otherActions.push(
 				{
-					title: "Select Merge Base",
+					title: ui("Select Merge Base", "选择合并基点"),
 					visible: visibility.selectMergeBase,
 					onClick: () =>
 						sendMessage({
@@ -2869,7 +2967,10 @@ class GitGraphView {
 						}),
 				},
 				{
-					title: "Copy Commit Subjects Between to Clipboard",
+					title: ui(
+						"Copy Commit Subjects Between to Clipboard",
+						"复制两者之间的提交标题"
+					),
 					visible: visibility.copySubjectsBetween,
 					onClick: () =>
 						sendMessage({
@@ -2880,7 +2981,7 @@ class GitGraphView {
 						}),
 				},
 				{
-					title: "View All Changes",
+					title: ui("View All Changes", "查看全部更改"),
 					visible: visibility.viewAllChanges,
 					onClick: () =>
 						runAction(
@@ -2891,7 +2992,7 @@ class GitGraphView {
 								toHash: selectedCommits[0],
 								hasParents: true,
 							},
-							"Opening All Changes"
+							ui("Opening All Changes", "正在打开全部更改")
 						),
 				}
 			);
@@ -2905,7 +3006,7 @@ class GitGraphView {
 			)
 		) {
 			otherActions.push({
-				title: "Save Selected Commits as Patch" + ELLIPSIS,
+				title: ui("Save Selected Commits as Patch", "将所选提交保存为补丁") + ELLIPSIS,
 				visible: visibility.savePatch,
 				onClick: () =>
 					runAction(
@@ -2914,7 +3015,7 @@ class GitGraphView {
 							repo: this.currentRepo,
 							commitHashes: selectedCommits,
 						},
-						"Saving Patch"
+						ui("Saving Patch", "正在保存补丁")
 					),
 			});
 		}
@@ -2924,7 +3025,12 @@ class GitGraphView {
 
 	public selectMergeBase(mergeBase: string | null, error: GG.ErrorInfo) {
 		if (mergeBase === null) {
-			dialog.showError("Unable to Select Merge Base", error, null, null);
+			dialog.showError(
+				ui("Unable to Select Merge Base", "无法选择合并基点"),
+				error,
+				null,
+				null
+			);
 		} else if (typeof this.commitLookup[mergeBase] === "number") {
 			this.clearCommitSelection();
 			this.scrollToCommit(mergeBase, true, true);
@@ -2946,7 +3052,7 @@ class GitGraphView {
 	private getViewChangesFromParentActions(commit: GG.GitCommit): ContextMenuAction[] {
 		return getComparableMergeParents(commit.parents, this.commitLookup).map(parent => ({
 			title:
-				"View Changes from Parent " +
+				ui("View Changes from Parent ", "查看相对父提交的更改 ") +
 				parent.number +
 				" (" +
 				abbrevCommit(parent.hash) +
@@ -2990,8 +3096,8 @@ class GitGraphView {
 		this.pendingCommitParents = null;
 		if (msg.parents === null) {
 			dialog.showError(
-				"Unable to Load Commit Parents",
-				"Refresh the graph and select the commit again.",
+				ui("Unable to Load Commit Parents", "无法加载父提交"),
+				ui("Refresh the graph and select the commit again.", "请刷新提交图后重新选择。"),
 				null,
 				null
 			);
@@ -3010,7 +3116,7 @@ class GitGraphView {
 			...actions,
 			[
 				{
-					title: "Add Tag" + ELLIPSIS,
+					title: ui("Add Tag", "添加标签") + ELLIPSIS,
 					visible: visibility.addTag,
 					onClick: () =>
 						this.addTagAction(
@@ -3023,7 +3129,7 @@ class GitGraphView {
 						),
 				},
 				{
-					title: "Create Branch" + ELLIPSIS,
+					title: ui("Create Branch", "新建分支") + ELLIPSIS,
 					visible: visibility.createBranch,
 					onClick: () =>
 						this.createBranchAction(
@@ -3036,12 +3142,14 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "Compare with Working Tree",
+					title: ui("Compare with Working Tree", "与工作树比较"),
 					visible: visibility.compareWithWorkingTree,
 					onClick: () => this.compareWithWorkingTreeAction(hash, target.elem),
 				},
 				{
-					title: "Checkout" + (globalState.alwaysAcceptCheckoutCommit ? "" : ELLIPSIS),
+					title:
+						ui("Checkout", "检出") +
+						(globalState.alwaysAcceptCheckoutCommit ? "" : ELLIPSIS),
 					visible: visibility.checkout,
 					onClick: () => {
 						const checkoutCommit = () =>
@@ -3051,18 +3159,18 @@ class GitGraphView {
 									repo: this.currentRepo,
 									commitHash: hash,
 								},
-								"Checking out Commit"
+								ui("Checking out Commit", "正在检出提交")
 							);
 						if (globalState.alwaysAcceptCheckoutCommit) {
 							checkoutCommit();
 						} else {
 							dialog.showCheckbox(
-								"Are you sure you want to checkout commit <b><i>" +
+								`${ui("Are you sure you want to checkout commit ", "确认检出提交 ")}<b><i>` +
 									abbrevCommit(hash) +
-									"</i></b>? This will result in a 'detached HEAD' state.",
-								"Always Accept",
+									`</i></b>${ui("? This will result in a 'detached HEAD' state.", "？这会使 HEAD 处于分离状态。")}`,
+								ui("Always Accept", "始终接受"),
 								false,
-								"Yes, checkout",
+								ui("Yes, checkout", "确认检出"),
 								alwaysAccept => {
 									if (alwaysAccept) {
 										updateGlobalViewState("alwaysAcceptCheckoutCommit", true);
@@ -3075,7 +3183,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Cherry Pick" + ELLIPSIS,
+					title: ui("Cherry Pick", "拣选") + ELLIPSIS,
 					visible: visibility.cherrypick,
 					onClick: () =>
 						this.withCommitParents(hash, parents => {
@@ -3092,39 +3200,51 @@ class GitGraphView {
 								}));
 								inputs.push({
 									type: DialogInputType.Select,
-									name: "Parent Hash",
+									name: ui("Parent Hash", "父提交哈希"),
 									options: options,
 									default: "1",
-									info: "Choose the parent hash on the main branch, to cherry pick the commit relative to.",
+									info: ui(
+										"Choose the parent hash on the main branch, to cherry pick the commit relative to.",
+										"选择作为主线的父提交，拣选相对此父提交的更改。"
+									),
 								});
 							}
 							inputs.push(
 								{
 									type: DialogInputType.Checkbox,
-									name: "Record Origin",
+									name: ui("Record Origin", "记录来源"),
 									value: this.config.dialogDefaults.cherryPick.recordOrigin,
-									info: 'Record that this commit was the origin of the cherry pick by appending a line to the original commit message that states "(cherry picked from commit ...​)".',
+									info: ui(
+										'Record that this commit was the origin of the cherry pick by appending a line to the original commit message that states "(cherry picked from commit ...​)".',
+										"在提交说明末尾添加“(cherry picked from commit ...)”，记录原始提交。"
+									),
 								},
 								{
 									type: DialogInputType.Checkbox,
-									name: "No Commit",
+									name: ui("No Commit", "不提交"),
 									value: this.config.dialogDefaults.cherryPick.noCommit,
-									info: "Cherry picked changes will be staged but not committed, so that you can select and commit specific parts of this commit.",
+									info: ui(
+										"Cherry picked changes will be staged but not committed, so that you can select and commit specific parts of this commit.",
+										"仅暂存拣选的更改，便于选择和提交其中一部分。"
+									),
 								},
 								{
 									type: DialogInputType.Checkbox,
-									name: "Allow Empty",
+									name: ui("Allow Empty", "允许空提交"),
 									value: false,
-									info: 'Create the commit even if it has no changes, because it is empty or its changes are already on the current branch (--keep-redundant-commits). Ignored when "No Commit" is selected, as nothing is committed.',
+									info: ui(
+										'Create the commit even if it has no changes, because it is empty or its changes are already on the current branch (--keep-redundant-commits). Ignored when "No Commit" is selected, as nothing is committed.',
+										"即使提交为空或更改已存在，也创建提交 (--keep-redundant-commits)。选择“不提交”时忽略。"
+									),
 								}
 							);
 
 							dialog.showForm(
-								"Are you sure you want to cherry pick commit <b><i>" +
+								`${ui("Are you sure you want to cherry pick commit ", "确认拣选提交 ")}<b><i>` +
 									abbrevCommit(hash) +
 									"</i></b>?",
 								inputs,
-								"Yes, cherry pick",
+								ui("Yes, cherry pick", "确认拣选"),
 								values => {
 									let parentIndex = isMerge
 										? parseInt(<string>values.shift())
@@ -3139,7 +3259,7 @@ class GitGraphView {
 											noCommit: <boolean>values[1],
 											allowEmpty: values[2] === true,
 										},
-										"Cherry picking Commit"
+										ui("Cherry picking Commit", "正在拣选提交")
 									);
 								},
 								target
@@ -3147,15 +3267,18 @@ class GitGraphView {
 						}),
 				},
 				{
-					title: "Revert" + ELLIPSIS,
+					title: ui("Revert", "还原") + ELLIPSIS,
 					visible: visibility.revert,
 					onClick: () =>
 						this.withCommitParents(hash, parents => {
 							const revertNoCommitInput: DialogInput = {
 								type: DialogInputType.Checkbox,
-								name: "No Commit",
+								name: ui("No Commit", "不提交"),
 								value: false,
-								info: "The reverted changes will be staged but not committed (--no-commit).",
+								info: ui(
+									"The reverted changes will be staged but not committed (--no-commit).",
+									"仅暂存还原的更改，不生成提交 (--no-commit)。"
+								),
 							};
 							if (parents.length > 1) {
 								let options = parents.map((hash, index) => ({
@@ -3167,20 +3290,23 @@ class GitGraphView {
 									value: (index + 1).toString(),
 								}));
 								dialog.showForm(
-									"Are you sure you want to revert merge commit <b><i>" +
+									`${ui("Are you sure you want to revert merge commit ", "确认还原合并提交 ")}<b><i>` +
 										abbrevCommit(hash) +
 										"</i></b>?",
 									[
 										{
 											type: DialogInputType.Select,
-											name: "Parent",
+											name: ui("Parent", "父提交"),
 											options: options,
 											default: "1",
-											info: "Choose the parent hash on the main branch, to revert the commit relative to.",
+											info: ui(
+												"Choose the parent hash on the main branch, to revert the commit relative to.",
+												"选择作为主线的父提交，还原相对此父提交的更改。"
+											),
 										},
 										revertNoCommitInput,
 									],
-									"Yes, revert",
+									ui("Yes, revert", "确认还原"),
 									values => {
 										runAction(
 											{
@@ -3190,18 +3316,18 @@ class GitGraphView {
 												parentIndex: parseInt(<string>values[0]),
 												noCommit: <boolean>values[1],
 											},
-											"Reverting Commit"
+											ui("Reverting Commit", "正在还原提交")
 										);
 									},
 									target
 								);
 							} else {
 								dialog.showForm(
-									"Are you sure you want to revert commit <b><i>" +
+									`${ui("Are you sure you want to revert commit ", "确认还原提交 ")}<b><i>` +
 										abbrevCommit(hash) +
 										"</i></b>?",
 									[revertNoCommitInput],
-									"Yes, revert",
+									ui("Yes, revert", "确认还原"),
 									values => {
 										runAction(
 											{
@@ -3211,7 +3337,7 @@ class GitGraphView {
 												parentIndex: 0,
 												noCommit: <boolean>values[0],
 											},
-											"Reverting Commit"
+											ui("Reverting Commit", "正在还原提交")
 										);
 									},
 									target
@@ -3220,7 +3346,7 @@ class GitGraphView {
 						}),
 				},
 				{
-					title: "Edit Message" + ELLIPSIS,
+					title: ui("Edit Message", "编辑说明") + ELLIPSIS,
 					visible:
 						visibility.editMessage &&
 						(hash === this.commitHead ||
@@ -3234,31 +3360,37 @@ class GitGraphView {
 						}),
 				},
 				{
-					title: "Create Fixup Commit" + ELLIPSIS,
+					title: ui("Create Fixup Commit", "创建修正提交") + ELLIPSIS,
 					visible: visibility.createFixup && this.isAncestorOfHead(hash),
 					onClick: () => {
 						dialog.showForm(
-							"Create a commit of the <b>staged changes</b> that fixes up commit <b><i>" +
+							`${ui("Create a commit of the ", "使用")}<b>${ui("staged changes", "已暂存的更改")}</b>${ui(" that fixes up commit ", "修正提交 ")}<b><i>` +
 								abbrevCommit(hash) +
-								'</i></b>? Use a rebase with "Autosquash" to combine them.',
+								`</i></b>${ui('? Use a rebase with "Autosquash" to combine them.', "？可通过变基时的自动压缩合并提交。")}`,
 							[
 								{
 									type: DialogInputType.Radio,
-									name: "Type",
+									name: ui("Type", "类型"),
 									options: [
 										{
-											name: "Fixup (keep the message of the commit)",
+											name: ui(
+												"Fixup (keep the message of the commit)",
+												"修正（保留原说明）"
+											),
 											value: "fixup",
 										},
 										{
-											name: "Squash (also combine the commit messages)",
+											name: ui(
+												"Squash (also combine the commit messages)",
+												"压缩（合并提交说明）"
+											),
 											value: "squash",
 										},
 									],
 									default: "fixup",
 								},
 							],
-							"Yes, create",
+							ui("Yes, create", "确认创建"),
 							values => {
 								runAction(
 									{
@@ -3267,7 +3399,7 @@ class GitGraphView {
 										commitHash: hash,
 										squash: values[0] === "squash",
 									},
-									"Creating Fixup Commit"
+									ui("Creating Fixup Commit", "正在创建修正提交")
 								);
 							},
 							target
@@ -3275,17 +3407,20 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Reset Last Commit" + ELLIPSIS,
+					title: ui("Reset Last Commit", "撤销上次提交") + ELLIPSIS,
 					visible:
 						visibility.undo && hash === this.commitHead && commit.parents.length > 0,
 					onClick: () => {
 						dialog.showConfirmation(
-							"Are you sure you want to reset the last commit? This will keep all changes from the commit as uncommitted changes.",
-							"Yes, reset the last commit",
+							ui(
+								"Are you sure you want to reset the last commit? This will keep all changes from the commit as uncommitted changes.",
+								"确认撤销上次提交？所有更改将保留为未提交更改。"
+							),
+							ui("Yes, reset the last commit", "确认撤销"),
 							() => {
 								runAction(
 									{ command: "undoLastCommit", repo: this.currentRepo },
-									"Resetting Last Commit"
+									ui("Resetting Last Commit", "正在撤销上次提交")
 								);
 							},
 							target
@@ -3293,18 +3428,18 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Drop" + ELLIPSIS,
+					title: ui("Drop", "丢弃") + ELLIPSIS,
 					visible:
 						visibility.drop && this.graph.dropCommitPossible(this.commitLookup[hash]),
 					onClick: () => {
 						dialog.showConfirmation(
-							"Are you sure you want to permanently drop commit <b><i>" +
+							`${ui("Are you sure you want to permanently drop commit ", "确认永久丢弃提交 ")}<b><i>` +
 								abbrevCommit(hash) +
 								"</i></b>?" +
 								(this.onlyFollowFirstParent
-									? "<br/><i>Note: By selecting First Parent in the Display dropdown, some commits may have been hidden from the Easy Graph View that could affect the outcome of performing this action.</i>"
+									? `<br/><i>${ui("Note: By selecting First Parent in the Display dropdown, some commits may have been hidden from the Easy Graph View that could affect the outcome of performing this action.", "注意：“仅第一父提交”可能隐藏会影响此操作结果的提交。")}</i>`
 									: ""),
-							"Yes, drop",
+							ui("Yes, drop", "确认丢弃"),
 							() => {
 								runAction(
 									{
@@ -3312,7 +3447,7 @@ class GitGraphView {
 										repo: this.currentRepo,
 										commitHash: hash,
 									},
-									"Dropping Commit"
+									ui("Dropping Commit", "正在丢弃提交")
 								);
 							},
 							target
@@ -3322,13 +3457,13 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "Merge into current branch" + ELLIPSIS,
+					title: ui("Merge into current branch", "合并到当前分支") + ELLIPSIS,
 					visible: visibility.merge,
 					onClick: () =>
 						this.mergeAction(hash, abbrevCommit(hash), GG.MergeActionOn.Commit, target),
 				},
 				{
-					title: "Rebase" + ELLIPSIS,
+					title: ui("Rebase", "变基") + ELLIPSIS,
 					visible: visibility.rebase,
 					onClick: () =>
 						this.rebaseAction(
@@ -3339,7 +3474,7 @@ class GitGraphView {
 						),
 				},
 				{
-					title: "Rebase Commits After This onto" + ELLIPSIS,
+					title: ui("Rebase Commits After This onto", "将后续提交变基到") + ELLIPSIS,
 					visible:
 						visibility.rebaseOnto &&
 						hash !== this.commitHead &&
@@ -3347,32 +3482,43 @@ class GitGraphView {
 					onClick: () => this.rebaseOntoAction(hash, target),
 				},
 				{
-					title: "Reset current branch to this Commit" + ELLIPSIS,
+					title:
+						ui("Reset current branch to this Commit", "将当前分支重置到此提交") +
+						ELLIPSIS,
 					visible: visibility.reset,
 					onClick: () => {
 						dialog.showSelect(
-							"Are you sure you want to reset " +
+							ui("Are you sure you want to reset ", "确认将 ") +
 								(this.gitBranchHead !== null
 									? "<b><i>" +
 										escapeHtml(this.gitBranchHead) +
-										"</i></b> (the current branch)"
-									: "the current branch") +
-								" to commit <b><i>" +
+										`</i></b>${ui(" (the current branch)", "（当前分支）")}`
+									: ui("the current branch", "当前分支")) +
+								`${ui(" to commit ", " 重置到提交 ")}<b><i>` +
 								abbrevCommit(hash) +
 								"</i></b>?",
 							this.config.dialogDefaults.resetCommit.mode,
 							[
 								{
-									name: "Soft - Keep all changes, but reset head",
+									name: ui(
+										"Soft - Keep all changes, but reset head",
+										"软重置：仅移动 HEAD，保留所有更改"
+									),
 									value: GG.GitResetMode.Soft,
 								},
 								{
-									name: "Mixed - Keep working tree, but reset index",
+									name: ui(
+										"Mixed - Keep working tree, but reset index",
+										"混合重置：保留工作树，重置暂存区"
+									),
 									value: GG.GitResetMode.Mixed,
 								},
-								{ name: "Hard - Discard all changes", value: GG.GitResetMode.Hard },
+								{
+									name: ui("Hard - Discard all changes", "硬重置：丢弃所有更改"),
+									value: GG.GitResetMode.Hard,
+								},
 							],
-							"Yes, reset",
+							ui("Yes, reset", "确认重置"),
 							mode => {
 								runAction(
 									{
@@ -3381,7 +3527,7 @@ class GitGraphView {
 										commit: hash,
 										resetMode: <GG.GitResetMode>mode,
 									},
-									"Resetting to Commit"
+									ui("Resetting to Commit", "正在重置到提交")
 								);
 							},
 							target
@@ -3389,7 +3535,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Push to This Commit" + ELLIPSIS,
+					title: ui("Push to This Commit", "推送至此提交") + ELLIPSIS,
 					visible:
 						visibility.pushToCommit &&
 						this.gitBranchHead !== null &&
@@ -3400,24 +3546,24 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "Save Patch As" + ELLIPSIS,
+					title: ui("Save Patch As", "补丁另存为") + ELLIPSIS,
 					visible: visibility.savePatch,
 					onClick: () =>
 						runAction(
 							{ command: "savePatch", repo: this.currentRepo, commitHashes: [hash] },
-							"Saving Patch"
+							ui("Saving Patch", "正在保存补丁")
 						),
 				},
 				{
 					// Also available here, as the uncommitted changes (and their context menu) are only shown when there are some
-					title: "Apply Patch" + ELLIPSIS,
+					title: ui("Apply Patch", "应用补丁") + ELLIPSIS,
 					visible: visibility.applyPatch && hash === this.commitHead,
 					onClick: () => this.applyPatchAction(target),
 				},
 			],
 			[
 				{
-					title: "View Patch",
+					title: ui("View Patch", "查看补丁"),
 					visible: visibility.viewPatch,
 					onClick: () =>
 						runAction(
@@ -3426,11 +3572,11 @@ class GitGraphView {
 								repo: this.currentRepo,
 								commitHash: hash,
 							},
-							"Opening Patch"
+							ui("Opening Patch", "正在打开补丁")
 						),
 				},
 				{
-					title: "View All Changes",
+					title: ui("View All Changes", "查看全部更改"),
 					visible: visibility.viewAllChanges,
 					onClick: () =>
 						runAction(
@@ -3441,11 +3587,11 @@ class GitGraphView {
 								toHash: hash,
 								hasParents: commit.parents.length > 0,
 							},
-							"Opening All Changes"
+							ui("Opening All Changes", "正在打开全部更改")
 						),
 				},
 				{
-					title: "Browse Files at this Commit" + ELLIPSIS,
+					title: ui("Browse Files at this Commit", "浏览此提交的文件") + ELLIPSIS,
 					visible: visibility.browseFiles,
 					onClick: () =>
 						runAction(
@@ -3454,11 +3600,11 @@ class GitGraphView {
 								repo: this.currentRepo,
 								commitHash: hash,
 							},
-							"Loading Files"
+							ui("Loading Files", "正在加载文件")
 						),
 				},
 				{
-					title: "Edit Notes" + ELLIPSIS,
+					title: ui("Edit Notes", "编辑备注") + ELLIPSIS,
 					visible: visibility.editNotes,
 					onClick: () => this.editCommitNotesAction(hash, target),
 				},
@@ -3466,29 +3612,29 @@ class GitGraphView {
 			visibility.viewChangesFromParent ? this.getViewChangesFromParentActions(commit) : [],
 			[
 				{
-					title: "Copy Commit Hash to Clipboard",
+					title: ui("Copy Commit Hash to Clipboard", "复制提交哈希"),
 					visible: visibility.copyHash,
 					onClick: () => {
 						sendMessage({
 							command: "copyToClipboard",
-							type: "Commit Hash",
+							type: ui("Commit Hash", "提交哈希"),
 							data: hash,
 						});
 					},
 				},
 				{
-					title: "Copy Short Commit Hash to Clipboard",
+					title: ui("Copy Short Commit Hash to Clipboard", "复制短哈希"),
 					visible: visibility.copyHash,
 					onClick: () => {
 						sendMessage({
 							command: "copyToClipboard",
-							type: "Short Commit Hash",
+							type: ui("Short Commit Hash", "短哈希"),
 							data: abbrevCommit(hash),
 						});
 					},
 				},
 				{
-					title: "Copy Commit Link to Clipboard",
+					title: ui("Copy Commit Link to Clipboard", "复制提交链接"),
 					visible: visibility.copyHash,
 					onClick: () => {
 						sendMessage({
@@ -3499,18 +3645,18 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Copy Commit Subject to Clipboard",
+					title: ui("Copy Commit Subject to Clipboard", "复制提交标题"),
 					visible: visibility.copySubject,
 					onClick: () => {
 						sendMessage({
 							command: "copyToClipboard",
-							type: "Commit Subject",
+							type: ui("Commit Subject", "提交标题"),
 							data: commit.message,
 						});
 					},
 				},
 				{
-					title: "Copy Commit Message to Clipboard",
+					title: ui("Copy Commit Message to Clipboard", "复制提交说明"),
 					visible: visibility.copySubject,
 					onClick: () => {
 						sendMessage({
@@ -3522,7 +3668,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Copy Commit Patch to Clipboard",
+					title: ui("Copy Commit Patch to Clipboard", "复制提交补丁"),
 					visible: visibility.copyPatch,
 					onClick: () => {
 						sendMessage({
@@ -3559,19 +3705,34 @@ class GitGraphView {
 
 	private applyPatchAction(target: DialogTarget & CommitTarget) {
 		dialog.showForm(
-			"How do you want to apply a patch file? The file is selected next.",
+			ui(
+				"How do you want to apply a patch file? The file is selected next.",
+				"选择补丁应用方式，下一步选择文件。"
+			),
 			[
 				{
 					type: DialogInputType.Radio,
-					name: "Mode",
+					name: ui("Mode", "模式"),
 					options: [
 						{
-							name: 'Create commits from the patch (git am, e.g. for files created by "Save Patch As...")',
+							name: ui(
+								'Create commits from the patch (git am, e.g. for files created by "Save Patch As...")',
+								"从补丁创建提交 (git am，适用于另存的补丁)"
+							),
 							value: "am",
 						},
-						{ name: "Apply to the working tree (git apply)", value: "apply" },
 						{
-							name: "Apply to the working tree and stage the changes (git apply --index)",
+							name: ui(
+								"Apply to the working tree (git apply)",
+								"应用到工作树 (git apply)"
+							),
+							value: "apply",
+						},
+						{
+							name: ui(
+								"Apply to the working tree and stage the changes (git apply --index)",
+								"应用到工作树并暂存 (git apply --index)"
+							),
 							value: "applyIndex",
 						},
 					],
@@ -3579,20 +3740,26 @@ class GitGraphView {
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "3-way Merge",
+					name: ui("3-way Merge", "三方合并"),
 					value: false,
-					info: "If the patch doesn't apply cleanly, fall back to a 3-way merge (--3way), leaving conflicts to be resolved.",
+					info: ui(
+						"If the patch doesn't apply cleanly, fall back to a 3-way merge (--3way), leaving conflicts to be resolved.",
+						"直接应用失败时尝试三方合并 (--3way)，冲突需手动解决。"
+					),
 				},
 			],
-			"Select Patch File",
+			ui("Select Patch File", "选择补丁文件"),
 			values => {
 				const mode = values[0] as GG.ApplyPatchMode,
 					threeWay = values[1] === true;
 				if (mode === "apply" && threeWay) {
 					dialog.showError(
-						"Incompatible Patch Options",
-						"Three-way application requires the index. Select a mode that stages changes or creates commits.",
-						"Choose Mode",
+						ui("Incompatible Patch Options", "补丁选项不兼容"),
+						ui(
+							"Three-way application requires the index. Select a mode that stages changes or creates commits.",
+							"三方合并需要暂存区。请选择暂存更改或创建提交的模式。"
+						),
+						ui("Choose Mode", "选择模式"),
 						() => this.applyPatchAction(target)
 					);
 					return;
@@ -3604,7 +3771,7 @@ class GitGraphView {
 						mode: mode,
 						threeWay: threeWay,
 					},
-					"Applying Patch"
+					ui("Applying Patch", "正在应用补丁")
 				);
 			},
 			target
@@ -3618,7 +3785,7 @@ class GitGraphView {
 		if (this.gitRemotes.length > 1) {
 			inputs.push({
 				type: DialogInputType.Select,
-				name: "Remote",
+				name: ui("Remote", "远程"),
 				options: this.gitRemotes.map(remote => ({ name: remote, value: remote })),
 				default:
 					upstreamRemote !== null && this.gitRemotes.includes(upstreamRemote)
@@ -3629,24 +3796,27 @@ class GitGraphView {
 		inputs.push(
 			{
 				type: DialogInputType.TextRef,
-				name: "Remote Branch",
+				name: ui("Remote Branch", "远程分支"),
 				default: branchName,
-				info: "The name of the branch on the remote to update.",
+				info: ui("The name of the branch on the remote to update.", "要更新的远程分支名。"),
 			},
-			{ type: DialogInputType.Checkbox, name: "No Verify", value: false },
+			{ type: DialogInputType.Checkbox, name: ui("No Verify", "跳过钩子"), value: false },
 			{
 				type: DialogInputType.Checkbox,
-				name: "Force With Lease",
+				name: ui("Force With Lease", "安全强推"),
 				value: false,
-				info: "Allow the remote branch to be moved backwards (e.g. to a commit before the commits that are already on the remote).",
+				info: ui(
+					"Allow the remote branch to be moved backwards (e.g. to a commit before the commits that are already on the remote).",
+					"允许将远程分支回退到较早的提交。"
+				),
 			}
 		);
 		dialog.showForm(
-			"Push commit <b><i>" +
+			`${ui("Push commit ", "确认推送提交 ")}<b><i>` +
 				abbrevCommit(hash) +
-				"</i></b> (and the commits before it) to the remote, without pushing the commits after it?",
+				`</i></b>${ui(" (and the commits before it) to the remote, without pushing the commits after it?", " 及其之前的提交到远程，不推送后续提交？")}`,
 			inputs,
-			"Yes, push",
+			ui("Yes, push", "确认推送"),
 			values => {
 				const remote =
 					this.gitRemotes.length > 1 ? <string>values.shift() : this.gitRemotes[0];
@@ -3660,7 +3830,7 @@ class GitGraphView {
 						noVerify: <boolean>values[1],
 						force: <boolean>values[2],
 					},
-					"Pushing to Commit"
+					ui("Pushing to Commit", "正在推送至指定提交")
 				);
 			},
 			target
@@ -3676,8 +3846,11 @@ class GitGraphView {
 			}));
 		if (branches.length === 0) {
 			dialog.showError(
-				"Unable to Rebase",
-				"There are no other branches to rebase the commits onto.",
+				ui("Unable to Rebase", "无法变基"),
+				ui(
+					"There are no other branches to rebase the commits onto.",
+					"没有其他可作为变基目标的分支。"
+				),
 				null,
 				null
 			);
@@ -3685,27 +3858,29 @@ class GitGraphView {
 		}
 		const current =
 			this.gitBranchHead !== null
-				? "<b><i>" + escapeHtml(this.gitBranchHead) + "</i></b> (the current branch)"
-				: "the current branch";
+				? "<b><i>" +
+					escapeHtml(this.gitBranchHead) +
+					`</i></b>${ui(" (the current branch)", "（当前分支）")}`
+				: ui("the current branch", "当前分支");
 		dialog.showForm(
-			"Rebase the commits of " +
+			ui("Rebase the commits of ", "将 ") +
 				current +
-				" after commit <b><i>" +
+				`${ui(" after commit ", " 在提交 ")}<b><i>` +
 				abbrevCommit(hash) +
-				"</i></b> onto another branch (<code>git rebase --onto &lt;branch&gt; " +
+				`</i></b>${ui(" onto another branch (", " 之后的提交变基到其他分支（")}<code>git rebase --onto &lt;branch&gt; ` +
 				abbrevCommit(hash) +
-				"</code>)? Commit <b><i>" +
+				ui("</code>)? Commit <b><i>", "</code>）？提交 <b><i>") +
 				abbrevCommit(hash) +
-				"</i></b> and the commits before it are not rebased.",
+				`</i></b>${ui(" and the commits before it are not rebased.", " 及其之前的提交不参与变基。")}`,
 			[
 				{
 					type: DialogInputType.Select,
-					name: "Onto",
+					name: ui("Onto", "目标"),
 					options: branches,
 					default: branches[0].value,
 				},
 			],
-			"Yes, rebase",
+			ui("Yes, rebase", "确认变基"),
 			values => {
 				runAction(
 					{
@@ -3714,7 +3889,7 @@ class GitGraphView {
 						newBase: <string>values[0],
 						upstream: hash,
 					},
-					"Rebasing Commits"
+					ui("Rebasing Commits", "正在变基")
 				);
 			},
 			target
@@ -3740,12 +3915,12 @@ class GitGraphView {
 		return [
 			[
 				{
-					title: "Checkout Branch" + ELLIPSIS,
+					title: ui("Checkout Branch", "检出分支") + ELLIPSIS,
 					visible: visibility.checkout,
 					onClick: () => this.checkoutBranchAction(refName, remote, null, target),
 				},
 				{
-					title: "Create Branch" + ELLIPSIS,
+					title: ui("Create Branch", "新建分支") + ELLIPSIS,
 					visible: visibility.createBranch,
 					// Prefilled with the name of the branch on the remote, "Check out" defaults to the Extension Setting (like on a commit)
 					onClick: () =>
@@ -3757,7 +3932,7 @@ class GitGraphView {
 						),
 				},
 				{
-					title: "Delete Remote Branch" + ELLIPSIS,
+					title: ui("Delete Remote Branch", "删除远程分支") + ELLIPSIS,
 					visible:
 						visibility.delete &&
 						remote !== "" &&
@@ -3765,10 +3940,10 @@ class GitGraphView {
 						branchName !== "HEAD",
 					onClick: () => {
 						dialog.showConfirmation(
-							"Are you sure you want to delete the remote branch <b><i>" +
+							`${ui("Are you sure you want to delete the remote branch ", "确认删除远程分支 ")}<b><i>` +
 								escapeHtml(refName) +
 								"</i></b>?",
-							"Yes, delete",
+							ui("Yes, delete", "确认删除"),
 							() => {
 								runAction(
 									{
@@ -3778,7 +3953,7 @@ class GitGraphView {
 										branchName: branchName,
 										remote: remote,
 									},
-									"Deleting Remote Branch"
+									ui("Deleting Remote Branch", "正在删除远程分支")
 								);
 							},
 							target
@@ -3786,7 +3961,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Fetch into local branch" + ELLIPSIS,
+					title: ui("Fetch into local branch", "获取到本地分支") + ELLIPSIS,
 					visible:
 						visibility.fetch &&
 						remote !== "" &&
@@ -3796,21 +3971,24 @@ class GitGraphView {
 						this.gitBranchHead !== branchName,
 					onClick: () => {
 						dialog.showForm(
-							"Are you sure you want to fetch the remote branch <b><i>" +
+							`${ui("Are you sure you want to fetch the remote branch ", "确认获取远程分支 ")}<b><i>` +
 								escapeHtml(refName) +
-								"</i></b> into the local branch <b><i>" +
+								`</i></b>${ui(" into the local branch ", " 到本地分支 ")}<b><i>` +
 								escapeHtml(branchName) +
 								"</i></b>?",
 							[
 								{
 									type: DialogInputType.Checkbox,
-									name: "Force Fetch",
+									name: ui("Force Fetch", "强制获取"),
 									value: this.config.dialogDefaults.fetchIntoLocalBranch
 										.forceFetch,
-									info: "Force the local branch to be reset to this remote branch.",
+									info: ui(
+										"Force the local branch to be reset to this remote branch.",
+										"强制将本地分支重置为此远程分支。"
+									),
 								},
 							],
-							"Yes, fetch",
+							ui("Yes, fetch", "确认获取"),
 							values => {
 								runAction(
 									{
@@ -3822,7 +4000,7 @@ class GitGraphView {
 										localBranch: branchName,
 										force: <boolean>values[0],
 									},
-									"Fetching Branch"
+									ui("Fetching Branch", "正在获取分支")
 								);
 							},
 							target
@@ -3830,7 +4008,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Merge into current branch" + ELLIPSIS,
+					title: ui("Merge into current branch", "合并到当前分支") + ELLIPSIS,
 					visible: visibility.merge,
 					onClick: () =>
 						this.mergeAction(
@@ -3841,7 +4019,7 @@ class GitGraphView {
 						),
 				},
 				{
-					title: "Pull into current branch" + ELLIPSIS,
+					title: ui("Pull into current branch", "拉取到当前分支") + ELLIPSIS,
 					visible:
 						visibility.pull &&
 						remote !== "" &&
@@ -3849,30 +4027,36 @@ class GitGraphView {
 						branchName !== "HEAD",
 					onClick: () => {
 						dialog.showForm(
-							"Are you sure you want to pull the remote branch <b><i>" +
+							`${ui("Are you sure you want to pull the remote branch ", "确认拉取远程分支 ")}<b><i>` +
 								escapeHtml(refName) +
-								"</i></b> into " +
+								ui("</i></b> into ", "</i></b> 到 ") +
 								(this.gitBranchHead !== null
 									? "<b><i>" +
 										escapeHtml(this.gitBranchHead) +
-										"</i></b> (the current branch)"
-									: "the current branch") +
-								"? If a merge is required:",
+										`</i></b>${ui(" (the current branch)", "（当前分支）")}`
+									: ui("the current branch", "当前分支")) +
+								ui("? If a merge is required:", "？如需合并："),
 							[
 								{
 									type: DialogInputType.Checkbox,
-									name: "Create a new commit even if fast-forward is possible",
+									name: ui(
+										"Create a new commit even if fast-forward is possible",
+										"即使能快进也创建合并提交"
+									),
 									value: this.gitBuiltin.pullNoFastForward,
 								},
 								{
 									type: DialogInputType.Checkbox,
-									name: "Squash Commits",
+									name: ui("Squash Commits", "压缩提交"),
 									value: this.config.dialogDefaults.pullBranch.squash,
-									info: "Create a single commit on the current branch whose effect is the same as merging this remote branch.",
+									info: ui(
+										"Create a single commit on the current branch whose effect is the same as merging this remote branch.",
+										"将此远程分支的更改合并为当前分支上的单个提交。"
+									),
 								},
 								getNoVerifyInput(NO_VERIFY_MERGE_INFO),
 							],
-							"Yes, pull",
+							ui("Yes, pull", "确认拉取"),
 							values => {
 								runAction(
 									{
@@ -3885,7 +4069,7 @@ class GitGraphView {
 										squash: <boolean>values[1],
 										noVerify: <boolean>values[2],
 									},
-									"Pulling Branch"
+									ui("Pulling Branch", "正在拉取分支")
 								);
 							},
 							target
@@ -3896,7 +4080,7 @@ class GitGraphView {
 			[
 				this.getViewIssueAction(refName, visibility.viewIssue, target),
 				{
-					title: "Create Pull Request",
+					title: ui("Create Pull Request", "创建拉取请求"),
 					visible:
 						visibility.createPullRequest &&
 						this.gitRepos[this.currentRepo].pullRequestConfig !== null &&
@@ -3922,14 +4106,14 @@ class GitGraphView {
 								sourceBranch: branchName,
 								push: false,
 							},
-							"Creating Pull Request"
+							ui("Creating Pull Request", "正在创建拉取请求")
 						);
 					},
 				},
 			],
 			[
 				{
-					title: "Create Archive",
+					title: ui("Create Archive", "创建归档"),
 					visible: visibility.createArchive,
 					onClick: () => {
 						runAction(
@@ -3938,29 +4122,29 @@ class GitGraphView {
 								repo: this.currentRepo,
 								ref: "refs/remotes/" + refName,
 							},
-							"Creating Archive"
+							ui("Creating Archive", "正在创建归档")
 						);
 					},
 				},
 				{
-					title: "Select in Branches Dropdown",
+					title: ui("Select in Branches Dropdown", "选中此分支"),
 					visible:
 						visibility.selectInBranchesDropdown &&
 						(!isSelectedInBranchesDropdown || this.branchDropdown.isShowAllSelected()),
 					onClick: e => this.branchDropdown.selectOption(prefixedRefName, e),
 				},
 				{
-					title: "Unselect in Branches Dropdown",
+					title: ui("Unselect in Branches Dropdown", "取消选中此分支"),
 					visible: visibility.unselectInBranchesDropdown && isSelectedInBranchesDropdown,
 					onClick: () => this.branchDropdown.unselectOption(prefixedRefName),
 				},
 				{
-					title: "Hide Branch",
+					title: ui("Hide Branch", "隐藏分支"),
 					visible: visibility.hide && remote !== "",
 					onClick: () => this.hideBranch(prefixedRefName),
 				},
 				{
-					title: 'Hide Remote "' + remote + '"',
+					title: ui('Hide Remote "', '隐藏远程 "') + remote + '"',
 					visible: visibility.hideRemote && remote !== "",
 					onClick: () => {
 						// Reuses the hidden remotes of the Repository Settings
@@ -3978,12 +4162,12 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "Copy Branch Name to Clipboard",
+					title: ui("Copy Branch Name to Clipboard", "复制分支名"),
 					visible: visibility.copyName,
 					onClick: () => {
 						sendMessage({
 							command: "copyToClipboard",
-							type: "Branch Name",
+							type: ui("Branch Name", "分支名"),
 							data: refName,
 						});
 					},
@@ -3999,7 +4183,9 @@ class GitGraphView {
 		// A dropped stash (found by the Dangling scope) can be applied or have a branch created from it by its hash, but isn't in the stash list
 		const dropped = isDroppedStash(selector),
 			name = escapeHtml(
-				dropped ? "dropped stash " + abbrevCommit(hash) : getStashName(selector)
+				dropped
+					? ui("dropped stash ", "已丢弃的贮藏 ") + abbrevCommit(hash)
+					: getStashName(selector)
 			);
 		const commit =
 			typeof this.commitLookup[hash] === "number"
@@ -4009,20 +4195,25 @@ class GitGraphView {
 		return [
 			[
 				{
-					title: "Apply Stash" + ELLIPSIS,
+					title: ui("Apply Stash", "应用贮藏") + ELLIPSIS,
 					visible: visibility.apply,
 					onClick: () => {
 						dialog.showForm(
-							"Are you sure you want to apply the stash <b><i>" + name + "</i></b>?",
+							`${ui("Are you sure you want to apply the stash ", "确认应用贮藏 ")}<b><i>` +
+								name +
+								"</i></b>?",
 							[
 								{
 									type: DialogInputType.Checkbox,
-									name: "Reinstate Index",
+									name: ui("Reinstate Index", "恢复暂存区"),
 									value: this.config.dialogDefaults.applyStash.reinstateIndex,
-									info: "Attempt to reinstate the indexed changes, in addition to the working tree's changes.",
+									info: ui(
+										"Attempt to reinstate the indexed changes, in addition to the working tree's changes.",
+										"除了工作树更改外，也尝试恢复原来的暂存状态。"
+									),
 								},
 							],
-							"Yes, apply stash",
+							ui("Yes, apply stash", "确认应用"),
 							values => {
 								runAction(
 									{
@@ -4032,7 +4223,7 @@ class GitGraphView {
 										stashHash: hash,
 										reinstateIndex: <boolean>values[0],
 									},
-									"Applying Stash"
+									ui("Applying Stash", "正在应用贮藏")
 								);
 							},
 							target
@@ -4040,13 +4231,15 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Create Branch from Stash" + ELLIPSIS,
+					title: ui("Create Branch from Stash", "从贮藏创建分支") + ELLIPSIS,
 					visible: visibility.createBranch,
 					onClick: () => {
 						dialog.showRefInput(
-							"Create a branch from stash <b><i>" + name + "</i></b> with the name:",
+							`${ui("Create a branch from stash ", "从贮藏 ")}<b><i>` +
+								name +
+								`</i></b>${ui(" with the name:", " 创建分支，名称为：")}`,
 							"",
-							"Create Branch",
+							ui("Create Branch", "新建分支"),
 							branchName => {
 								runAction(
 									{
@@ -4056,7 +4249,7 @@ class GitGraphView {
 										stashHash: hash,
 										branchName: branchName,
 									},
-									"Creating Branch"
+									ui("Creating Branch", "正在创建分支")
 								);
 							},
 							target
@@ -4064,20 +4257,25 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Pop Stash" + ELLIPSIS,
+					title: ui("Pop Stash", "弹出贮藏") + ELLIPSIS,
 					visible: visibility.pop && !dropped,
 					onClick: () => {
 						dialog.showForm(
-							"Are you sure you want to pop the stash <b><i>" + name + "</i></b>?",
+							`${ui("Are you sure you want to pop the stash ", "确认弹出贮藏 ")}<b><i>` +
+								name +
+								"</i></b>?",
 							[
 								{
 									type: DialogInputType.Checkbox,
-									name: "Reinstate Index",
+									name: ui("Reinstate Index", "恢复暂存区"),
 									value: this.config.dialogDefaults.popStash.reinstateIndex,
-									info: "Attempt to reinstate the indexed changes, in addition to the working tree's changes.",
+									info: ui(
+										"Attempt to reinstate the indexed changes, in addition to the working tree's changes.",
+										"除了工作树更改外，也尝试恢复原来的暂存状态。"
+									),
 								},
 							],
-							"Yes, pop stash",
+							ui("Yes, pop stash", "确认弹出"),
 							values => {
 								runAction(
 									{
@@ -4087,7 +4285,7 @@ class GitGraphView {
 										stashHash: hash,
 										reinstateIndex: <boolean>values[0],
 									},
-									"Popping Stash"
+									ui("Popping Stash", "正在弹出贮藏")
 								);
 							},
 							target
@@ -4095,12 +4293,14 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Drop Stash" + ELLIPSIS,
+					title: ui("Drop Stash", "丢弃贮藏") + ELLIPSIS,
 					visible: visibility.drop && !dropped,
 					onClick: () => {
 						dialog.showConfirmation(
-							"Are you sure you want to drop the stash <b><i>" + name + "</i></b>?",
-							"Yes, drop",
+							`${ui("Are you sure you want to drop the stash ", "确认丢弃贮藏 ")}<b><i>` +
+								name +
+								"</i></b>?",
+							ui("Yes, drop", "确认丢弃"),
 							() => {
 								runAction(
 									{
@@ -4109,7 +4309,7 @@ class GitGraphView {
 										selector: selector,
 										stashHash: hash,
 									},
-									"Dropping Stash"
+									ui("Dropping Stash", "正在丢弃贮藏")
 								);
 							},
 							target
@@ -4119,7 +4319,7 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "View All Changes",
+					title: ui("View All Changes", "查看全部更改"),
 					visible: visibility.viewAllChanges && stash !== null,
 					onClick: () => {
 						if (stash !== null)
@@ -4132,28 +4332,32 @@ class GitGraphView {
 									hasParents: true,
 									stash: stash,
 								},
-								"Opening All Changes"
+								ui("Opening All Changes", "正在打开全部更改")
 							);
 					},
 				},
 			],
 			[
 				{
-					title: "Copy Stash Name to Clipboard",
+					title: ui("Copy Stash Name to Clipboard", "复制贮藏名称"),
 					visible: visibility.copyName && !dropped,
 					onClick: () => {
 						sendMessage({
 							command: "copyToClipboard",
-							type: "Stash Name",
+							type: ui("Stash Name", "贮藏名称"),
 							data: selector,
 						});
 					},
 				},
 				{
-					title: "Copy Stash Hash to Clipboard",
+					title: ui("Copy Stash Hash to Clipboard", "复制贮藏哈希"),
 					visible: visibility.copyHash,
 					onClick: () => {
-						sendMessage({ command: "copyToClipboard", type: "Stash Hash", data: hash });
+						sendMessage({
+							command: "copyToClipboard",
+							type: ui("Stash Hash", "贮藏哈希"),
+							data: hash,
+						});
 					},
 				},
 			],
@@ -4170,7 +4374,7 @@ class GitGraphView {
 		return [
 			[
 				{
-					title: "View Details",
+					title: ui("View Details", "查看详情"),
 					visible: visibility.viewDetails && isAnnotated,
 					onClick: () => {
 						runAction(
@@ -4180,21 +4384,21 @@ class GitGraphView {
 								tagName: tagName,
 								commitHash: hash,
 							},
-							"Retrieving Tag Details"
+							ui("Retrieving Tag Details", "正在获取标签详情")
 						);
 					},
 				},
 				{
-					title: "Checkout" + ELLIPSIS,
+					title: ui("Checkout", "检出") + ELLIPSIS,
 					visible: visibility.checkout,
 					onClick: () => {
 						dialog.showConfirmation(
-							"Are you sure you want to checkout the tag <b><i>" +
+							`${ui("Are you sure you want to checkout the tag ", "确认检出标签 ")}<b><i>` +
 								escapeHtml(tagName) +
 								"</i></b> (commit <b><i>" +
 								abbrevCommit(hash) +
-								"</i></b>)? This will result in a 'detached HEAD' state.",
-							"Yes, checkout",
+								`</i></b>${ui(")? This will result in a 'detached HEAD' state.", ")？这会使 HEAD 处于分离状态。")}`,
+							ui("Yes, checkout", "确认检出"),
 							() => {
 								runAction(
 									{
@@ -4202,7 +4406,7 @@ class GitGraphView {
 										repo: this.currentRepo,
 										commitHash: hash,
 									},
-									"Checking out Tag"
+									ui("Checking out Tag", "正在检出标签")
 								);
 							},
 							target
@@ -4210,23 +4414,29 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Delete Tag" + ELLIPSIS,
+					title: ui("Delete Tag", "删除标签") + ELLIPSIS,
 					visible: visibility.delete,
 					onClick: () => {
 						let message =
-							"Are you sure you want to delete the tag <b><i>" +
+							`${ui("Are you sure you want to delete the tag ", "确认删除标签 ")}<b><i>` +
 							escapeHtml(tagName) +
 							"</i></b>?";
 						if (this.gitRemotes.length > 1) {
-							let options = [{ name: "Don't delete on any remote", value: "-1" }];
+							let options = [
+								{
+									name: ui("Don't delete on any remote", "不删除远程标签"),
+									value: "-1",
+								},
+							];
 							this.gitRemotes.forEach((remote, i) =>
 								options.push({ name: remote, value: i.toString() })
 							);
 							dialog.showSelect(
-								message + "<br>Do you also want to delete the tag on a remote:",
+								message +
+									`<br>${ui("Do you also want to delete the tag on a remote:", "是否同时删除远程标签：")}`,
 								"-1",
 								options,
-								"Yes, delete",
+								ui("Yes, delete", "确认删除"),
 								remoteIndex => {
 									this.deleteTagAction(
 										tagName,
@@ -4240,9 +4450,9 @@ class GitGraphView {
 						} else if (this.gitRemotes.length === 1) {
 							dialog.showCheckbox(
 								message,
-								"Also delete on remote",
+								ui("Also delete on remote", "同时删除远程标签"),
 								false,
-								"Yes, delete",
+								ui("Yes, delete", "确认删除"),
 								deleteOnRemote => {
 									this.deleteTagAction(
 										tagName,
@@ -4254,7 +4464,7 @@ class GitGraphView {
 						} else {
 							dialog.showConfirmation(
 								message,
-								"Yes, delete",
+								ui("Yes, delete", "确认删除"),
 								() => {
 									this.deleteTagAction(tagName, null);
 								},
@@ -4264,7 +4474,7 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Push Tag" + ELLIPSIS,
+					title: ui("Push Tag", "推送标签") + ELLIPSIS,
 					visible: visibility.push && this.gitRemotes.length > 0,
 					onClick: () => {
 						const runPushTagAction = (remotes: string[], force: boolean) => {
@@ -4278,25 +4488,28 @@ class GitGraphView {
 									skipRemoteCheck: globalState.pushTagSkipRemoteCheck,
 									force: force,
 								},
-								"Pushing Tag"
+								ui("Pushing Tag", "正在推送标签")
 							);
 						};
 						const forceInput: DialogInput = {
 							type: DialogInputType.Checkbox,
-							name: "Force",
+							name: ui("Force", "强制推送"),
 							value: false,
-							info: "Replace the tag on the remote if it already exists (e.g. after the tag was moved to another commit).",
+							info: ui(
+								"Replace the tag on the remote if it already exists (e.g. after the tag was moved to another commit).",
+								"如果远程已有此标签，替换它（例如本地标签已移到另一提交）。"
+							),
 						};
 
 						if (this.gitRemotes.length === 1) {
 							dialog.showForm(
-								"Are you sure you want to push the tag <b><i>" +
+								`${ui("Are you sure you want to push the tag ", "确认推送标签 ")}<b><i>` +
 									escapeHtml(tagName) +
-									"</i></b> to the remote <b><i>" +
+									`</i></b>${ui(" to the remote ", " 到远程 ")}<b><i>` +
 									escapeHtml(this.gitRemotes[0]) +
 									"</i></b>?",
 								[forceInput],
-								"Yes, push",
+								ui("Yes, push", "确认推送"),
 								values => {
 									runPushTagAction([this.gitRemotes[0]], <boolean>values[0]);
 								},
@@ -4309,20 +4522,20 @@ class GitGraphView {
 								value: remote,
 							}));
 							dialog.showForm(
-								"Are you sure you want to push the tag <b><i>" +
+								`${ui("Are you sure you want to push the tag ", "确认推送标签 ")}<b><i>` +
 									escapeHtml(tagName) +
 									"</i></b>?",
 								[
 									{
 										type: DialogInputType.Select,
-										name: "Push to Remote(s)",
+										name: ui("Push to Remote(s)", "推送到远程"),
 										defaults: defaults,
 										options: options,
 										multiple: true,
 									},
 									forceInput,
 								],
-								"Yes, push",
+								ui("Yes, push", "确认推送"),
 								values => {
 									runPushTagAction(<string[]>values[0], <boolean>values[1]);
 								},
@@ -4334,22 +4547,22 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "Create Archive",
+					title: ui("Create Archive", "创建归档"),
 					visible: visibility.createArchive,
 					onClick: () => {
 						runAction(
 							{ command: "createArchive", repo: this.currentRepo, ref: tagName },
-							"Creating Archive"
+							ui("Creating Archive", "正在创建归档")
 						);
 					},
 				},
 				{
-					title: "Copy Tag Name to Clipboard",
+					title: ui("Copy Tag Name to Clipboard", "复制标签名"),
 					visible: visibility.copyName,
 					onClick: () => {
 						sendMessage({
 							command: "copyToClipboard",
-							type: "Tag Name",
+							type: ui("Tag Name", "标签名"),
 							data: tagName,
 						});
 					},
@@ -4365,27 +4578,30 @@ class GitGraphView {
 		return [
 			[
 				{
-					title: "Stash uncommitted changes" + ELLIPSIS,
+					title: ui("Stash uncommitted changes", "贮藏未提交更改") + ELLIPSIS,
 					visible: visibility.stash,
 					onClick: () => {
 						dialog.showForm(
-							"Are you sure you want to stash the <b>uncommitted changes</b>?",
+							`${ui("Are you sure you want to stash the ", "确认贮藏")}<b>${ui("uncommitted changes", "未提交更改")}</b>?`,
 							[
 								{
 									type: DialogInputType.Text,
-									name: "Message",
+									name: ui("Message", "说明"),
 									default: "",
-									placeholder: "Optional",
+									placeholder: ui("Optional", "可选"),
 								},
 								{
 									type: DialogInputType.Checkbox,
-									name: "Include Untracked",
+									name: ui("Include Untracked", "包含未跟踪文件"),
 									value: this.config.dialogDefaults.stashUncommittedChanges
 										.includeUntracked,
-									info: "Include all untracked files in the stash, and then clean them from the working directory.",
+									info: ui(
+										"Include all untracked files in the stash, and then clean them from the working directory.",
+										"将未跟踪文件一起贮藏，然后从工作目录清除。"
+									),
 								},
 							],
-							"Yes, stash",
+							ui("Yes, stash", "确认贮藏"),
 							values => {
 								runAction(
 									{
@@ -4394,7 +4610,7 @@ class GitGraphView {
 										message: <string>values[0],
 										includeUntracked: <boolean>values[1],
 									},
-									"Stashing uncommitted changes"
+									ui("Stashing uncommitted changes", "正在贮藏未提交更改")
 								);
 							},
 							target
@@ -4402,27 +4618,33 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Apply Patch" + ELLIPSIS,
+					title: ui("Apply Patch", "应用补丁") + ELLIPSIS,
 					visible: visibility.applyPatch,
 					onClick: () => this.applyPatchAction(target),
 				},
 			],
 			[
 				{
-					title: "Reset uncommitted changes" + ELLIPSIS,
+					title: ui("Reset uncommitted changes", "重置未提交更改") + ELLIPSIS,
 					visible: visibility.reset,
 					onClick: () => {
 						dialog.showSelect(
-							"Are you sure you want to reset the <b>uncommitted changes</b> to <b>HEAD</b>?",
+							`${ui("Are you sure you want to reset the ", "确认将")}<b>${ui("uncommitted changes", "未提交更改")}</b>${ui(" to ", "重置到 ")}<b>HEAD</b>?`,
 							this.config.dialogDefaults.resetUncommitted.mode,
 							[
 								{
-									name: "Mixed - Keep working tree, but reset index",
+									name: ui(
+										"Mixed - Keep working tree, but reset index",
+										"混合重置：保留工作树，重置暂存区"
+									),
 									value: GG.GitResetMode.Mixed,
 								},
-								{ name: "Hard - Discard all changes", value: GG.GitResetMode.Hard },
+								{
+									name: ui("Hard - Discard all changes", "硬重置：丢弃所有更改"),
+									value: GG.GitResetMode.Hard,
+								},
 							],
-							"Yes, reset",
+							ui("Yes, reset", "确认重置"),
 							mode => {
 								runAction(
 									{
@@ -4431,7 +4653,7 @@ class GitGraphView {
 										commit: "HEAD",
 										resetMode: <GG.GitResetMode>mode,
 									},
-									"Resetting uncommitted changes"
+									ui("Resetting uncommitted changes", "正在重置未提交更改")
 								);
 							},
 							target
@@ -4439,14 +4661,17 @@ class GitGraphView {
 					},
 				},
 				{
-					title: "Clean untracked files" + ELLIPSIS,
+					title: ui("Clean untracked files", "清理未跟踪文件") + ELLIPSIS,
 					visible: visibility.clean,
 					onClick: () => {
 						dialog.showCheckbox(
-							"Are you sure you want to clean all untracked files?",
-							"Clean untracked directories",
+							ui(
+								"Are you sure you want to clean all untracked files?",
+								"确认清除所有未跟踪文件？"
+							),
+							ui("Clean untracked directories", "清理未跟踪目录"),
 							true,
-							"Yes, clean",
+							ui("Yes, clean", "确认清理"),
 							directories => {
 								runAction(
 									{
@@ -4454,7 +4679,7 @@ class GitGraphView {
 										repo: this.currentRepo,
 										directories: directories,
 									},
-									"Cleaning untracked files"
+									ui("Cleaning untracked files", "正在清理未跟踪文件")
 								);
 							},
 							target
@@ -4464,7 +4689,7 @@ class GitGraphView {
 			],
 			[
 				{
-					title: "View All Changes",
+					title: ui("View All Changes", "查看全部更改"),
 					visible: visibility.viewAllChanges,
 					onClick: () =>
 						runAction(
@@ -4475,11 +4700,11 @@ class GitGraphView {
 								toHash: UNCOMMITTED,
 								hasParents: true,
 							},
-							"Opening All Changes"
+							ui("Opening All Changes", "正在打开全部更改")
 						),
 				},
 				{
-					title: "Open Source Control View",
+					title: ui("Open Source Control View", "打开源代码管理"),
 					visible: visibility.openSourceControlView,
 					onClick: () => {
 						sendMessage({ command: "viewScm" });
@@ -4512,18 +4737,21 @@ class GitGraphView {
 		}
 
 		return {
-			title: "View Issue" + (issueLinks.length > 1 ? ELLIPSIS : ""),
+			title: ui("View Issue", "查看议题") + (issueLinks.length > 1 ? ELLIPSIS : ""),
 			visible: issueLinks.length > 0,
 			onClick: () => {
 				if (issueLinks.length > 1) {
 					dialog.showSelect(
-						"Select which issue you want to view for this branch:",
+						ui(
+							"Select which issue you want to view for this branch:",
+							"选择要查看的分支议题："
+						),
 						"0",
 						issueLinks.map((issueLink, i) => ({
 							name: issueLink.displayText,
 							value: i.toString(),
 						})),
-						"View Issue",
+						ui("View Issue", "查看议题"),
 						value => {
 							sendMessage({
 								command: "openExternalUrl",
@@ -4573,42 +4801,49 @@ class GitGraphView {
 		const inputs: DialogInput[] = [
 			{
 				type: DialogInputType.TextRef,
-				name: "Name",
+				name: ui("Name", "名称"),
 				default: initialName,
 				suggestions: tagSuggestions,
 				info:
 					mostRecentTags.length > 0
-						? "The most recent tag" +
-							(mostRecentTags.length > 1 ? "s" : "") +
-							" in the loaded commits " +
-							(mostRecentTags.length > 1 ? "are" : "is") +
-							" " +
-							formatCommaSeparatedList(mostRecentTags) +
-							". Click to use " +
-							(mostRecentTags.length > 1 ? "the first one" : "it") +
-							" as the name."
+						? useChinese
+							? "最近的标签：" +
+								formatCommaSeparatedList(mostRecentTags) +
+								"。点击使用首个标签名。"
+							: "The most recent tag" +
+								(mostRecentTags.length > 1 ? "s" : "") +
+								" in the loaded commits " +
+								(mostRecentTags.length > 1 ? "are" : "is") +
+								" " +
+								formatCommaSeparatedList(mostRecentTags) +
+								". Click to use " +
+								(mostRecentTags.length > 1 ? "the first one" : "it") +
+								" as the name."
 						: undefined,
 			},
 			{
 				type: DialogInputType.Select,
-				name: "Type",
+				name: ui("Type", "类型"),
 				default: initialType === GG.TagType.Annotated ? "annotated" : "lightweight",
 				options: [
-					{ name: "Annotated", value: "annotated" },
-					{ name: "Lightweight", value: "lightweight" },
+					{ name: ui("Annotated", "附注标签"), value: "annotated" },
+					{ name: ui("Lightweight", "轻量标签"), value: "lightweight" },
 				],
 			},
 			{
 				type: DialogInputType.TextArea,
-				name: "Message",
+				name: ui("Message", "说明"),
 				default: initialMessage,
-				placeholder: "Optional",
+				placeholder: ui("Optional", "可选"),
 				rows: 3,
-				info: "A message can only be added to an annotated tag.",
+				info: ui(
+					"A message can only be added to an annotated tag.",
+					"仅附注标签可添加说明。"
+				),
 			},
 		];
 		if (this.gitRemotes.length > 1) {
-			const options = [{ name: "Don't push", value: "-1" }];
+			const options = [{ name: ui("Don't push", "不推送"), value: "-1" }];
 			this.gitRemotes.forEach((remote, i) =>
 				options.push({ name: remote, value: i.toString() })
 			);
@@ -4620,10 +4855,13 @@ class GitGraphView {
 						: -1;
 			inputs.push({
 				type: DialogInputType.Select,
-				name: "Push to remote",
+				name: ui("Push to remote", "推送到远程"),
 				options: options,
 				default: defaultOption.toString(),
-				info: "Once this tag has been added, push it to this remote.",
+				info: ui(
+					"Once this tag has been added, push it to this remote.",
+					"添加后立即推送到此远程。"
+				),
 			});
 		} else if (this.gitRemotes.length === 1) {
 			const defaultValue =
@@ -4631,16 +4869,21 @@ class GitGraphView {
 				(isInitialLoad && this.config.dialogDefaults.addTag.pushToRemote);
 			inputs.push({
 				type: DialogInputType.Checkbox,
-				name: "Push to remote",
+				name: ui("Push to remote", "推送到远程"),
 				value: defaultValue,
-				info: "Once this tag has been added, push it to the repositories remote.",
+				info: ui(
+					"Once this tag has been added, push it to the repositories remote.",
+					"添加后立即推送到仓库的远程。"
+				),
 			});
 		}
 
 		dialog.showForm(
-			"Add tag to commit <b><i>" + abbrevCommit(hash) + "</i></b>:",
+			`${ui("Add tag to commit ", "为提交添加标签：")}<b><i>` +
+				abbrevCommit(hash) +
+				"</i></b>:",
 			inputs,
-			"Add Tag",
+			ui("Add Tag", "添加标签"),
 			values => {
 				const tagName = <string>values[0];
 				const type =
@@ -4668,20 +4911,20 @@ class GitGraphView {
 							pushSkipRemoteCheck: globalState.pushTagSkipRemoteCheck,
 							force: force,
 						},
-						"Adding Tag"
+						ui("Adding Tag", "正在添加标签")
 					);
 				};
 
 				if (this.gitTags.includes(tagName)) {
 					dialog.showTwoButtons(
-						"A tag named <b><i>" +
+						`${ui("A tag named ", "标签 ")}<b><i>` +
 							escapeHtml(tagName) +
-							"</i></b> already exists, do you want to replace it with this new tag?",
-						"Yes, replace the existing tag",
+							`</i></b>${ui(" already exists, do you want to replace it with this new tag?", " 已存在，确认替换？")}`,
+						ui("Yes, replace the existing tag", "替换已有标签"),
 						() => {
 							runAddTagAction(true);
 						},
-						"No, choose another tag name",
+						ui("No, choose another tag name", "更换标签名"),
 						() => {
 							this.addTagAction(
 								hash,
@@ -4750,7 +4993,9 @@ class GitGraphView {
 			[
 				[
 					{
-						title: "Checkout Branch" + (remoteBranch !== null ? ELLIPSIS : ""),
+						title:
+							ui("Checkout Branch", "检出分支") +
+							(remoteBranch !== null ? ELLIPSIS : ""),
 						visible:
 							remoteBranch !== null
 								? this.config.contextMenuActionsVisibility.remoteBranch.checkout &&
@@ -4782,7 +5027,7 @@ class GitGraphView {
 	) {
 		if (remote !== null) {
 			dialog.showRefInput(
-				"Enter the name of the new branch you would like to create when checking out <b><i>" +
+				`${ui("Enter the name of the new branch you would like to create when checking out ", "输入检出时要创建的新分支名：")}<b><i>` +
 					escapeHtml(refName) +
 					"</i></b>:",
 				prefillName !== null
@@ -4790,20 +5035,20 @@ class GitGraphView {
 					: remote !== ""
 						? refName.substring(remote.length + 1)
 						: refName,
-				"Checkout Branch",
+				ui("Checkout Branch", "检出分支"),
 				newBranch => {
 					if (this.gitBranches.includes(newBranch)) {
 						const canPullFromRemote = remote !== "";
 						dialog.showTwoButtons(
-							"The name <b><i>" +
+							`${ui("The name ", "名称 ")}<b><i>` +
 								escapeHtml(newBranch) +
-								"</i></b> is already used by another branch:",
-							"Choose another branch name",
+								`</i></b>${ui(" is already used by another branch:", " 已被其他分支使用：")}`,
+							ui("Choose another branch name", "更换分支名"),
 							() => {
 								this.checkoutBranchAction(refName, remote, newBranch, target);
 							},
-							"Checkout the existing branch" +
-								(canPullFromRemote ? " & pull changes" : ""),
+							ui("Checkout the existing branch", "检出已有分支") +
+								(canPullFromRemote ? ui(" & pull changes", "并拉取更改") : ""),
 							() => {
 								runAction(
 									{
@@ -4825,8 +5070,10 @@ class GitGraphView {
 												}
 											: null,
 									},
-									"Checking out Branch" +
-										(canPullFromRemote ? " & Pulling Changes" : "")
+									ui("Checking out Branch", "正在检出分支") +
+										(canPullFromRemote
+											? ui(" & Pulling Changes", "并拉取更改")
+											: "")
 								);
 							},
 							target
@@ -4840,7 +5087,7 @@ class GitGraphView {
 								remoteBranch: refName,
 								pullAfterwards: null,
 							},
-							"Checking out Branch"
+							ui("Checking out Branch", "正在检出分支")
 						);
 					}
 				},
@@ -4855,7 +5102,7 @@ class GitGraphView {
 					remoteBranch: null,
 					pullAfterwards: null,
 				},
-				"Checking out Branch"
+				ui("Checking out Branch", "正在检出分支")
 			);
 		}
 	}
@@ -4867,25 +5114,31 @@ class GitGraphView {
 		target: DialogTarget & CommitTarget
 	) {
 		dialog.showForm(
-			"Create branch at commit <b><i>" + abbrevCommit(hash) + "</i></b>:",
+			`${ui("Create branch at commit ", "从此提交创建分支：")}<b><i>` +
+				abbrevCommit(hash) +
+				"</i></b>:",
 			[
 				{
 					type: DialogInputType.TextRef,
-					name: "Name",
+					name: ui("Name", "名称"),
 					default: initialName !== "" ? initialName : this.config.branchPrefix,
 				},
-				{ type: DialogInputType.Checkbox, name: "Check out", value: initialCheckOut },
+				{
+					type: DialogInputType.Checkbox,
+					name: ui("Check out", "检出"),
+					value: initialCheckOut,
+				},
 			],
-			"Create Branch",
+			ui("Create Branch", "新建分支"),
 			values => {
 				const branchName = <string>values[0],
 					checkOut = <boolean>values[1];
 				if (this.gitBranches.includes(branchName)) {
 					dialog.showTwoButtons(
-						"A branch named <b><i>" +
+						`${ui("A branch named ", "分支 ")}<b><i>` +
 							escapeHtml(branchName) +
-							"</i></b> already exists, do you want to replace it with this new branch?",
-						"Yes, replace the existing branch",
+							`</i></b>${ui(" already exists, do you want to replace it with this new branch?", " 已存在，确认替换？")}`,
+						ui("Yes, replace the existing branch", "替换已有分支"),
 						() => {
 							runAction(
 								{
@@ -4896,10 +5149,10 @@ class GitGraphView {
 									checkout: checkOut,
 									force: true,
 								},
-								"Creating Branch"
+								ui("Creating Branch", "正在创建分支")
 							);
 						},
-						"No, choose another branch name",
+						ui("No, choose another branch name", "更换分支名"),
 						() => {
 							this.createBranchAction(hash, branchName, checkOut, target);
 						},
@@ -4915,7 +5168,7 @@ class GitGraphView {
 							checkout: checkOut,
 							force: false,
 						},
-						"Creating Branch"
+						ui("Creating Branch", "正在创建分支")
 					);
 				}
 			},
@@ -4937,14 +5190,14 @@ class GitGraphView {
 				tagName: refName,
 				deleteOnRemote: deleteOnRemote,
 			},
-			"Deleting Tag"
+			ui("Deleting Tag", "正在删除标签")
 		);
 	}
 
 	private fetchFromRemotesAction() {
 		runAction(
 			{ command: "fetch", repo: this.currentRepo, name: null, prune: null, pruneTags: null },
-			"Fetching from Remote(s)"
+			ui("Fetching from Remote(s)", "正在从远程获取")
 		);
 	}
 
@@ -4955,47 +5208,62 @@ class GitGraphView {
 		target: DialogTarget & (CommitTarget | RefTarget)
 	) {
 		dialog.showForm(
-			"Are you sure you want to merge " +
-				actionOn.toLowerCase() +
+			ui("Are you sure you want to merge ", "确认合并") +
+				actionTarget(actionOn, true) +
 				" <b><i>" +
 				escapeHtml(name) +
-				"</i></b> into " +
+				ui("</i></b> into ", "</i></b> 到 ") +
 				(this.gitBranchHead !== null
-					? "<b><i>" + escapeHtml(this.gitBranchHead) + "</i></b> (the current branch)"
-					: "the current branch") +
+					? "<b><i>" +
+						escapeHtml(this.gitBranchHead) +
+						`</i></b>${ui(" (the current branch)", "（当前分支）")}`
+					: ui("the current branch", "当前分支")) +
 				"?",
 			[
 				{
 					type: DialogInputType.Checkbox,
-					name: "Create a new commit even if fast-forward is possible",
+					name: ui(
+						"Create a new commit even if fast-forward is possible",
+						"即使能快进也创建合并提交"
+					),
 					value: this.gitBuiltin.mergeNoFastForward,
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "Allow unrelated histories",
+					name: ui("Allow unrelated histories", "允许无关历史"),
 					value: this.config.dialogDefaults.merge.allowUnrelatedHistories,
-					info: "Allow merging branches from two completely different repositories or branches.",
+					info: ui(
+						"Allow merging branches from two completely different repositories or branches.",
+						"允许合并没有共同历史的仓库或分支。"
+					),
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "Squash Commits",
+					name: ui("Squash Commits", "压缩提交"),
 					value: this.config.dialogDefaults.merge.squash,
 					info:
-						"Create a single commit on the current branch whose effect is the same as merging this " +
-						actionOn.toLowerCase() +
+						ui(
+							"Create a single commit on the current branch whose effect is the same as merging this ",
+							"将以下更改合并为当前分支上的单个提交："
+						) +
+						actionTarget(actionOn, true) +
 						".",
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "No Commit",
+					name: ui("No Commit", "不提交"),
 					value: this.config.dialogDefaults.merge.noCommit,
-					info: "The changes of the merge will be staged but not committed, so that you can review and/or modify the merge result before committing.",
+					info: ui(
+						"The changes of the merge will be staged but not committed, so that you can review and/or modify the merge result before committing.",
+						"仅暂存合并结果，不自动提交，便于检查或修改。"
+					),
 				},
 				getNoVerifyInput(
-					NO_VERIFY_MERGE_INFO + ' Has no effect when "No Commit" is selected.'
+					NO_VERIFY_MERGE_INFO +
+						ui(' Has no effect when "No Commit" is selected.', "选择“不提交”时无效。")
 				),
 			],
-			"Yes, merge",
+			ui("Yes, merge", "确认合并"),
 			values => {
 				runAction(
 					{
@@ -5009,7 +5277,7 @@ class GitGraphView {
 						noCommit: <boolean>values[3],
 						noVerify: <boolean>values[4],
 					},
-					"Merging " + actionOn
+					ui("Merging ", "正在合并") + actionTarget(actionOn)
 				);
 			},
 			target
@@ -5025,10 +5293,10 @@ class GitGraphView {
 		const upstream = this.getBranchUpstream(branchName);
 		if (upstream === null || upstream.ref === null) {
 			dialog.showError(
-				"Cannot pull branch <b><i>" +
+				`${ui("Cannot pull branch ", "无法拉取分支 ")}<b><i>` +
 					escapeHtml(branchName) +
-					"</i></b> because it is not tracking a remote branch. You may need to set an upstream branch first.",
-				"Pull Branch",
+					`</i></b>${ui(" because it is not tracking a remote branch. You may need to set an upstream branch first.", "，它没有跟踪远程分支。请先设置上游。")}`,
+				ui("Pull Branch", "拉取分支"),
 				null,
 				null
 			);
@@ -5041,27 +5309,33 @@ class GitGraphView {
 			upstream.remote === "." ? shortName : upstream.remote + "/" + shortName;
 		const isCheckedOut = this.gitBranchHead === branchName;
 		dialog.showForm(
-			"Are you sure you want to update the local branch <b><i>" +
+			`${ui("Are you sure you want to update the local branch ", "确认更新本地分支 ")}<b><i>` +
 				escapeHtml(branchName) +
-				"</i></b> with the latest changes from <b><i>" +
+				`</i></b>${ui(" with the latest changes from ", "，使用最新更改来源：")}<b><i>` +
 				escapeHtml(upstreamName) +
 				"</i></b>?",
 			[
 				{
 					type: DialogInputType.Checkbox,
-					name: "Force Update",
+					name: ui("Force Update", "强制更新"),
 					value: this.config.dialogDefaults.fetchIntoLocalBranch.forceFetch,
 					// The dialog escapes the info
 					info:
-						"Reset the local branch to " +
+						ui("Reset the local branch to ", "将本地分支重置到 ") +
 						upstreamName +
-						", discarding the local commits that aren't on it. Without this, the local branch is only fast-forwarded." +
+						ui(
+							", discarding the local commits that aren't on it. Without this, the local branch is only fast-forwarded.",
+							"，丢弃目标中没有的本地提交。不启用时只允许快进。"
+						) +
 						(isCheckedOut
-							? " Uncommitted changes are kept, the update is refused if they would be overwritten."
+							? ui(
+									" Uncommitted changes are kept, the update is refused if they would be overwritten.",
+									"保留未提交更改；如果更改会被覆盖，将拒绝更新。"
+								)
 							: ""),
 				},
 			],
-			"Yes, update",
+			ui("Yes, update", "确认更新"),
 			values => {
 				runAction(
 					{
@@ -5072,7 +5346,7 @@ class GitGraphView {
 						localBranch: branchName,
 						force: <boolean>values[0],
 					},
-					"Updating Branch"
+					ui("Updating Branch", "正在更新分支")
 				);
 			},
 			target
@@ -5086,27 +5360,32 @@ class GitGraphView {
 		target: DialogTarget & (CommitTarget | RefTarget)
 	) {
 		dialog.showForm(
-			"Are you sure you want to rebase " +
+			ui("Are you sure you want to rebase ", "确认将 ") +
 				(this.gitBranchHead !== null
-					? "<b><i>" + escapeHtml(this.gitBranchHead) + "</i></b> (the current branch)"
-					: "the current branch") +
-				" on " +
-				actionOn.toLowerCase() +
+					? "<b><i>" +
+						escapeHtml(this.gitBranchHead) +
+						`</i></b>${ui(" (the current branch)", "（当前分支）")}`
+					: ui("the current branch", "当前分支")) +
+				ui(" on ", " 变基到") +
+				actionTarget(actionOn, true) +
 				" <b><i>" +
 				escapeHtml(name) +
 				"</i></b>?",
 			[
 				{
 					type: DialogInputType.Radio,
-					name: "Rebase Mode",
+					name: ui("Rebase Mode", "变基方式"),
 					options: [
-						{ name: "Rebase", value: "standard" },
+						{ name: ui("Rebase", "变基"), value: "standard" },
 						{
-							name: "Interactive Rebase (Todo Editor)",
+							name: ui(
+								"Interactive Rebase (Todo Editor)",
+								"交互式变基（任务编辑器）"
+							),
 							value: "interactive-extension",
 						},
 						{
-							name: "Interactive Rebase (New Terminal)",
+							name: ui("Interactive Rebase (New Terminal)", "交互式变基（新终端）"),
 							value: "interactive-terminal",
 						},
 					],
@@ -5116,36 +5395,51 @@ class GitGraphView {
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "Ignore Date",
+					name: ui("Ignore Date", "忽略日期"),
 					value: this.config.dialogDefaults.rebase.ignoreDate,
-					info: "Only applicable to a non-interactive rebase.",
+					info: ui(
+						"Only applicable to a non-interactive rebase.",
+						"仅适用于非交互式变基。"
+					),
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "Signed-off-by",
+					name: ui("Signed-off-by", "添加签署行"),
 					value: false,
-					info: "Add Signed-off-by trailer to rebased commits (--signoff).",
+					info: ui(
+						"Add Signed-off-by trailer to rebased commits (--signoff).",
+						"在变基提交末尾添加 Signed-off-by (--signoff)。"
+					),
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "Update Refs",
+					name: ui("Update Refs", "更新引用"),
 					value: false,
-					info: "Also update the branches that point to the rebased commits, e.g. stacked branches (--update-refs, requires Git >= 2.38).",
+					info: ui(
+						"Also update the branches that point to the rebased commits, e.g. stacked branches (--update-refs, requires Git >= 2.38).",
+						"同步更新指向变基提交的其他分支，如堆叠分支 (--update-refs，需 Git 2.38 以上)。"
+					),
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "Ignore Whitespace",
+					name: ui("Ignore Whitespace", "忽略空白"),
 					value: false,
-					info: "Ignore whitespace differences when reconciling changes (--ignore-whitespace). Only applicable to a non-interactive rebase.",
+					info: ui(
+						"Ignore whitespace differences when reconciling changes (--ignore-whitespace). Only applicable to a non-interactive rebase.",
+						"合并更改时忽略空白差异 (--ignore-whitespace)，仅适用于非交互式变基。"
+					),
 				},
 				{
 					type: DialogInputType.Checkbox,
-					name: "Autosquash",
+					name: ui("Autosquash", "自动压缩"),
 					value: false,
-					info: 'Move "fixup!" / "squash!" commits (e.g. created with "Create Fixup Commit") after the commits they modify, and combine them (--autosquash).',
+					info: ui(
+						'Move "fixup!" / "squash!" commits (e.g. created with "Create Fixup Commit") after the commits they modify, and combine them (--autosquash).',
+						"将 fixup! 和 squash! 提交移到目标提交之后并合并 (--autosquash)。"
+					),
 				},
 			],
-			"Yes, rebase",
+			ui("Yes, rebase", "确认变基"),
 			values => {
 				const mode = <string>values[0];
 				const signoff = <boolean>values[2];
@@ -5158,7 +5452,7 @@ class GitGraphView {
 						autosquash: <boolean>values[5],
 						updateRefs: <boolean>values[3],
 					};
-					dialog.showActionRunning("Loading Rebase Todo List");
+					dialog.showActionRunning(ui("Loading Rebase Todo List", "正在加载变基任务"));
 					sendMessage({
 						command: "getRebaseTodoList",
 						repo: this.currentRepo,
@@ -5180,7 +5474,9 @@ class GitGraphView {
 							ignoreWhitespace: !interactive && <boolean>values[4],
 							autosquash: <boolean>values[5],
 						},
-						interactive ? "Launching Interactive Rebase" : "Rebasing on " + actionOn
+						interactive
+							? ui("Launching Interactive Rebase", "正在启动交互式变基")
+							: ui("Rebasing on ", "正在变基到 ") + actionTarget(actionOn)
 					);
 				}
 			},
@@ -5201,8 +5497,11 @@ class GitGraphView {
 		if (msg.error === null && nativeRebaseTarget !== undefined) {
 			this.pendingRebaseTodo = null;
 			dialog.showConfirmation(
-				"This range contains merge commits. Open Git’s interactive rebase in a new terminal to preserve the merge topology?",
-				"Open Git Rebase in Terminal",
+				ui(
+					"This range contains merge commits. Open Git’s interactive rebase in a new terminal to preserve the merge topology?",
+					"范围中包含合并提交。要在新终端中运行交互式变基，以保留合并结构吗？"
+				),
+				ui("Open Git Rebase in Terminal", "在终端中变基"),
 				() => {
 					if (this.currentRepo !== ctx.repo) return;
 					runAction(
@@ -5218,7 +5517,7 @@ class GitGraphView {
 							autosquash: ctx.autosquash,
 							nativeRebaseTarget: nativeRebaseTarget,
 						},
-						"Launching Interactive Rebase"
+						ui("Launching Interactive Rebase", "正在启动交互式变基")
 					);
 				},
 				null
@@ -5227,14 +5526,19 @@ class GitGraphView {
 		}
 		if (msg.error !== null || items === null || preview === undefined) {
 			this.pendingRebaseTodo = null;
-			dialog.showError("Unable to get Rebase Todo List", msg.error, null, null);
+			dialog.showError(
+				ui("Unable to get Rebase Todo List", "无法获取变基任务"),
+				msg.error,
+				null,
+				null
+			);
 			return;
 		}
 
 		if (items.length === 0) {
 			dialog.showError(
-				"Nothing to rebase",
-				"There are no commits in the rebase range.",
+				ui("Nothing to rebase", "无需变基"),
+				ui("There are no commits in the rebase range.", "此范围没有提交。"),
 				null,
 				null
 			);
@@ -5245,7 +5549,15 @@ class GitGraphView {
 		const todo = ctx.autosquash
 			? arrangeAutosquashTodo(items)
 			: items.map(item => ({ item: item, action: GG.RebaseTodoAction.Pick }));
-		let html = "<b>Interactive Rebase Todo</b><br><br>";
+		const labels = {
+			pick: "保留",
+			reword: "改写",
+			edit: "编辑",
+			squash: "压缩",
+			fixup: "修正",
+			drop: "丢弃",
+		};
+		let html = `<b>${ui("Interactive Rebase Todo", "交互式变基任务")}</b><br><br>`;
 		html += '<table class="rebaseTodoEditor"><tbody>';
 		for (let i = 0; i < todo.length; i++) {
 			const item = todo[i].item,
@@ -5258,12 +5570,12 @@ class GitGraphView {
 				'" data-action="' +
 				action +
 				'">' +
-				'<td class="dragHandle" title="Drag to reorder">&#x2630;</td>' +
+				`<td class="dragHandle" title="${ui("Drag to reorder", "拖动排序")}">&#x2630;</td>` +
 				'<td class="todoHash">' +
 				escapeHtml(item.hash) +
 				"</td>" +
 				'<td class="todoAction"><select>' +
-				["pick", "reword", "edit", "squash", "fixup", "drop"]
+				(Object.keys(labels) as (keyof typeof labels)[])
 					.map(
 						value =>
 							'<option value="' +
@@ -5271,7 +5583,7 @@ class GitGraphView {
 							'"' +
 							(value === action ? " selected" : "") +
 							">" +
-							value +
+							ui(value, labels[value]) +
 							"</option>"
 					)
 					.join("") +
@@ -5293,7 +5605,7 @@ class GitGraphView {
 
 		dialog.showCustom(
 			html,
-			"Rebase",
+			ui("Rebase", "变基"),
 			() => {
 				const actionBtn = document.getElementById("dialogAction");
 				if (actionBtn && actionBtn.classList.contains("disabled")) return;
@@ -5318,7 +5630,7 @@ class GitGraphView {
 				dialog.close();
 				cleanup();
 			},
-			"Cancel",
+			ui("Cancel", "取消"),
 			() => {
 				dialog.close();
 			},
@@ -5432,8 +5744,10 @@ class GitGraphView {
 		if (actionBtn) {
 			if (hasError) {
 				actionBtn.classList.add("disabled");
-				actionBtn.title =
-					"squash/fixup cannot be the first action — needs a preceding pick/reword/edit";
+				actionBtn.title = ui(
+					"squash/fixup cannot be the first action — needs a preceding pick/reword/edit",
+					"压缩或修正不能是首个操作，前面必须有保留、改写或编辑操作"
+				);
 			} else {
 				actionBtn.classList.remove("disabled");
 				actionBtn.title = "";
@@ -5657,19 +5971,19 @@ class GitGraphView {
 				[
 					[
 						{
-							title: "Date",
+							title: ui("Date", "日期"),
 							visible: true,
 							checked: columnWidths[2] !== COLUMN_HIDDEN,
 							onClick: () => toggleColumnState(2, 128),
 						},
 						{
-							title: "Author",
+							title: ui("Author", "作者"),
 							visible: true,
 							checked: columnWidths[3] !== COLUMN_HIDDEN,
 							onClick: () => toggleColumnState(3, 128),
 						},
 						{
-							title: "Commit",
+							title: ui("Commit", "提交"),
 							visible: true,
 							checked: columnWidths[4] !== COLUMN_HIDDEN,
 							onClick: () => toggleColumnState(4, 80),
@@ -5677,19 +5991,19 @@ class GitGraphView {
 					],
 					[
 						{
-							title: "Commit Timestamp Order",
+							title: ui("Commit Timestamp Order", "按提交时间"),
 							visible: true,
 							checked: commitOrdering === GG.CommitOrdering.Date,
 							onClick: () => changeCommitOrdering(GG.RepoCommitOrdering.Date),
 						},
 						{
-							title: "Author Timestamp Order",
+							title: ui("Author Timestamp Order", "按作者时间"),
 							visible: true,
 							checked: commitOrdering === GG.CommitOrdering.AuthorDate,
 							onClick: () => changeCommitOrdering(GG.RepoCommitOrdering.AuthorDate),
 						},
 						{
-							title: "Topological Order",
+							title: ui("Topological Order", "按拓扑顺序"),
 							visible: true,
 							checked: commitOrdering === GG.CommitOrdering.Topological,
 							onClick: () => changeCommitOrdering(GG.RepoCommitOrdering.Topological),
@@ -5804,19 +6118,22 @@ class GitGraphView {
 			bannerElem.id = "operationBanner";
 			this.controlsElem.appendChild(bannerElem);
 		}
-		const name = operation.charAt(0).toUpperCase() + operation.substring(1);
+		const label = useChinese
+			? { rebase: "变基", merge: "合并", "cherry-pick": "拣选", revert: "还原" }[operation]
+			: operation;
+		const name = label.charAt(0).toUpperCase() + label.substring(1);
 		bannerElem.innerHTML =
 			SVG_ICONS.alert +
-			"<span>A <b>" +
-			operation +
-			"</b> is in progress. Resolve any conflicts and stage the changes before continuing.</span>" +
-			'<div class="roundedBtn" data-action="continue">Continue ' +
+			ui("<span>A <b>", "<span><b>") +
+			label +
+			`</b>${ui(" is in progress. Resolve any conflicts and stage the changes before continuing.", "进行中。请解决冲突并暂存更改后继续。")}</span>` +
+			`<div class="roundedBtn" data-action="continue">${ui("Continue ", "继续")}` +
 			name +
 			"</div>" +
 			(operation !== "merge"
-				? '<div class="roundedBtn" data-action="skip">Skip Commit</div>'
+				? `<div class="roundedBtn" data-action="skip">${ui("Skip Commit", "跳过提交")}</div>`
 				: "") +
-			'<div class="roundedBtn" data-action="abort">Abort ' +
+			`<div class="roundedBtn" data-action="abort">${ui("Abort ", "中止")}` +
 			name +
 			"</div>";
 		bannerElem.querySelectorAll(".roundedBtn").forEach(btn =>
@@ -5831,23 +6148,26 @@ class GitGraphView {
 							action: action,
 						},
 						(action === "continue"
-							? "Continuing "
+							? ui("Continuing ", "正在继续")
 							: action === "skip"
-								? "Skipping Commit in "
-								: "Aborting ") + name
+								? ui("Skipping Commit in ", "正在跳过当前提交：")
+								: ui("Aborting ", "正在中止")) + name
 					);
 				if (action === "continue") {
 					run();
 				} else {
 					dialog.showConfirmation(
 						action === "abort"
-							? "Are you sure you want to abort the " +
-									operation +
-									"? This restores the state before the " +
-									operation +
-									" started."
-							: "Are you sure you want to skip the current commit? Its changes will be discarded.",
-						"Yes, " + action,
+							? ui("Are you sure you want to abort the ", "确认中止") +
+									label +
+									ui("? This restores the state before the ", "？将恢复到") +
+									label +
+									ui(" started.", "开始前的状态。")
+							: ui(
+									"Are you sure you want to skip the current commit? Its changes will be discarded.",
+									"确认跳过当前提交？其更改将被丢弃。"
+								),
+						ui("Yes, " + action, action === "abort" ? "确认中止" : "确认跳过"),
 						run,
 						{ type: TargetType.Repo }
 					);
@@ -5898,16 +6218,16 @@ class GitGraphView {
 			this.loadMoreCommits();
 		} else if (!silent) {
 			dialog.showMessage(
-				"The commit <b><i>" +
+				`${ui("The commit ", "提交 ")}<b><i>` +
 					abbrevCommit(hash) +
-					"</i></b> is not included in the commits currently shown in the graph (it may be excluded by the branch, author or path filters)."
+					`</i></b>${ui(" is not included in the commits currently shown in the graph (it may be excluded by the branch, author or path filters).", " 不在当前提交图中，可能被分支、作者或路径筛选条件排除。")}`
 			);
 		}
 	}
 
 	private loadMoreCommits() {
 		this.footerElem.innerHTML =
-			'<h2 id="loadingHeader">' + SVG_ICONS.loading + "Loading ...</h2>";
+			'<h2 id="loadingHeader">' + SVG_ICONS.loading + ui("Loading ...</h2>", "加载中…");
 		this.maxCommits += this.config.loadMoreCommits;
 		this.saveState();
 		this.requestLoadRepoInfoAndCommits(false, true);
@@ -6232,7 +6552,7 @@ class GitGraphView {
 					[
 						[
 							{
-								title: "Open URL",
+								title: ui("Open URL", "打开链接"),
 								visible: isExternalUrl,
 								onClick: () => {
 									sendMessage({
@@ -6242,17 +6562,17 @@ class GitGraphView {
 								},
 							},
 							{
-								title: "Follow Internal Link",
+								title: ui("Follow Internal Link", "打开内部链接"),
 								visible: isInternalUrl,
 								onClick: () => followInternalLink(e),
 							},
 							{
-								title: "Copy URL to Clipboard",
+								title: ui("Copy URL to Clipboard", "复制链接"),
 								visible: isExternalUrl,
 								onClick: () => {
 									sendMessage({
 										command: "copyToClipboard",
-										type: "External URL",
+										type: ui("External URL", "外部链接"),
 										data: (<HTMLAnchorElement>eventTarget).href,
 									});
 								},
@@ -6513,6 +6833,7 @@ class GitGraphView {
 			expandedCommit.compareWithElem.classList.remove(CLASS_COMMIT_DETAILS_OPEN);
 		}
 		GitGraphView.closeCdvContextMenuIfOpen(expandedCommit);
+		this.pendingFileViews.clear();
 		this.expandedCommit = null;
 		if (saveAndRender) {
 			this.saveState();
@@ -6597,10 +6918,11 @@ class GitGraphView {
 		if (typeof notes === "undefined") return "";
 		return (
 			(notes !== null
-				? "<br><br><b>Notes:</b><br>" + escapeHtml(notes).replace(/\n/g, "<br>")
+				? `<br><br><b>${ui("Notes:", "备注：")}</b><br>` +
+					escapeHtml(notes).replace(/\n/g, "<br>")
 				: "") +
 			'<br><br><span class="cdvSummaryAction cdvEditNotes" tabindex="-1">' +
-			(notes !== null ? "Edit Notes" : "Add Notes") +
+			(notes !== null ? ui("Edit Notes", "编辑备注") : ui("Add Notes", "添加备注")) +
 			ELLIPSIS +
 			"</span>"
 		);
@@ -6629,13 +6951,13 @@ class GitGraphView {
 	private getContainedInBranchesHtml(expandedCommit: ExpandedCommit) {
 		const branches = expandedCommit.containedInBranches;
 		if (typeof branches === "undefined") {
-			return '<span class="cdvSummaryAction cdvShowContainedIn" tabindex="-1">Show</span>';
+			return `<span class="cdvSummaryAction cdvShowContainedIn" tabindex="-1">${ui("Show", "显示")}</span>`;
 		} else if (branches === null) {
-			return "Loading" + ELLIPSIS;
+			return ui("Loading", "加载中") + ELLIPSIS;
 		} else if (typeof branches === "string") {
-			return "Unable to load the branches: " + escapeHtml(branches);
+			return ui("Unable to load the branches: ", "无法加载分支：") + escapeHtml(branches);
 		} else {
-			return branches.length > 0 ? escapeHtml(branches.join(", ")) : "None";
+			return branches.length > 0 ? escapeHtml(branches.join(", ")) : ui("None", "无");
 		}
 	}
 
@@ -6672,8 +6994,14 @@ class GitGraphView {
 		if (compareWithElem === null) {
 			dialog.showMessage(
 				compareWithHash === hash
-					? "The working tree has no changes compared to this commit."
-					: "Unable to find HEAD in the loaded commits."
+					? ui(
+							"The working tree has no changes compared to this commit.",
+							"工作树与此提交无差异。"
+						)
+					: ui(
+							"Unable to find HEAD in the loaded commits.",
+							"已加载的提交中找不到 HEAD。"
+						)
 			);
 			return;
 		}
@@ -6779,10 +7107,6 @@ class GitGraphView {
 			isDocked = this.isCdvDocked();
 		const commitOrder = this.getCdvCommitOrder(expandedCommit);
 		const codeReviewPossible = !expandedCommit.loading && commitOrder.to !== UNCOMMITTED;
-		const externalDiffPossible =
-			!expandedCommit.loading &&
-			(expandedCommit.compareWithHash !== null ||
-				this.commits[this.commitLookup[expandedCommit.commitHash]].parents.length > 0);
 
 		if (elem === null) {
 			elem = document.createElement(isDocked ? "div" : "tr");
@@ -6800,12 +7124,12 @@ class GitGraphView {
 			html +=
 				'<div id="cdvFiles"></div><div id="cdvLoading">' +
 				SVG_ICONS.loading +
-				" Loading " +
+				ui(" Loading ", "正在加载") +
 				(expandedCommit.compareWithHash === null
 					? expandedCommit.commitHash !== UNCOMMITTED
-						? "Commit Details"
-						: "Uncommitted Changes"
-					: "Commit Comparison") +
+						? ui("Commit Details", "提交详情")
+						: ui("Uncommitted Changes", "未提交更改")
+					: ui("Commit Comparison", "提交比较")) +
 				" ...</div>";
 		} else {
 			html += '<div id="cdvSummary">';
@@ -6842,7 +7166,7 @@ class GitGraphView {
 											: escapedParent;
 									})
 									.join(", ")
-							: "None";
+							: ui("None", "无");
 					// List all refs of the commit, as the ref labels in the graph can be truncated when a commit has many refs
 					const commitIndex = this.commitLookup[commitDetails.hash];
 					const commit =
@@ -6854,24 +7178,30 @@ class GitGraphView {
 					const tagNames = commit !== null ? commit.tags.map(tag => tag.name) : [];
 					// The fields listed in the "commitDetailsView.hiddenFields" setting are not displayed
 					const rows: string[] = [
-						'<b>Commit: </b><span id="cdvCommitHash" title="Click to copy the Commit Hash, Ctrl/Cmd+Click to open the Commit on the remote" tabindex="-1">' +
+						`<b>${ui("Commit: ", "提交：")}</b><span id="cdvCommitHash" title="${ui("Click to copy the Commit Hash, Ctrl/Cmd+Click to open the Commit on the remote", "点击复制哈希，Ctrl 或 Cmd 加点击在远程打开")}" tabindex="-1">` +
 							escapeHtml(commitDetails.hash) +
 							"</span>",
 					];
-					if (!hiddenFields.includes("parents")) rows.push("<b>Parents: </b>" + parents);
+					if (!hiddenFields.includes("parents"))
+						rows.push(`<b>${ui("Parents: ", "父提交：")}</b>` + parents);
 					if (!hiddenFields.includes("branches") && branchNames.length > 0)
-						rows.push("<b>Branches: </b>" + escapeHtml(branchNames.join(", ")));
+						rows.push(
+							`<b>${ui("Branches: ", "分支：")}</b>` +
+								escapeHtml(branchNames.join(", "))
+						);
 					if (!hiddenFields.includes("tags") && tagNames.length > 0)
-						rows.push("<b>Tags: </b>" + escapeHtml(tagNames.join(", ")));
+						rows.push(
+							`<b>${ui("Tags: ", "标签：")}</b>` + escapeHtml(tagNames.join(", "))
+						);
 					if (!hiddenFields.includes("containedInBranches"))
 						rows.push(
-							'<b>Contained in: </b><span id="cdvContainedIn">' +
+							`<b>${ui("Contained in: ", "所在分支：")}</b><span id="cdvContainedIn">` +
 								this.getContainedInBranchesHtml(expandedCommit) +
 								"</span>"
 						);
 					if (!hiddenFields.includes("author"))
 						rows.push(
-							"<b>Author: </b>" +
+							`<b>${ui("Author: ", "作者：")}</b>` +
 								escapeHtml(commitDetails.author) +
 								(commitDetails.authorEmail !== ""
 									? ' &lt;<a class="' +
@@ -6888,11 +7218,12 @@ class GitGraphView {
 						commitDetails.authorDate !== commitDetails.committerDate
 					)
 						rows.push(
-							"<b>Author Date: </b>" + formatLongDate(commitDetails.authorDate)
+							`<b>${ui("Author Date: ", "创作时间：")}</b>` +
+								formatLongDate(commitDetails.authorDate)
 						);
 					if (!hiddenFields.includes("committer"))
 						rows.push(
-							"<b>Committer: </b>" +
+							`<b>${ui("Committer: ", "提交者：")}</b>` +
 								escapeHtml(commitDetails.committer) +
 								(commitDetails.committerEmail !== ""
 									? ' &lt;<a class="' +
@@ -6911,14 +7242,14 @@ class GitGraphView {
 						rows.push(
 							"<b>" +
 								(commitDetails.authorDate !== commitDetails.committerDate
-									? "Committer "
+									? ui("Committer ", "提交")
 									: "") +
-								"Date: </b>" +
+								`${ui("Date: ", "时间：")}</b>` +
 								formatLongDate(commitDetails.committerDate)
 						);
 					if (!hiddenFields.includes("changes"))
 						rows.push(
-							"<b>Changes: </b>" +
+							`<b>${ui("Changes: ", "更改：")}</b>` +
 								generateFileChangesStatsHtml(expandedCommit.fileChanges!)
 						);
 					html +=
@@ -6944,14 +7275,20 @@ class GitGraphView {
 				} else {
 					// The uncommitted changes can be displayed all together, or split into the staged and unstaged changes
 					const groups: { group: GG.UncommittedGroup; name: string }[] = [
-						{ group: "all", name: "All" },
-						{ group: "staged", name: "Staged" },
-						{ group: "unstaged", name: "Unstaged" },
+						{ group: "all", name: ui("All", "全部") },
+						{ group: "staged", name: ui("Staged", "已暂存") },
+						{ group: "unstaged", name: ui("Unstaged", "未暂存") },
 					];
 					html +=
-						"Displaying " +
-						(this.uncommittedGroup === "all" ? "all" : "the " + this.uncommittedGroup) +
-						" uncommitted changes." +
+						ui(
+							"Displaying " +
+								(this.uncommittedGroup === "all"
+									? "all"
+									: "the " + this.uncommittedGroup) +
+								" uncommitted changes.",
+							"未提交更改：" +
+								groups.find(group => group.group === this.uncommittedGroup)!.name
+						) +
 						'<div id="cdvUncommittedGroups">' +
 						groups
 							.map(
@@ -6969,26 +7306,28 @@ class GitGraphView {
 							.join("") +
 						"</div>" +
 						(!this.config.commitDetailsView.hiddenFields.includes("changes")
-							? "<b>Changes: </b>" +
+							? `<b>${ui("Changes: ", "更改：")}</b>` +
 								generateFileChangesStatsHtml(expandedCommit.fileChanges!)
 							: "");
 				}
 			} else {
 				// Commit comparison should be shown
 				html +=
-					"Displaying all changes from <b>" +
+					`${ui("Displaying all changes from ", "比较：")}<b>` +
 					commitOrder.from +
-					"</b> to <b>" +
-					(commitOrder.to !== UNCOMMITTED ? commitOrder.to : "Uncommitted Changes") +
+					ui("</b> to <b>", "</b> → <b>") +
+					(commitOrder.to !== UNCOMMITTED
+						? commitOrder.to
+						: ui("Uncommitted Changes", "未提交更改")) +
 					"</b>." +
 					(commitOrder.from !== UNCOMMITTED && commitOrder.to !== UNCOMMITTED
-						? ' <span id="cdvSwapComparison" class="cdvSummaryAction" title="Swap the direction of the comparison" tabindex="-1">Swap</span>'
+						? ` <span id="cdvSwapComparison" class="cdvSummaryAction" title="${ui("Swap the direction of the comparison", "对调比较方向")}" tabindex="-1">${ui("Swap", "对调")}</span>`
 						: "") +
 					(this.config.contextMenuActionsVisibility.commitDetailsViewFile.viewAllChanges
-						? ' <span id="cdvViewAllChanges" class="cdvSummaryAction" title="View the changes of all files in one editor" tabindex="-1">View All Changes</span>'
+						? ` <span class="cdvViewAllChanges cdvSummaryAction" title="${ui("View the changes of all files in one editor", "在一个编辑器中查看全部文件的更改")}" tabindex="-1">${ui("View All Changes", "查看全部更改")}</span>`
 						: "") +
 					(!this.config.commitDetailsView.hiddenFields.includes("changes")
-						? "<br><br><b>Changes: </b>" +
+						? `<br><br><b>${ui("Changes: ", "更改：")}</b>` +
 							generateFileChangesStatsHtml(expandedCommit.fileChanges!)
 						: "");
 			}
@@ -6997,9 +7336,9 @@ class GitGraphView {
 				(!isDocked
 					? '<div id="cdvSummaryToggleBtn">' + SVG_ICONS.collapse + "</div>"
 					: "") +
-				'<div id="cdvFilesFilter"><input id="cdvFilesFilterInput" type="text" placeholder="Filter Files (* matches any characters)" spellcheck="false" value="' +
+				`<div id="cdvFilesFilter"><input id="cdvFilesFilterInput" type="text" placeholder="${ui("Filter Files (* matches any characters)", "筛选文件（* 通配）")}" spellcheck="false" value="` +
 				escapeHtml(expandedCommit.fileFilter || "") +
-				'"></div><div id="cdvFilesViewWrapper"><div id="cdvFilesView">' +
+				'"><span id="cdvReviewProgress" role="status"></span></div><div id="cdvFilesViewWrapper"><div id="cdvFilesView">' +
 				generateFileViewHtml(
 					expandedCommit.fileTree!,
 					expandedCommit.fileChanges!,
@@ -7011,27 +7350,30 @@ class GitGraphView {
 				'</div></div></div><div id="cdvDivider"></div>';
 		}
 		html +=
-			'</div><div id="cdvControls"><div id="cdvClose" class="cdvControlBtn" title="Close">' +
+			`</div><div id="cdvControls"><div id="cdvClose" class="cdvControlBtn" title="${ui("Close", "关闭")}">` +
 			SVG_ICONS.close +
 			"</div>" +
 			(codeReviewPossible
-				? '<div id="cdvCodeReview" class="cdvControlBtn">' + SVG_ICONS.review + "</div>"
+				? '<button type="button" id="cdvCodeReview" class="cdvControlBtn">' +
+					SVG_ICONS.review +
+					"</button>"
 				: "") +
 			(!expandedCommit.loading
-				? '<div id="cdvFileViewTypeList" class="cdvControlBtn cdvFileViewTypeBtn" title="File List View">' +
+				? `<div id="cdvFileViewTypeList" class="cdvControlBtn cdvFileViewTypeBtn" title="${ui("File List View", "文件列表")}">` +
 					SVG_ICONS.fileList +
-					'</div><div id="cdvFileViewTypeTree" class="cdvControlBtn cdvFileViewTypeBtn" title="File Tree View">' +
+					`</div><div id="cdvFileViewTypeTree" class="cdvControlBtn cdvFileViewTypeBtn" title="${ui("File Tree View", "文件树")}">` +
 					SVG_ICONS.fileTree +
-					'</div><div id="cdvCollapse" class="cdvControlBtn cdvFolderBtn" title="Collapse/Expand Folders">' +
+					`</div><div id="cdvCollapse" class="cdvControlBtn cdvFolderBtn" title="${ui("Collapse/Expand Folders", "折叠或展开目录")}">` +
 					SVG_ICONS.collapseAll +
-					'</div><div id="cdvExpand" class="cdvControlBtn cdvFolderBtn" title="Expand Folders">' +
+					`</div><div id="cdvExpand" class="cdvControlBtn cdvFolderBtn" title="${ui("Expand Folders", "展开目录")}">` +
 					SVG_ICONS.expandAll +
 					"</div>"
 				: "") +
-			(externalDiffPossible
-				? '<div id="cdvExternalDiff" class="cdvControlBtn">' +
-					SVG_ICONS.linkExternal +
-					"</div>"
+			(!expandedCommit.loading &&
+			this.config.contextMenuActionsVisibility.commitDetailsViewFile.viewAllChanges
+				? `<button type="button" id="cdvViewAllChanges" class="cdvViewAllChanges cdvControlBtn" title="${ui("View All Changes in VS Code", "在 VS Code 中查看全部更改")}" aria-label="${ui("View All Changes in VS Code", "在 VS Code 中查看全部更改")}">` +
+					SVG_ICONS.viewAllChanges +
+					"</button>"
 				: "") +
 			'</div><div class="cdvHeightResize"></div>';
 
@@ -7074,7 +7416,6 @@ class GitGraphView {
 					filterInputElem.value.length
 				);
 			}
-			this.renderCdvExternalDiffBtn();
 			this.makeCdvDividerDraggable();
 
 			observeElemScroll(
@@ -7114,15 +7455,14 @@ class GitGraphView {
 
 			if (codeReviewPossible) {
 				this.renderCodeReviewBtn();
-				document.getElementById("cdvCodeReview")!.addEventListener("click", e => {
+				document.getElementById("cdvCodeReview")!.addEventListener("click", () => {
 					const expandedCommit = this.expandedCommit;
-					if (expandedCommit === null || e.target === null) return;
-					let sourceElem = <HTMLElement>(<Element>e.target).closest("#cdvCodeReview")!;
-					if (sourceElem.classList.contains(CLASS_ACTIVE)) {
+					if (expandedCommit === null) return;
+					if (expandedCommit.codeReview !== null) {
 						sendMessage({
 							command: "endCodeReview",
 							repo: this.currentRepo,
-							id: expandedCommit.codeReview!.id,
+							id: expandedCommit.codeReview.id,
 						});
 						this.endCodeReview();
 					} else {
@@ -7146,29 +7486,6 @@ class GitGraphView {
 					}
 				});
 			}
-
-			if (externalDiffPossible) {
-				document.getElementById("cdvExternalDiff")!.addEventListener("click", () => {
-					const expandedCommit = this.expandedCommit;
-					if (
-						expandedCommit === null ||
-						this.gitConfig === null ||
-						(this.gitConfig.diffTool === null && this.gitConfig.guiDiffTool === null)
-					)
-						return;
-					const commitOrder = this.getCdvCommitOrder(expandedCommit);
-					runAction(
-						{
-							command: "openExternalDirDiff",
-							repo: this.currentRepo,
-							fromHash: commitOrder.from,
-							toHash: commitOrder.to,
-							isGui: this.gitConfig.guiDiffTool !== null,
-						},
-						"Opening External Directory Diff"
-					);
-				});
-			}
 		}
 	}
 
@@ -7190,7 +7507,7 @@ class GitGraphView {
 				} else {
 					sendMessage({
 						command: "copyToClipboard",
-						type: "Commit Hash",
+						type: ui("Commit Hash", "提交哈希"),
 						data: this.expandedCommit.commitHash,
 					});
 				}
@@ -7274,16 +7591,11 @@ class GitGraphView {
 			});
 		}
 
-		const viewAllChangesElem = document.getElementById("cdvViewAllChanges");
-		if (viewAllChangesElem !== null) {
-			viewAllChangesElem.addEventListener("click", () => {
-				const request =
-					this.expandedCommit !== null
-						? this.getCdvViewAllChangesRequest(this.expandedCommit)
-						: null;
-				if (request !== null) runAction(request, "Opening All Changes");
-			});
-		}
+		addListenerToClass("cdvViewAllChanges", "click", () => {
+			if (this.expandedCommit === null) return;
+			const request = this.getCdvViewAllChangesRequest(this.expandedCommit);
+			if (request !== null) runAction(request, ui("Opening All Changes", "正在打开全部更改"));
+		});
 
 		const filterElem = <HTMLInputElement | null>document.getElementById("cdvFilesFilterInput");
 		if (filterElem !== null) {
@@ -7385,7 +7697,9 @@ class GitGraphView {
 			toggleElem = document.getElementById("cdvSummaryToggleBtn");
 		if (summaryElem !== null) alterClass(summaryElem, "hidden", collapsed);
 		if (toggleElem !== null) {
-			toggleElem.title = collapsed ? "Show Commit Summary" : "Hide Commit Summary";
+			toggleElem.title = collapsed
+				? ui("Show Commit Summary", "显示提交摘要")
+				: ui("Hide Commit Summary", "隐藏提交摘要");
 			// The same icon is used for both states, turned by 180 degrees
 			const iconElem = toggleElem.querySelector("svg");
 			if (iconElem !== null)
@@ -7513,6 +7827,27 @@ class GitGraphView {
 		});
 	}
 
+	private trackFileView(file: GG.GitFileChange, review: GG.CodeReview | null) {
+		const id = ++this.fileViewRequestId;
+		this.pendingFileViews.set(id, { file, review });
+		return id;
+	}
+
+	public finishFileView(requestId: number, error: GG.ErrorInfo) {
+		const pending = this.pendingFileViews.get(requestId);
+		this.pendingFileViews.delete(requestId);
+		const expanded = this.expandedCommit;
+		if (!pending || error !== null || !expanded || pending.review !== expanded.codeReview)
+			return;
+
+		const index = expanded.fileChanges?.indexOf(pending.file) ?? -1;
+		if (index < 0) return;
+		const row = document.querySelector<HTMLElement>(
+			'#cdvFilesView .fileTreeFileRecord[data-index="' + index + '"]'
+		);
+		if (row) this.cdvUpdateFileState(pending.file, row, true, true);
+	}
+
 	/**
 	 * Updates the state of a file in the Commit Details View.
 	 * @param file The file that was affected.
@@ -7538,7 +7873,7 @@ class GitGraphView {
 			if (lastViewedElem !== null) lastViewedElem.remove();
 			lastViewedElem = document.createElement("span");
 			lastViewedElem.id = "cdvLastFileViewed";
-			lastViewedElem.title = "Last File Viewed";
+			lastViewedElem.title = ui("Last File Viewed", "上次查看的文件");
 			lastViewedElem.innerHTML = SVG_ICONS.eyeOpen;
 			insertBeforeFirstChildWithClass(lastViewedElem, fileElem, "fileTreeFileAction");
 		}
@@ -7566,11 +7901,12 @@ class GitGraphView {
 				lastViewedFile: expandedCommit.lastViewedFile,
 			});
 
-			if (expandedCommit.codeReview.remainingFiles.length === 0) {
+			const completed = expandedCommit.codeReview.remainingFiles.length === 0;
+			if (completed) {
 				this.setCodeReviewMarker(expandedCommit.codeReview.id, false);
 				expandedCommit.codeReview = null;
-				this.renderCodeReviewBtn();
 			}
+			this.renderCodeReviewBtn(completed);
 		}
 
 		this.saveState();
@@ -7806,7 +8142,7 @@ class GitGraphView {
 			}
 		};
 
-		const triggerViewFileDiff = (file: GG.GitFileChange, fileElem: HTMLElement) => {
+		const triggerViewFileDiff = (file: GG.GitFileChange) => {
 			const expandedCommit = this.expandedCommit;
 			if (expandedCommit === null) return;
 
@@ -7843,9 +8179,9 @@ class GitGraphView {
 				toHash = expandedCommit.commitHash;
 			}
 
-			this.cdvUpdateFileState(file, fileElem, true, true);
 			sendMessage({
 				command: "viewDiff",
+				requestId: this.trackFileView(file, expandedCommit.codeReview),
 				repo: this.currentRepo,
 				fromHash: fromHash,
 				toHash: toHash,
@@ -7870,12 +8206,12 @@ class GitGraphView {
 
 			const commitHash = getCommitHashForFile(file, expandedCommit);
 			dialog.showConfirmation(
-				"Are you sure you want to reset <b><i>" +
+				`${ui("Are you sure you want to reset ", "确认将 ")}<b><i>` +
 					escapeHtml(file.newFilePath) +
-					"</i></b> to it's state at commit <b><i>" +
+					`</i></b>${ui(" to it's state at commit ", " 恢复到此提交的状态：")}<b><i>` +
 					abbrevCommit(commitHash) +
-					"</i></b>? Any uncommitted changes made to this file will be overwritten.",
-				"Yes, reset file",
+					`</i></b>${ui("? Any uncommitted changes made to this file will be overwritten.", "？此文件未提交的更改将被覆盖。")}`,
+				ui("Yes, reset file", "确认重置文件"),
 				() => {
 					runAction(
 						{
@@ -7884,20 +8220,20 @@ class GitGraphView {
 							commitHash: commitHash,
 							filePath: file.newFilePath,
 						},
-						"Resetting file"
+						ui("Resetting file", "正在重置文件")
 					);
 				},
 				{ type: TargetType.CommitDetailsView, hash: commitHash, elem: fileElem }
 			);
 		};
 
-		const triggerViewFileAtRevision = (file: GG.GitFileChange, fileElem: HTMLElement) => {
+		const triggerViewFileAtRevision = (file: GG.GitFileChange) => {
 			const expandedCommit = this.expandedCommit;
 			if (expandedCommit === null) return;
 
-			this.cdvUpdateFileState(file, fileElem, true, true);
 			sendMessage({
 				command: "viewFileAtRevision",
+				requestId: this.trackFileView(file, expandedCommit.codeReview),
 				repo: this.currentRepo,
 				hash: getCommitHashForFile(file, expandedCommit),
 				filePath: file.newFilePath,
@@ -7920,13 +8256,13 @@ class GitGraphView {
 			});
 		};
 
-		const triggerOpenFile = (file: GG.GitFileChange, fileElem: HTMLElement) => {
+		const triggerOpenFile = (file: GG.GitFileChange) => {
 			const expandedCommit = this.expandedCommit;
 			if (expandedCommit === null) return;
 
-			this.cdvUpdateFileState(file, fileElem, true, true);
 			sendMessage({
 				command: "openFile",
+				requestId: this.trackFileView(file, expandedCommit.codeReview),
 				repo: this.currentRepo,
 				hash: getCommitHashForFile(file, expandedCommit),
 				filePath: file.newFilePath,
@@ -7971,7 +8307,7 @@ class GitGraphView {
 			const sourceElem = <HTMLElement>(<Element>e.target).closest(".fileTreeFile"),
 				fileElem = getFileElemOfEventTarget(e.target);
 			if (!sourceElem.classList.contains("gitDiffPossible")) return;
-			triggerViewFileDiff(getFileOfFileElem(expandedCommit.fileChanges, fileElem), fileElem);
+			triggerViewFileDiff(getFileOfFileElem(expandedCommit.fileChanges, fileElem));
 		});
 
 		addListenerToClass("copyGitFile", "click", e => {
@@ -7989,10 +8325,7 @@ class GitGraphView {
 				return;
 
 			const fileElem = getFileElemOfEventTarget(e.target);
-			triggerViewFileAtRevision(
-				getFileOfFileElem(expandedCommit.fileChanges, fileElem),
-				fileElem
-			);
+			triggerViewFileAtRevision(getFileOfFileElem(expandedCommit.fileChanges, fileElem));
 		});
 
 		addListenerToClass("openGitFile", "click", e => {
@@ -8001,7 +8334,7 @@ class GitGraphView {
 				return;
 
 			const fileElem = getFileElemOfEventTarget(e.target);
-			triggerOpenFile(getFileOfFileElem(expandedCommit.fileChanges, fileElem), fileElem);
+			triggerOpenFile(getFileOfFileElem(expandedCommit.fileChanges, fileElem));
 		});
 
 		addListenerToClass("fileTreeFileRecord", "contextmenu", (e: Event) => {
@@ -8035,51 +8368,53 @@ class GitGraphView {
 				expandedCommit.codeReview.remainingFiles.includes(file.newFilePath);
 			const visibility = this.config.contextMenuActionsVisibility.commitDetailsViewFile;
 			const viewAllChangesRequest = this.getCdvViewAllChangesRequest(expandedCommit);
+			const diffTool = this.gitConfig?.guiDiffTool ?? this.gitConfig?.diffTool;
+			const externalDiff = visibility.openInExternalDiffTool && !!diffTool;
 
 			contextMenu.show(
 				[
 					[
 						{
-							title: "View Diff",
+							title: ui("View Diff", "查看差异"),
 							visible: visibility.viewDiff && diffPossible,
-							onClick: () => triggerViewFileDiff(file, fileElem),
+							onClick: () => triggerViewFileDiff(file),
 						},
 						{
-							title: "View All Changes",
+							title: ui("View All Changes", "查看全部更改"),
 							visible: visibility.viewAllChanges && viewAllChangesRequest !== null,
 							onClick: () => {
 								if (viewAllChangesRequest !== null)
-									runAction(viewAllChangesRequest, "Opening All Changes");
+									runAction(
+										viewAllChangesRequest,
+										ui("Opening All Changes", "正在打开全部更改")
+									);
 							},
 						},
 						{
-							title: "View File at this Revision",
+							title: ui("View File at this Revision", "查看此版本的文件"),
 							visible:
 								visibility.viewFileAtThisRevision &&
 								fileExistsAtThisRevisionAndDiffPossible,
-							onClick: () => triggerViewFileAtRevision(file, fileElem),
+							onClick: () => triggerViewFileAtRevision(file),
 						},
 						{
-							title: "View Diff with Working File",
+							title: ui("View Diff with Working File", "与工作区文件比较"),
 							visible:
 								visibility.viewDiffWithWorkingFile &&
 								fileExistsAtThisRevisionAndDiffPossible,
 							onClick: () => triggerViewFileDiffWithWorkingFile(file, fileElem),
 						},
 						{
-							title: "Open File",
+							title: ui("Open File", "打开文件"),
 							visible: visibility.openFile && file.type !== GG.GitFileStatus.Deleted,
-							onClick: () => triggerOpenFile(file, fileElem),
+							onClick: () => triggerOpenFile(file),
 						},
 						{
-							title: "Open in External Diff Tool",
+							title: ui("Open in External Diff Tool", "用外部工具比较文件"),
 							visible:
-								visibility.openInExternalDiffTool &&
+								externalDiff &&
 								diffPossible &&
-								file.type !== GG.GitFileStatus.Untracked &&
-								this.gitConfig !== null &&
-								(this.gitConfig.diffTool !== null ||
-									this.gitConfig.guiDiffTool !== null),
+								file.type !== GG.GitFileStatus.Untracked,
 							onClick: () => {
 								if (this.gitConfig === null) return;
 								runAction(
@@ -8092,20 +8427,46 @@ class GitGraphView {
 										newFilePath: file.newFilePath,
 										isGui: this.gitConfig.guiDiffTool !== null,
 									},
-									"Opening External Diff"
+									ui("Opening External Diff", "正在打开外部比较工具")
+								);
+							},
+						},
+						{
+							title:
+								ui(
+									"Open External Directory Diff for All Files",
+									"用外部工具比较全部目录"
+								) + (diffTool ? " (" + escapeHtml(diffTool) + ")" : ""),
+							visible:
+								externalDiff &&
+								viewAllChangesRequest?.hasParents === true &&
+								(!isUncommitted ||
+									this.uncommittedGroup === "all" ||
+									expandedCommit.compareWithHash !== null),
+							onClick: () => {
+								if (this.gitConfig === null) return;
+								runAction(
+									{
+										command: "openExternalDirDiff",
+										repo: this.currentRepo,
+										fromHash: commitOrder.from,
+										toHash: commitOrder.to,
+										isGui: this.gitConfig.guiDiffTool !== null,
+									},
+									ui("Opening External Directory Diff", "正在打开外部目录比较")
 								);
 							},
 						},
 					],
 					[
 						{
-							title: "Mark as Reviewed",
+							title: ui("Mark as Reviewed", "标为已评审"),
 							visible:
 								visibility.markAsReviewed && codeReviewInProgressAndNotReviewed,
 							onClick: () => this.cdvUpdateFileState(file, fileElem, true, false),
 						},
 						{
-							title: "Mark as Not Reviewed",
+							title: ui("Mark as Not Reviewed", "标为未评审"),
 							visible:
 								visibility.markAsNotReviewed &&
 								expandedCommit.codeReview !== null &&
@@ -8115,7 +8476,7 @@ class GitGraphView {
 					],
 					[
 						{
-							title: "Reset File to this Revision" + ELLIPSIS,
+							title: ui("Reset File to this Revision", "恢复到此版本") + ELLIPSIS,
 							visible:
 								visibility.resetFileToThisRevision &&
 								fileExistsAtThisRevision &&
@@ -8125,23 +8486,26 @@ class GitGraphView {
 					],
 					[
 						{
-							title: "Copy Absolute File Path to Clipboard",
+							title: ui("Copy Absolute File Path to Clipboard", "复制绝对路径"),
 							visible: visibility.copyAbsoluteFilePath,
 							onClick: () => triggerCopyFilePath(file, true),
 						},
 						{
-							title: "Copy Relative File Path to Clipboard",
+							title: ui("Copy Relative File Path to Clipboard", "复制相对路径"),
 							visible: visibility.copyRelativeFilePath,
 							onClick: () => triggerCopyFilePath(file, false),
 						},
 						{
-							title: "Copy All Relative File Paths to Clipboard",
+							title: ui(
+								"Copy All Relative File Paths to Clipboard",
+								"复制全部相对路径"
+							),
 							visible: visibility.copyAllRelativeFilePaths,
 							onClick: () => {
 								if (expandedCommit.fileChanges === null) return;
 								sendMessage({
 									command: "copyToClipboard",
-									type: "File Paths",
+									type: ui("File Paths", "文件路径"),
 									data: getRelativeFilePathsToCopy(
 										expandedCommit.fileChanges,
 										expandedCommit.fileFilter
@@ -8179,27 +8543,6 @@ class GitGraphView {
 				else btns[i].classList.remove("hidden");
 			}
 		}
-	}
-
-	private renderCdvExternalDiffBtn() {
-		if (this.expandedCommit === null) return;
-		const externalDiffBtnElem = document.getElementById("cdvExternalDiff");
-		if (externalDiffBtnElem === null) return;
-
-		alterClass(
-			externalDiffBtnElem,
-			CLASS_ENABLED,
-			this.gitConfig !== null &&
-				(this.gitConfig.diffTool !== null || this.gitConfig.guiDiffTool !== null)
-		);
-		const toolName =
-			this.gitConfig !== null
-				? this.gitConfig.guiDiffTool !== null
-					? this.gitConfig.guiDiffTool
-					: this.gitConfig.diffTool
-				: null;
-		externalDiffBtnElem.title =
-			"Open External Directory Diff" + (toolName !== null ? ' with "' + toolName + '"' : "");
 	}
 
 	private static closeCdvContextMenuIfOpen(expandedCommit: ExpandedCommit) {
@@ -8258,7 +8601,10 @@ class GitGraphView {
 				if (descriptionElem !== null) {
 					const marker = document.createElement("span");
 					marker.className = "codeReviewMarker";
-					marker.title = "A Code Review is in progress for this commit";
+					marker.title = ui(
+						"A Code Review is in progress for this commit",
+						"正在评审此提交"
+					);
 					marker.innerHTML = SVG_ICONS.review;
 					descriptionElem.insertBefore(marker, descriptionElem.firstChild);
 				}
@@ -8284,14 +8630,30 @@ class GitGraphView {
 		updateFileTreeHtml(filesElem, this.expandedCommit.fileTree);
 	}
 
-	private renderCodeReviewBtn() {
+	private renderCodeReviewBtn(completed = false) {
 		if (this.expandedCommit === null) return;
 		let btnElem = document.getElementById("cdvCodeReview");
 		if (btnElem === null) return;
 
-		let active = this.expandedCommit.codeReview !== null;
-		alterClass(btnElem, CLASS_ACTIVE, active);
-		btnElem.title = (active ? "End" : "Start") + " Code Review";
+		const files = document.getElementById("cdvFilesView")!;
+		const progress = document.getElementById("cdvReviewProgress")!;
+		const review = this.expandedCommit.codeReview;
+		const total = files.getElementsByClassName("fileTreeFile").length;
+		btnElem.hidden = total === 0 && review === null;
+		alterClass(btnElem, CLASS_ACTIVE, review !== null);
+		alterClass(files, "reviewing", review !== null);
+		const reviewed = total - (review?.remainingFiles.length ?? 0);
+		progress.textContent =
+			review || completed ? ui("Reviewed ", "已评审 ") + reviewed + "/" + total : "";
+		btnElem.title =
+			review === null
+				? ui(
+						"Start Code Review: track files as you open them",
+						"开始评审：打开文件后自动标为已读"
+					)
+				: ui("End Code Review and clear progress", "结束评审并清除进度");
+		btnElem.setAttribute("aria-label", btnElem.title);
+		btnElem.setAttribute("aria-pressed", String(review !== null));
 	}
 }
 
@@ -8319,7 +8681,7 @@ window.addEventListener("load", () => {
 		const msg: GG.ResponseMessage = event.data;
 		switch (msg.command) {
 			case "addRemote":
-				refreshOrDisplayError(msg.error, "Unable to Add Remote", true);
+				refreshOrDisplayError(msg.error, ui("Unable to Add Remote", "无法添加远程"), true);
 				break;
 			case "addTag":
 				if (
@@ -8341,34 +8703,48 @@ window.addEventListener("load", () => {
 						msg.errors[1]!
 					);
 				} else {
-					refreshAndDisplayErrors(msg.errors, "Unable to Add Tag");
+					refreshAndDisplayErrors(msg.errors, ui("Unable to Add Tag", "无法添加标签"));
 				}
 				break;
 			case "applyStash":
-				refreshOrDisplayError(msg.error, "Unable to Apply Stash");
+				refreshOrDisplayError(msg.error, ui("Unable to Apply Stash", "无法应用贮藏"));
 				break;
 			case "branchFromStash":
-				refreshOrDisplayError(msg.error, "Unable to Create Branch from Stash", false, true);
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Create Branch from Stash", "无法从贮藏创建分支"),
+					false,
+					true
+				);
 				break;
 			case "checkoutBranch":
 				if (!offerStashAndCheckout(msg.errors[msg.errors.length - 1], msg.request)) {
 					refreshAndDisplayErrors(
 						msg.errors,
-						"Unable to Checkout Branch" +
-							(msg.pullAfterwards !== null ? " & Pull Changes" : "")
+						ui("Unable to Checkout Branch", "无法检出分支") +
+							(msg.pullAfterwards !== null ? ui(" & Pull Changes", "并拉取更改") : "")
 					);
 				}
 				break;
 			case "checkoutCommit":
 				if (!offerStashAndCheckout(msg.error, msg.request)) {
-					refreshOrDisplayError(msg.error, "Unable to Checkout Commit");
+					refreshOrDisplayError(
+						msg.error,
+						ui("Unable to Checkout Commit", "无法检出提交")
+					);
 				}
 				break;
 			case "cherrypickCommit":
-				refreshAndDisplayErrors(msg.errors, "Unable to Cherry Pick Commit");
+				refreshAndDisplayErrors(
+					msg.errors,
+					ui("Unable to Cherry Pick Commit", "无法拣选提交")
+				);
 				break;
 			case "cleanUntrackedFiles":
-				refreshOrDisplayError(msg.error, "Unable to Clean Untracked Files");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Clean Untracked Files", "无法清理未跟踪文件")
+				);
 				break;
 			case "commitDetails":
 				if (!gitGraph.isCurrentCommitDetailsResponse(msg)) break;
@@ -8383,7 +8759,12 @@ window.addEventListener("load", () => {
 					);
 				} else {
 					gitGraph.closeCommitDetails(true);
-					dialog.showError("Unable to load Commit Details", msg.error, null, null);
+					dialog.showError(
+						ui("Unable to load Commit Details", "无法加载提交详情"),
+						msg.error,
+						null,
+						null
+					);
 				}
 				break;
 			case "compareCommits":
@@ -8399,20 +8780,37 @@ window.addEventListener("load", () => {
 					);
 				} else {
 					gitGraph.closeCommitComparison(true);
-					dialog.showError("Unable to load Commit Comparison", msg.error, null, null);
+					dialog.showError(
+						ui("Unable to load Commit Comparison", "无法加载提交比较"),
+						msg.error,
+						null,
+						null
+					);
 				}
 				break;
 			case "copyFilePath":
-				finishOrDisplayError(msg.error, "Unable to Copy File Path to Clipboard");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Copy File Path to Clipboard", "无法复制文件路径")
+				);
 				break;
 			case "copyToClipboard":
-				finishOrDisplayError(msg.error, "Unable to Copy " + msg.type + " to Clipboard");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Copy ", "无法复制") + msg.type + ui(" to Clipboard", "到剪贴板")
+				);
 				break;
 			case "cherrypickCommits":
-				refreshOrDisplayError(msg.error, "Unable to Cherry Pick Commits");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Cherry Pick Commits", "无法拣选所选提交")
+				);
 				break;
 			case "revertCommits":
-				refreshOrDisplayError(msg.error, "Unable to Revert Commits");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Revert Commits", "无法还原所选提交")
+				);
 				break;
 			case "loadCommitParents":
 				gitGraph.processLoadCommitParentsResponse(msg);
@@ -8421,14 +8819,17 @@ window.addEventListener("load", () => {
 				gitGraph.showCommitNotes(msg.commitHash, msg.notes);
 				break;
 			case "setCommitNotes":
-				finishOrDisplayError(msg.error, "Unable to Save Notes", true);
+				finishOrDisplayError(msg.error, ui("Unable to Save Notes", "无法保存备注"), true);
 				if (msg.error === null) gitGraph.reloadCommitNotes(msg.commitHash);
 				break;
 			case "loadBranchesContainingCommit":
 				gitGraph.showBranchesContainingCommit(msg.commitHash, msg.branches, msg.error);
 				break;
 			case "createFixupCommit":
-				refreshOrDisplayError(msg.error, "Unable to Create Fixup Commit");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Create Fixup Commit", "无法创建修正提交")
+				);
 				break;
 			case "loadOperationInProgress":
 				gitGraph.renderOperationInProgress(msg.repo, msg.operation);
@@ -8436,7 +8837,7 @@ window.addEventListener("load", () => {
 			case "operationAction":
 				refreshOrDisplayError(
 					msg.error,
-					"Unable to " +
+					ui("Unable to ", "无法") +
 						msg.action.charAt(0).toUpperCase() +
 						msg.action.substring(1) +
 						" " +
@@ -8445,43 +8846,56 @@ window.addEventListener("load", () => {
 				);
 				break;
 			case "viewCommitPatch":
-				finishOrDisplayError(msg.error, "Unable to View Patch", true);
+				finishOrDisplayError(msg.error, ui("Unable to View Patch", "无法查看补丁"), true);
 				break;
 			case "browseFilesAtCommit":
-				finishOrDisplayError(msg.error, "Unable to Browse Files at this Commit", true);
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Browse Files at this Commit", "无法浏览此提交的文件"),
+					true
+				);
 				break;
 			case "getMergeBase":
 				gitGraph.selectMergeBase(msg.mergeBase, msg.error);
 				break;
 			case "getCommitMessage":
 				if (msg.error !== null || msg.message === null) {
-					dialog.showError("Unable to Load Commit Message", msg.error, null, null);
+					dialog.showError(
+						ui("Unable to Load Commit Message", "无法加载提交说明"),
+						msg.error,
+						null,
+						null
+					);
 				} else if (msg.purpose === "edit") {
 					gitGraph.showEditCommitMessageDialog(msg.commitHash, msg.message);
 				} else {
 					sendMessage({
 						command: "copyToClipboard",
-						type: "Commit Message",
+						type: ui("Commit Message", "提交说明"),
 						data: msg.message,
 					});
 				}
 				break;
 			case "createArchive":
-				finishOrDisplayError(msg.error, "Unable to Create Archive", true);
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Create Archive", "无法创建归档"),
+					true
+				);
 				break;
 			case "savePatch":
-				finishOrDisplayError(msg.error, "Unable to Save Patch", true);
+				finishOrDisplayError(msg.error, ui("Unable to Save Patch", "无法保存补丁"), true);
 				break;
 			case "applyPatch":
-				refreshOrDisplayError(msg.error, "Unable to Apply Patch");
+				refreshOrDisplayError(msg.error, ui("Unable to Apply Patch", "无法应用补丁"));
 				break;
 			case "createBranch":
-				refreshAndDisplayErrors(msg.errors, "Unable to Create Branch");
+				refreshAndDisplayErrors(msg.errors, ui("Unable to Create Branch", "无法创建分支"));
 				break;
 			case "createPullRequest":
 				finishOrDisplayErrors(
 					msg.errors,
-					"Unable to Create Pull Request",
+					ui("Unable to Create Pull Request", "无法创建拉取请求"),
 					() => {
 						if (msg.push) {
 							gitGraph.refresh(false);
@@ -8497,53 +8911,81 @@ window.addEventListener("load", () => {
 				gitGraph.applyRepoStateUpdate(msg.repo, msg.state);
 				break;
 			case "deleteBranches":
-				refreshAndDisplayErrors(msg.errors, "Unable to Delete Branches");
+				refreshAndDisplayErrors(
+					msg.errors,
+					ui("Unable to Delete Branches", "无法删除分支")
+				);
 				break;
 			case "deleteRemote":
-				refreshOrDisplayError(msg.error, "Unable to Delete Remote", true);
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Delete Remote", "无法删除远程"),
+					true
+				);
 				break;
 			case "deleteRemoteBranch":
-				refreshOrDisplayError(msg.error, "Unable to Delete Remote Branch");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Delete Remote Branch", "无法删除远程分支")
+				);
 				break;
 			case "deleteTag":
-				refreshOrDisplayError(msg.error, "Unable to Delete Tag");
+				refreshOrDisplayError(msg.error, ui("Unable to Delete Tag", "无法删除标签"));
 				break;
 			case "deleteUserDetails":
 				finishOrDisplayErrors(
 					msg.errors,
-					"Unable to Remove Git User Details",
+					ui("Unable to Remove Git User Details", "无法移除 Git 用户信息"),
 					() => gitGraph.requestLoadConfig(),
 					true
 				);
 				break;
 			case "dropCommit":
-				refreshOrDisplayError(msg.error, "Unable to Drop Commit");
+				refreshOrDisplayError(msg.error, ui("Unable to Drop Commit", "无法丢弃提交"));
 				break;
 			case "dropCommits":
-				refreshOrDisplayError(msg.error, "Unable to Drop Commits");
+				refreshOrDisplayError(msg.error, ui("Unable to Drop Commits", "无法丢弃所选提交"));
 				break;
 			case "editCommitMessage":
-				refreshOrDisplayError(msg.error, "Unable to Edit Commit Message");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Edit Commit Message", "无法编辑提交说明")
+				);
 				break;
 			case "dropStash":
-				refreshOrDisplayError(msg.error, "Unable to Drop Stash", false, true);
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Drop Stash", "无法丢弃贮藏"),
+					false,
+					true
+				);
 				break;
 			case "editRemote":
-				refreshOrDisplayError(msg.error, "Unable to Save Changes to Remote", true);
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Save Changes to Remote", "无法保存远程配置"),
+					true
+				);
 				break;
 			case "editUserDetails":
 				finishOrDisplayErrors(
 					msg.errors,
-					"Unable to Save Git User Details",
+					ui("Unable to Save Git User Details", "无法保存 Git 用户信息"),
 					() => gitGraph.requestLoadConfig(),
 					true
 				);
 				break;
 			case "exportRepoConfig":
-				refreshOrDisplayError(msg.error, "Unable to Export Repository Configuration");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Export Repository Configuration", "无法导出仓库配置")
+				);
 				break;
 			case "fetch":
-				refreshOrDisplayError(msg.error, "Unable to Fetch from Remote(s)");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Fetch from Remote(s)", "无法从远程获取")
+				);
 				break;
 			case "fetchAvatar":
 				imageResizer.resize(msg.image, resizedImage => {
@@ -8551,7 +8993,10 @@ window.addEventListener("load", () => {
 				});
 				break;
 			case "fetchIntoLocalBranch":
-				refreshOrDisplayError(msg.error, "Unable to Fetch into Local Branch");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Fetch into Local Branch", "无法获取到本地分支")
+				);
 				break;
 			case "loadCommits":
 				gitGraph.processLoadCommitsResponse(msg);
@@ -8574,47 +9019,83 @@ window.addEventListener("load", () => {
 				);
 				break;
 			case "merge":
-				refreshOrDisplayError(msg.error, "Unable to Merge " + msg.actionOn);
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Merge ", "无法合并") + actionTarget(msg.actionOn)
+				);
 				break;
 			case "openExtensionSettings":
-				finishOrDisplayError(msg.error, "Unable to Open Extension Settings");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Open Extension Settings", "无法打开扩展设置")
+				);
 				break;
 			case "openExternalDirDiff":
-				finishOrDisplayError(msg.error, "Unable to Open External Directory Diff", true);
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Open External Directory Diff", "无法打开外部目录比较"),
+					true
+				);
 				break;
 			case "openExternalFileDiff":
-				finishOrDisplayError(msg.error, "Unable to Open External Diff", true);
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Open External Diff", "无法打开外部比较工具"),
+					true
+				);
 				break;
 			case "openExternalUrl":
-				finishOrDisplayError(msg.error, "Unable to Open External URL");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Open External URL", "无法打开外部链接")
+				);
 				break;
 			case "openFile":
-				finishOrDisplayError(msg.error, "Unable to Open File");
+				gitGraph.finishFileView(msg.requestId, msg.error);
+				finishOrDisplayError(msg.error, ui("Unable to Open File", "无法打开文件"));
 				break;
 			case "openTerminal":
-				finishOrDisplayError(msg.error, "Unable to Open Terminal", true);
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to Open Terminal", "无法打开终端"),
+					true
+				);
 				break;
 			case "popStash":
-				refreshOrDisplayError(msg.error, "Unable to Pop Stash", false, true);
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Pop Stash", "无法弹出贮藏"),
+					false,
+					true
+				);
 				break;
 			case "pruneRemote":
-				refreshOrDisplayError(msg.error, "Unable to Prune Remote");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Prune Remote", "无法清理远程跟踪引用")
+				);
 				break;
 			case "pullBranch":
-				refreshOrDisplayError(msg.error, "Unable to Pull Branch");
+				refreshOrDisplayError(msg.error, ui("Unable to Pull Branch", "无法拉取分支"));
 				break;
 			case "pushBranch":
 				refreshAndDisplayErrors(
 					msg.errors,
-					"Unable to Push Branch",
+					ui("Unable to Push Branch", "无法推送分支"),
 					msg.willUpdateBranchConfig
 				);
 				break;
 			case "pushToCommit":
-				refreshOrDisplayError(msg.error, "Unable to Push to Commit");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Push to Commit", "无法推送到指定提交")
+				);
 				break;
 			case "pushStash":
-				refreshOrDisplayError(msg.error, "Unable to Stash Uncommitted Changes");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Stash Uncommitted Changes", "无法贮藏未提交更改")
+				);
 				break;
 			case "pushTag":
 				if (
@@ -8633,7 +9114,7 @@ window.addEventListener("load", () => {
 						msg.errors[0]!
 					);
 				} else {
-					refreshAndDisplayErrors(msg.errors, "Unable to Push Tag");
+					refreshAndDisplayErrors(msg.errors, ui("Unable to Push Tag", "无法推送标签"));
 				}
 				break;
 			case "rebase":
@@ -8645,7 +9126,8 @@ window.addEventListener("load", () => {
 					}
 				} else {
 					dialog.showError(
-						"Unable to Rebase current branch on " + msg.actionOn,
+						ui("Unable to Rebase current branch on ", "无法将当前分支变基到") +
+							actionTarget(msg.actionOn),
 						msg.error,
 						null,
 						null
@@ -8659,72 +9141,114 @@ window.addEventListener("load", () => {
 				if (msg.error === null) {
 					gitGraph.refresh(false);
 				} else {
-					dialog.showError("Interactive Rebase", msg.error, null, null);
+					dialog.showError(ui("Interactive Rebase", "交互式变基"), msg.error, null, null);
 				}
 				break;
 			case "rebaseOnto":
-				refreshOrDisplayError(msg.error, "Unable to Rebase Commits");
+				refreshOrDisplayError(msg.error, ui("Unable to Rebase Commits", "无法变基"));
 				break;
 			case "refresh":
 				gitGraph.refresh(false);
 				break;
 			case "renameBranch":
-				refreshOrDisplayError(msg.error, "Unable to Rename Branch");
+				refreshOrDisplayError(msg.error, ui("Unable to Rename Branch", "无法重命名分支"));
 				break;
 			case "resetFileToRevision":
-				refreshOrDisplayError(msg.error, "Unable to Reset File to Revision");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Reset File to Revision", "无法恢复文件版本")
+				);
 				break;
 			case "resetToCommit":
-				refreshOrDisplayError(msg.error, "Unable to Reset to Commit");
+				refreshOrDisplayError(msg.error, ui("Unable to Reset to Commit", "无法重置到提交"));
 				break;
 			case "revertCommit":
-				refreshOrDisplayError(msg.error, "Unable to Revert Commit");
+				refreshOrDisplayError(msg.error, ui("Unable to Revert Commit", "无法还原提交"));
 				break;
 			case "undoLastCommit":
-				refreshOrDisplayError(msg.error, "Unable to Reset Last Commit");
+				refreshOrDisplayError(
+					msg.error,
+					ui("Unable to Reset Last Commit", "无法撤销上次提交")
+				);
 				break;
 			case "squashCommits":
-				refreshOrDisplayError(msg.error, "Unable to Squash Commits");
+				refreshOrDisplayError(msg.error, ui("Unable to Squash Commits", "无法压缩提交"));
 				break;
 			case "setGlobalViewState":
-				finishOrDisplayError(msg.error, "Unable to save the Global View State");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to save the Global View State", "无法保存全局视图状态")
+				);
 				break;
 			case "setWorkspaceViewState":
-				finishOrDisplayError(msg.error, "Unable to save the Workspace View State");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to save the Workspace View State", "无法保存工作区视图状态")
+				);
 				break;
 			case "startCodeReview":
 				if (msg.error === null) {
 					gitGraph.startCodeReview(msg.commitHash, msg.compareWithHash, msg.codeReview);
 				} else {
-					dialog.showError("Unable to Start Code Review", msg.error, null, null);
+					dialog.showError(
+						ui("Unable to Start Code Review", "无法开始评审"),
+						msg.error,
+						null,
+						null
+					);
 				}
 				break;
 			case "tagDetails":
 				if (msg.details !== null) {
 					gitGraph.renderTagDetails(msg.tagName, msg.commitHash, msg.details);
 				} else {
-					dialog.showError("Unable to retrieve Tag Details", msg.error, null, null);
+					dialog.showError(
+						ui("Unable to retrieve Tag Details", "无法获取标签详情"),
+						msg.error,
+						null,
+						null
+					);
 				}
 				break;
 			case "updateCodeReview":
 				if (msg.error !== null) {
-					dialog.showError("Unable to update Code Review", msg.error, null, null);
+					dialog.showError(
+						ui("Unable to update Code Review", "无法更新评审进度"),
+						msg.error,
+						null,
+						null
+					);
 				}
 				break;
 			case "viewAllChanges":
-				finishOrDisplayError(msg.error, "Unable to View All Changes", true);
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to View All Changes", "无法查看全部更改"),
+					true
+				);
 				break;
 			case "viewDiff":
-				finishOrDisplayError(msg.error, "Unable to View Diff");
+				gitGraph.finishFileView(msg.requestId, msg.error);
+				finishOrDisplayError(msg.error, ui("Unable to View Diff", "无法查看差异"));
 				break;
 			case "viewDiffWithWorkingFile":
-				finishOrDisplayError(msg.error, "Unable to View Diff with Working File");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to View Diff with Working File", "无法与工作区文件比较")
+				);
 				break;
 			case "viewFileAtRevision":
-				finishOrDisplayError(msg.error, "Unable to View File at Revision");
+				gitGraph.finishFileView(msg.requestId, msg.error);
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to View File at Revision", "无法查看此版本的文件")
+				);
 				break;
 			case "viewScm":
-				finishOrDisplayError(msg.error, "Unable to open the Source Control View");
+				finishOrDisplayError(
+					msg.error,
+					ui("Unable to open the Source Control View", "无法打开源代码管理")
+				);
 				break;
 		}
 	});
@@ -8744,12 +9268,12 @@ window.addEventListener("load", () => {
 		dialog.showConfirmation(
 			'<span class="messageContent">' +
 				escapeHtml(error).replace(/\n/g, "<br>") +
-				"</span><br>Do you want to stash the uncommitted changes (including untracked files), and then checkout?",
-			"Yes, stash & checkout",
+				`</span><br>${ui("Do you want to stash the uncommitted changes (including untracked files), and then checkout?", "要先贮藏未提交更改（包括未跟踪文件），再检出吗？")}`,
+			ui("Yes, stash & checkout", "贮藏并检出"),
 			() => {
 				runAction(
 					Object.assign({}, request, { stashFirst: true }),
-					"Stashing Changes & Checking out"
+					ui("Stashing Changes & Checking out", "正在贮藏更改并检出")
 				);
 			},
 			{ type: TargetType.Repo }
@@ -8764,10 +9288,10 @@ window.addEventListener("load", () => {
 			msg.errors[0].includes("git branch -D")
 		) {
 			dialog.showConfirmation(
-				"The branch <b><i>" +
+				`${ui("The branch ", "分支 ")}<b><i>` +
 					escapeHtml(msg.branchName) +
-					"</i></b> is not fully merged. Would you like to force delete it?",
-				"Yes, force delete branch",
+					`</i></b>${ui(" is not fully merged. Would you like to force delete it?", " 尚未完全合并。确认强制删除？")}`,
+				ui("Yes, force delete branch", "强制删除分支"),
 				() => {
 					runAction(
 						{
@@ -8777,13 +9301,13 @@ window.addEventListener("load", () => {
 							forceDelete: true,
 							deleteOnRemotes: msg.deleteOnRemotes,
 						},
-						"Deleting Branch"
+						ui("Deleting Branch", "正在删除分支")
 					);
 				},
 				{ type: TargetType.Repo }
 			);
 		} else {
-			refreshAndDisplayErrors(msg.errors, "Unable to Delete Branch");
+			refreshAndDisplayErrors(msg.errors, ui("Unable to Delete Branch", "无法删除分支"));
 		}
 	}
 
@@ -8803,32 +9327,38 @@ window.addEventListener("load", () => {
 		const html =
 			'<span class="dialogAlert">' +
 			SVG_ICONS.alert +
-			"Warning: Commit is not on Remote" +
-			(remotesNotContainingCommit.length > 1 ? "s " : " ") +
+			ui("Warning: Commit is not on Remote", "警告：提交不在远程分支上") +
+			(!useChinese && remotesNotContainingCommit.length > 1 ? "s " : " ") +
 			"</span><br>" +
 			'<span class="messageContent">' +
-			'<p style="margin:0 0 6px 0;">The tag <b><i>' +
+			`<p style="margin:0 0 6px 0;">${ui("The tag ", "标签 ")}<b><i>` +
 			escapeHtml(tagName) +
-			"</i></b> is on a commit that isn't on any known branch on the remote" +
-			(remotesNotContainingCommit.length > 1 ? "s" : "") +
+			`</i></b>${ui(" is on a commit that isn't on any known branch on the remote", " 指向的提交不在以下远程的任何已知分支上：")}` +
+			(!useChinese && remotesNotContainingCommit.length > 1 ? "s" : "") +
 			" " +
 			formatCommaSeparatedList(
 				remotesNotContainingCommit.map(remote => "<b><i>" + escapeHtml(remote) + "</i></b>")
 			) +
 			".</p>" +
-			'<p style="margin:0;">Would you like to proceed to push the tag to the remote' +
-			(remotes.length > 1 ? "s" : "") +
+			`<p style="margin:0;">${ui("Would you like to proceed to push the tag to the remote", "仍要将标签推送到远程 ")}` +
+			(!useChinese && remotes.length > 1 ? "s" : "") +
 			" " +
 			formatCommaSeparatedList(
 				remotes.map(remote => "<b><i>" + escapeHtml(remote) + "</i></b>")
 			) +
-			" anyway?</p>" +
+			`${ui(" anyway?", " 吗？")}</p>` +
 			"</span>";
 
 		dialog.showForm(
 			html,
-			[{ type: DialogInputType.Checkbox, name: "Always Proceed", value: false }],
-			"Proceed to Push",
+			[
+				{
+					type: DialogInputType.Checkbox,
+					name: ui("Always Proceed", "始终继续"),
+					value: false,
+				},
+			],
+			ui("Proceed to Push", "继续推送"),
 			values => {
 				if (<boolean>values[0]) {
 					updateGlobalViewState("pushTagSkipRemoteCheck", true);
@@ -8843,11 +9373,11 @@ window.addEventListener("load", () => {
 						skipRemoteCheck: true,
 						force: force,
 					},
-					"Pushing Tag"
+					ui("Pushing Tag", "正在推送标签")
 				);
 			},
 			{ type: TargetType.Repo },
-			"Cancel",
+			ui("Cancel", "取消"),
 			null,
 			true
 		);
@@ -9219,10 +9749,10 @@ function generateFileTreeLeafHtml(
 			(leaf.reviewed ? "" : " " + CLASS_PENDING_REVIEW) +
 			'" title="' +
 			(diffPossible
-				? "Click to View Diff"
-				: "Unable to View Diff" +
+				? ui("Click to View Diff", "点击查看差异")
+				: ui("Unable to View Diff", "无法查看差异") +
 					(fileTreeFile.type !== GG.GitFileStatus.Deleted
-						? " (this is a binary file)"
+						? ui(" (this is a binary file)", "（二进制文件）")
 						: "")) +
 			" • " +
 			changeTypeMessage +
@@ -9254,33 +9784,33 @@ function generateFileTreeLeafHtml(
 			textFile
 				? '<span class="fileTreeFileAddDel">(<span class="fileTreeFileAdd" title="' +
 					fileTreeFile.additions +
-					" addition" +
-					(fileTreeFile.additions !== 1 ? "s" : "") +
+					ui(" addition", "行新增") +
+					(!useChinese && fileTreeFile.additions !== 1 ? "s" : "") +
 					'">+' +
 					fileTreeFile.additions +
 					'</span>|<span class="fileTreeFileDel" title="' +
 					fileTreeFile.deletions +
-					" deletion" +
-					(fileTreeFile.deletions !== 1 ? "s" : "") +
+					ui(" deletion", "行删除") +
+					(!useChinese && fileTreeFile.deletions !== 1 ? "s" : "") +
 					'">-' +
 					fileTreeFile.deletions +
 					"</span>)</span>"
 				: "") +
 			(fileTreeFile.newFilePath === lastViewedFile
-				? '<span id="cdvLastFileViewed" title="Last File Viewed">' +
+				? `<span id="cdvLastFileViewed" title="${ui("Last File Viewed", "上次查看的文件")}">` +
 					SVG_ICONS.eyeOpen +
 					"</span>"
 				: "") +
-			'<span class="copyGitFile fileTreeFileAction" title="Copy Absolute File Path to Clipboard">' +
+			`<span class="copyGitFile fileTreeFileAction" title="${ui("Copy Absolute File Path to Clipboard", "复制绝对路径")}">` +
 			SVG_ICONS.copy +
 			"</span>" +
 			(fileTreeFile.type !== GG.GitFileStatus.Deleted
 				? (diffPossible && !isUncommitted
-						? '<span class="viewGitFileAtRevision fileTreeFileAction" title="View File at this Revision">' +
+						? `<span class="viewGitFileAtRevision fileTreeFileAction" title="${ui("View File at this Revision", "查看此版本的文件")}">` +
 							SVG_ICONS.commit +
 							"</span>"
 						: "") +
-					'<span class="openGitFile fileTreeFileAction" title="Open File">' +
+					`<span class="openGitFile fileTreeFileAction" title="${ui("Open File", "打开文件")}">` +
 					SVG_ICONS.openFile +
 					"</span>"
 				: "") +
@@ -9292,7 +9822,7 @@ function generateFileTreeLeafHtml(
 			encodedName +
 			'"><span class="fileTreeRepo" data-path="' +
 			encodeURIComponent(leaf.path) +
-			'" title="Click to View Repository"><span class="fileTreeRepoIcon">' +
+			`" title="${ui("Click to View Repository", "点击查看仓库")}"><span class="fileTreeRepoIcon">` +
 			SVG_ICONS.closedFolder +
 			"</span>" +
 			escapedName +
@@ -9644,20 +10174,20 @@ function generateFileChangesStatsHtml(fileChanges: ReadonlyArray<GG.GitFileChang
 	}
 	return (
 		fileChanges.length +
-		" file" +
-		(fileChanges.length !== 1 ? "s" : "") +
+		ui(" file", " 个文件") +
+		(!useChinese && fileChanges.length !== 1 ? "s" : "") +
 		", " +
 		'<span class="fileTreeFileAdd" title="' +
 		additions +
-		" addition" +
-		(additions !== 1 ? "s" : "") +
+		ui(" addition", "行新增") +
+		(!useChinese && additions !== 1 ? "s" : "") +
 		'">+' +
 		additions +
 		"</span> " +
 		'<span class="fileTreeFileDel" title="' +
 		deletions +
-		" deletion" +
-		(deletions !== 1 ? "s" : "") +
+		ui(" deletion", "行删除") +
+		(!useChinese && deletions !== 1 ? "s" : "") +
 		'">-' +
 		deletions +
 		"</span>"
@@ -9754,7 +10284,7 @@ function isDroppedStash(selector: string) {
  * @param selector The selector of the stash.
  */
 function getStashName(selector: string) {
-	return isDroppedStash(selector) ? "dropped stash" : selector.substring(5);
+	return isDroppedStash(selector) ? ui("dropped stash", "已丢弃的贮藏") : selector.substring(5);
 }
 
 function getRepoDropdownOptions(repos: Readonly<GG.GitRepoSet>) {
@@ -9868,14 +10398,22 @@ function getRepoDropdownOptions(repos: Readonly<GG.GitRepoSet>) {
 	return options;
 }
 
+function actionTarget(target: GG.MergeActionOn | GG.RebaseActionOn, lower = false) {
+	if (!useChinese) return lower ? target.toLowerCase() : target;
+	if (target === GG.MergeActionOn.RemoteTrackingBranch) return "远程跟踪分支";
+	return target === GG.MergeActionOn.Commit ? "提交" : "分支";
+}
+
 function runAction(msg: GG.RequestMessage, action: string) {
 	dialog.showActionRunning(action);
 	sendMessage(msg);
 }
 
 // The hooks skipped by "No Verify" when merging or pulling: a merge commit and the commit of a squash merge run different hooks
-const NO_VERIFY_MERGE_INFO =
-	"Skip the pre-merge-commit and commit-msg hooks of the merge commit, or the pre-commit and commit-msg hooks of the squashed commit (--no-verify).";
+const NO_VERIFY_MERGE_INFO = ui(
+	"Skip the pre-merge-commit and commit-msg hooks of the merge commit, or the pre-commit and commit-msg hooks of the squashed commit (--no-verify).",
+	"跳过合并提交的 pre-merge-commit 和 commit-msg 钩子，或压缩提交的 pre-commit 和 commit-msg 钩子 (--no-verify)。"
+);
 
 /**
  * Get the "No Verify" checkbox of a dialog, which is unchecked by default (there is no Extension Setting for it).
@@ -9883,7 +10421,12 @@ const NO_VERIFY_MERGE_INFO =
  * @returns The dialog input.
  */
 function getNoVerifyInput(info: string): DialogInput {
-	return { type: DialogInputType.Checkbox, name: "No Verify", value: false, info: info };
+	return {
+		type: DialogInputType.Checkbox,
+		name: ui("No Verify", "跳过钩子"),
+		value: false,
+		info: info,
+	};
 }
 
 function getBranchLabels(heads: ReadonlyArray<string>, remotes: ReadonlyArray<GG.GitCommitRemote>) {
@@ -9930,9 +10473,9 @@ function generateSignatureHtml(signature: GG.GitSignature) {
 		'" title="' +
 		GIT_SIGNATURE_STATUS_DESCRIPTIONS[signature.status] +
 		":" +
-		" Signed by " +
+		ui(" Signed by ", "签名人：") +
 		escapeHtml(signature.signer !== "" ? signature.signer : "<Unknown>") +
-		" (GPG Key Id: " +
+		ui(" (GPG Key Id: ", "（GPG 密钥 ID：") +
 		escapeHtml(signature.key !== "" ? signature.key : "<Unknown>") +
 		')">' +
 		(signature.status === GG.GitSignatureStatus.GoodAndValid

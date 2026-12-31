@@ -80,20 +80,25 @@ class Dropdown {
 
 		this.filterInput = filterElem.appendChild(document.createElement("input"));
 		this.filterInput.className = "dropdownFilterInput";
-		this.filterInput.placeholder = "Filter " + dropdownType + "...";
+		this.filterInput.placeholder = ui("Filter ", "筛选") + dropdownType + "...";
 		this.filterInput.title =
-			"Use * as a wildcard. Up / Down to move, Enter to select" +
+			ui(
+				"Use * as a wildcard. Up / Down to move, Enter to select.",
+				"支持 * 通配符，↑ ↓ 移动，回车选择。"
+			) +
 			(multipleAllowed
-				? " (Enter without moving selects all matching " + dropdownType + ")"
-				: "") +
-			".";
+				? ui(
+						" Press Enter without moving to select all matches.",
+						"不移动直接回车选中全部匹配项。"
+					)
+				: "");
 
 		this.optionsElem = this.menuElem.appendChild(document.createElement("div"));
 		this.optionsElem.className = "dropdownOptions";
 
 		this.noResultsElem = this.menuElem.appendChild(document.createElement("div"));
 		this.noResultsElem.className = "dropdownNoResults";
-		this.noResultsElem.innerHTML = "No results found.";
+		this.noResultsElem.innerHTML = ui("No results found.", "无匹配项");
 
 		this.currentValueElem = this.elem.appendChild(document.createElement("div"));
 		this.currentValueElem.className = "dropdownCurrentValue";
@@ -257,6 +262,9 @@ class Dropdown {
 		this.focusMovedByKeys = false;
 		this.applyFilter();
 		this.elem.classList.add("dropdownOpen");
+		this.menuElem.style.left = "0";
+		const overflow = this.menuElem.getBoundingClientRect().right - window.innerWidth + 6;
+		if (overflow > 0) this.menuElem.style.left = -overflow + "px";
 		this.filterInput.focus();
 	}
 
@@ -490,7 +498,8 @@ class Dropdown {
 
 		this.filterInput.style.display = "none";
 		this.noResultsElem.style.display = "none";
-		this.menuElem.style.cssText = "left:0; overflow-y:auto; max-height:297px;"; // Max height for the dropdown is [filter (31px) + 9.5 * dropdown item (28px) = 297px]
+		this.menuElem.style.overflowY = "auto";
+		this.menuElem.style.maxHeight = "297px"; // Max height for the dropdown is [filter (31px) + 9.5 * dropdown item (28px) = 297px]
 		if (this.dropdownVisible) this.applyFilter();
 	}
 

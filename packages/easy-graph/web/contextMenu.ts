@@ -98,12 +98,12 @@ class ContextMenu {
 			actions = [
 				[
 					{
-						title: "Copy Selected Text",
+						title: ui("Copy Selected Text", "复制选中文本"),
 						visible: true,
 						onClick: () =>
 							sendMessage({
 								command: "copyToClipboard",
-								type: "Selected Text",
+								type: ui("Selected Text", "选中文本"),
 								data: selectedText,
 							}),
 					},

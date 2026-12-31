@@ -270,6 +270,70 @@ describe("图谱可达性", () => {
 	});
 });
 
+describe("提交图语言", () => {
+	it.each([
+		["en", "Show All", "Tag: "],
+		["zh-CN", "全部", "标签："],
+	])("%s 只翻译界面，不改变同名分支和标签的值", (lang, all, tag) => {
+		const { GitGraphView } = loadWebviewFunctions(["GitGraphView"], lang);
+		const view = Object.assign(Object.create(GitGraphView.prototype), {
+			gitBranches: ["Show All"],
+			gitTags: ["All"],
+			config: { customBranchGlobPatterns: [] },
+		});
+		const options = view.getBranchOptions(true);
+		expect(options[0]).toEqual({ name: all, value: "" });
+		expect(options).toContainEqual({ name: "Show All", value: "Show All" });
+		expect(options.at(-1)).toMatchObject({ name: tag + "All", value: "refs/tags/All" });
+	});
+});
+
+describe("提交详情", () => {
+	it("查看全部更改使用当前比较方向, 单提交保留根提交信息", () => {
+		const view = Object.assign(Object.create(web.GitGraphView.prototype), {
+			currentRepo: "/repo",
+			commits: [
+				{ hash: "new", parents: ["old"] },
+				{ hash: "old", parents: [] },
+			],
+			commitLookup: { new: 0, old: 1 },
+			expandedCommit: { commitHash: "new", compareWithHash: "old", compareReversed: true },
+		});
+		expect(view.getCdvViewAllChangesRequest(view.expandedCommit)).toMatchObject({
+			command: "viewAllChanges",
+			fromHash: "new",
+			toHash: "old",
+		});
+		expect(
+			view.getCdvViewAllChangesRequest({ commitHash: "old", compareWithHash: null })
+		).toMatchObject({ command: "viewAllChanges", hasParents: false });
+	});
+
+	it("只有当前评审中成功打开的文件计入进度, 忽略失败和上一轮的回执", () => {
+		const { GitGraphView, document } = loadWebviewFunctions(["GitGraphView", "document"]);
+		const rows = ["a", "b"].map(changePath => change(changePath));
+		const review = { remainingFiles: ["a", "b"] };
+		const expandedCommit = { fileChanges: rows, codeReview: review };
+		const marked: string[] = [];
+		Object.assign(document, { querySelector: () => ({}) });
+		const view = Object.assign(Object.create(GitGraphView.prototype), {
+			expandedCommit,
+			pendingFileViews: new Map(),
+			fileViewRequestId: 0,
+			cdvUpdateFileState: (file: GitFileChange) => marked.push(file.newFilePath),
+		});
+		const first = view.trackFileView(rows[0], review);
+		const second = view.trackFileView(rows[1], review);
+		const stale = view.trackFileView(rows[0], review);
+		view.finishFileView(second, null);
+		view.finishFileView(first, "Unable to open");
+		expandedCommit.codeReview = { ...review };
+		view.finishFileView(stale, null);
+		expect(marked).toEqual(["b"]);
+		expect(view.pendingFileViews.size).toBe(0);
+	});
+});
+
 describe("Webview 请求代次", () => {
 	it("旧加载错误不会清空正在加载的图谱", () => {
 		const view = Object.assign(Object.create(web.GitGraphView.prototype), {

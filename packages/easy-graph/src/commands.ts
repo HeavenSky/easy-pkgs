@@ -81,6 +81,7 @@ export class CommandManager extends Disposable {
 		this.registerCommand("easy-graph.view", arg => this.view(arg));
 		this.registerCommand("easy-graph.viewInEditor", arg => this.viewInEditor(arg));
 		this.registerCommand("easy-graph.viewInPanel", arg => this.viewInPanel(arg));
+		this.registerCommand("easy-graph.manageRepositories", () => this.manageRepositories());
 		this.registerCommand("easy-graph.addGitRepository", () => this.addGitRepository());
 		this.registerCommand("easy-graph.removeGitRepository", () => this.removeGitRepository());
 		this.registerCommand("easy-graph.switchRepository", () => this.switchRepository());
@@ -248,108 +249,196 @@ export class CommandManager extends Disposable {
 		return null;
 	}
 
-	/**
-	 * The method run when the `easy-graph.addGitRepository` command is invoked.
-	 */
-	private addGitRepository() {
-		if (this.gitExecutable === null) {
-			showUnableToFindGitMessage();
-			return;
-		}
+	private manageRepositories() {
+		if (this.gitExecutable === null) return showUnableToFindGitMessage();
+		type Row = vscode.QuickPickItem & { path: string; disabled: boolean };
+		const picker = vscode.window.createQuickPick<Row>();
+		const add = {
+			iconPath: new vscode.ThemeIcon("add"),
+			tooltip: vscode.l10n.t("Add folders from this workspace"),
+		};
+		const enable = {
+			iconPath: new vscode.ThemeIcon("eye"),
+			tooltip: vscode.l10n.t("Enable and restore settings"),
+		};
+		const disable = {
+			iconPath: new vscode.ThemeIcon("eye-closed"),
+			tooltip: vscode.l10n.t("Disable: keep settings and skip future scans"),
+		};
+		const remove = {
+			iconPath: new vscode.ThemeIcon("remove"),
+			tooltip: vscode.l10n.t(
+				"Remove: forget settings, allow rediscovery. No files are deleted."
+			),
+		};
+		const scan = {
+			iconPath: new vscode.ThemeIcon("refresh"),
+			tooltip: vscode.l10n.t("Re-scan Workspace"),
+		};
+		picker.canSelectMany = true;
+		picker.ignoreFocusOut = true;
+		picker.keepScrollPosition = true;
+		picker.matchOnDescription = true;
+		picker.placeholder = vscode.l10n.t(
+			"Filter by name or path. Select rows and use the toolbar. Enter closes."
+		);
+		picker.buttons = [add, enable, disable, remove, scan];
 
-		vscode.window
-			.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false })
-			.then(
-				uris => {
-					if (uris && uris.length > 0) {
-						let path = getPathFromUri(uris[0]);
-						if (isPathInWorkspace(path)) {
-							this.repoManager.registerRepo(path, false).then(status => {
-								if (status.error === null) {
-									showInformationMessage(
-										vscode.l10n.t(
-											'The repository "{0}" was added to Easy Graph.',
-											status.root!
-										)
-									);
-								} else {
-									showErrorMessage(
-										vscode.l10n.t(
-											"{0} Therefore it could not be added to Easy Graph.",
-											status.error!
-										)
-									);
-								}
-							});
-						} else {
-							showErrorMessage(
-								vscode.l10n.t(
-									'The folder "{0}" is not within the opened Visual Studio Code workspace, and therefore could not be added to Easy Graph.',
-									path
-								)
-							);
-						}
-					}
-				},
-				() => {}
+		const refresh = () => {
+			const active = this.repoManager.getRepos();
+			const disabled = this.repoManager.getDisabledRepos();
+			const repos = { ...active, ...disabled };
+			picker.title = vscode.l10n.t(
+				"Manage Repositories: {0} enabled, {1} disabled",
+				Object.keys(active).length,
+				Object.keys(disabled).length
 			);
+			picker.items = getSortedRepositoryPaths(repos, getConfig().repoDropdownOrder).map(
+				path => ({
+					label: repos[path].name || getRepoName(path),
+					description: path,
+					path,
+					disabled: !!disabled[path],
+					iconPath: new vscode.ThemeIcon(disabled[path] ? "eye-closed" : "repo"),
+					buttons: [disabled[path] ? enable : disable, remove],
+				})
+			);
+			picker.selectedItems = [];
+		};
+
+		let closed = false;
+		const run = async (button: vscode.QuickInputButton, rows: readonly Row[]) => {
+			if (picker.busy || closed) return;
+			if (button !== add && button !== scan && !rows.length) {
+				showInformationMessage(vscode.l10n.t("Select at least one repository."));
+				return;
+			}
+			picker.busy = true;
+			picker.enabled = false;
+			try {
+				if (button === add) {
+					await this.addGitRepository();
+				} else if (button === scan) {
+					if (!(await this.repoManager.searchWorkspaceForRepos()))
+						showInformationMessage(vscode.l10n.t("No new repositories found."));
+				} else if (button === enable) {
+					const paths = rows.filter(row => row.disabled).map(row => row.path);
+					if (paths.length) await this.registerRepositories(paths, true);
+				} else if (button === disable || button === remove) {
+					this.repoManager.hideRepos(
+						rows.map(row => row.path),
+						button === disable ? "disable" : "remove"
+					);
+				}
+			} catch {
+				showErrorMessage(
+					vscode.l10n.t("Unable to update repositories. Check the folders and try again.")
+				);
+			} finally {
+				if (!closed) {
+					picker.enabled = true;
+					picker.busy = false;
+					refresh();
+				}
+			}
+		};
+		picker.onDidTriggerButton(button => run(button, picker.selectedItems));
+		picker.onDidTriggerItemButton(({ button, item }) => run(button, [item]));
+		picker.onDidAccept(() => picker.hide());
+		picker.onDidHide(() => {
+			closed = true;
+			picker.dispose();
+		});
+		refresh();
+		picker.show();
 	}
 
-	/**
-	 * The method run when the `easy-graph.removeGitRepository` command is invoked.
-	 */
-	private removeGitRepository() {
-		if (this.gitExecutable === null) {
-			showUnableToFindGitMessage();
-			return;
+	private async addGitRepository() {
+		if (this.gitExecutable === null) return showUnableToFindGitMessage();
+		const uris = await vscode.window
+			.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: true })
+			.then(
+				value => value,
+				() => undefined
+			);
+		if (!uris?.length) return;
+
+		const valid: string[] = [],
+			outside: string[] = [];
+		for (const uri of uris) {
+			const path = getPathFromUri(uri);
+			(isPathInWorkspace(path) ? valid : outside).push(path);
 		}
+		if (outside.length > 0) {
+			showErrorMessage(
+				vscode.l10n.t(
+					'The folder "{0}" is not within the opened Visual Studio Code workspace, and therefore could not be added to Easy Graph.',
+					outside.join('", "')
+				)
+			);
+		}
+		if (valid.length > 1) return this.registerRepositories(valid, false);
+		if (valid.length === 0) return;
+		const status = await this.repoManager.registerRepo(valid[0], false);
+		if (status.error !== null) {
+			showErrorMessage(
+				vscode.l10n.t("{0} Therefore it could not be added to Easy Graph.", status.error)
+			);
+		} else {
+			showInformationMessage(
+				vscode.l10n.t('The repository "{0}" was added to Easy Graph.', status.root!)
+			);
+		}
+	}
 
-		const repos = this.repoManager.getRepos();
-		const items: vscode.QuickPickItem[] = getSortedRepositoryPaths(
-			repos,
-			getConfig().repoDropdownOrder
-		).map(path => ({ label: repos[path].name || getRepoName(path), description: path }));
+	private async registerRepositories(paths: string[], enableOnly: boolean) {
+		const { added, errors } = await this.repoManager.registerRepos(paths, enableOnly);
+		const result = vscode.l10n.t("Repositories added or enabled: {0}.", added);
+		if (errors.length > 0) showErrorMessage([result, ...errors].join("\n"));
+		else showInformationMessage(result);
+	}
 
-		vscode.window
+	private async removeGitRepository() {
+		if (this.gitExecutable === null) return showUnableToFindGitMessage();
+		const disabled = this.repoManager.getDisabledRepos();
+		const repos = { ...this.repoManager.getRepos(), ...disabled };
+		const items = getSortedRepositoryPaths(repos, getConfig().repoDropdownOrder).map(path => ({
+			label: repos[path].name || getRepoName(path),
+			description: path,
+			...(disabled[path] ? { detail: vscode.l10n.t("Disabled") } : {}),
+		}));
+		const selected = await vscode.window
 			.showQuickPick(items, {
 				placeHolder: vscode.l10n.t("Select the repositories to remove from Easy Graph:"),
 				canPickMany: true,
+				matchOnDescription: true,
 			})
 			.then(
-				selected => {
-					if (!selected) return;
-					const removed: string[] = [];
-					selected.forEach(item => {
-						if (item.description === undefined) return;
-						if (this.repoManager.ignoreRepo(item.description)) {
-							removed.push(item.label);
-						} else {
-							showErrorMessage(
-								vscode.l10n.t(
-									'The repository "{0}" is not known to Easy Graph.',
-									item.label
-								)
-							);
-						}
-					});
-					if (removed.length === 1) {
-						showInformationMessage(
-							vscode.l10n.t(
-								'The repository "{0}" was removed from Easy Graph.',
-								removed[0]
-							)
-						);
-					} else if (removed.length > 1) {
-						showInformationMessage(
-							vscode.l10n.t(
-								"The repositories {0} were removed from Easy Graph.",
-								'"' + removed.join('", "') + '"'
-							)
-						);
-					}
-				},
-				() => {}
+				value => value,
+				() => undefined
 			);
+		if (!selected?.length) return;
+		const paths = selected.map(item => item.description);
+		const changed = this.repoManager.hideRepos(paths, "remove");
+		for (const item of selected) {
+			if (!changed.has(item.description)) {
+				showErrorMessage(
+					vscode.l10n.t('The repository "{0}" is not known to Easy Graph.', item.label)
+				);
+			}
+		}
+		if (changed.size === 0) return;
+		const removed = selected
+			.filter(item => changed.has(item.description))
+			.map(item => item.label);
+		showInformationMessage(
+			removed.length === 1
+				? vscode.l10n.t('The repository "{0}" was removed from Easy Graph.', removed[0])
+				: vscode.l10n.t(
+						"The repositories {0} were removed from Easy Graph.",
+						'"' + removed.join('", "') + '"'
+					)
+		);
 	}
 
 	/**
@@ -607,7 +696,9 @@ export class CommandManager extends Disposable {
 	private endSpecificWorkspaceCodeReview() {
 		const codeReviews = this.extensionState.getCodeReviews();
 		if (Object.keys(codeReviews).length === 0) {
-			showErrorMessage("There are no Code Reviews in progress within the current workspace.");
+			showErrorMessage(
+				vscode.l10n.t("There are no Code Reviews in progress within the current workspace.")
+			);
 			return;
 		}
 
@@ -655,7 +746,9 @@ export class CommandManager extends Disposable {
 	private resumeWorkspaceCodeReview() {
 		const codeReviews = this.extensionState.getCodeReviews();
 		if (Object.keys(codeReviews).length === 0) {
-			showErrorMessage("There are no Code Reviews in progress within the current workspace.");
+			showErrorMessage(
+				vscode.l10n.t("There are no Code Reviews in progress within the current workspace.")
+			);
 			return;
 		}
 
@@ -1157,7 +1250,7 @@ export class CommandManager extends Disposable {
 					commitSubjects[fetchCommits[i].repo] = {};
 				}
 				commitSubjects[fetchCommits[i].repo][fetchCommits[i].commitHash] =
-					subject !== null ? subject : "<Unknown Commit Subject>";
+					subject !== null ? subject : vscode.l10n.t("<Unknown Commit Subject>");
 			});
 
 			return enrichedCodeReviews

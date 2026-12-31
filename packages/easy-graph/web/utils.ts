@@ -1,3 +1,9 @@
+const useChinese = document.documentElement?.lang === "zh-CN";
+
+function ui(english: string, chinese: string) {
+	return useChinese ? chinese : english;
+}
+
 /* Constants */
 const VSCODE_API = acquireVsCodeApi();
 
@@ -64,11 +70,13 @@ const SVG_ICONS = {
 		'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M 2,3 V 4.5 H 4 V 3 Z M 5.5,3 V 4.5 H 14 V 3 Z M 4,7 V 8.5 H 6 V 7 Z M 7.5,7 V 8.5 H 16 V 7 Z M 6,11 v 1.5 H 8 V 11 Z m 3.5,0 v 1.5 H 18 V 11 Z M 4,15 v 1.5 H 6 V 15 Z m 3.5,0 v 1.5 H 16 V 15 Z"/></svg>',
 	inconclusive:
 		'<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 13 13"><path fill-rule="evenodd" d="M 6.5,0 C 2.91,0 0,2.91 0,6.5 0,10.09 2.91,13 6.5,13 10.09,13 13,10.09 13,6.5 13,2.91 10.09,0 6.5,0 Z m 0.03,2.35 v 0 c 0.47,0 0.88,0.05 1.24,0.14 0.36,0.1 0.67,0.23 0.93,0.41 0.24,0.18 0.43,0.4 0.58,0.67 0.14,0.27 0.2,0.58 0.2,0.93 0,0.23 0,0.45 -0.09,0.63 C 9.3,5.31 9.14,5.49 9.05,5.62 8.91,5.79 8.9,5.82 8.7,6.02 8.53,6.2 8.35,6.36 8.15,6.5 8.03,6.6 7.94,6.7 7.85,6.79 7.77,6.88 7.7,6.97 7.65,7.08 7.6,7.18 7.56,7.29 7.53,7.4 7.5,7.52 7.5,7.54 7.5,7.67 H 5.75 c 0,-0.23 0,-0.33 0.03,-0.51 C 5.81,6.96 5.86,6.78 5.93,6.61 5.99,6.46 6.08,6.31 6.2,6.16 6.32,6.02 6.44,5.89 6.64,5.76 6.93,5.56 7.02,5.44 7.15,5.21 7.28,4.98 7.36,4.81 7.36,4.58 7.36,4.29 7.3,4.1 7.15,3.96 7.01,3.82 6.82,3.76 6.53,3.76 6.43,3.76 6.33,3.78 6.21,3.81 6.09,3.84 6.03,3.9 5.94,3.98 5.86,4.05 5.79,4.1 5.73,4.19 5.66,4.27 5.63,4.38 5.64,4.49 H 3.52 C 3.52,4.09 3.66,3.9 3.81,3.61 3.96,3.32 4.18,3.07 4.44,2.89 4.71,2.71 5.02,2.58 5.38,2.49 5.75,2.4 6.14,2.35 6.53,2.35 Z M 6.14,8.72 H 7.2 c 0.3,0 0.53,0.24 0.53,0.53 v 1.07 0 c 0,0.3 -0.23,0.53 -0.53,0.53 H 6.14 c -0.29,0 -0.53,-0.24 -0.53,-0.53 V 9.25 c 0,-0.3 0.25,-0.53 0.53,-0.53 z"/></svg>',
-	linkExternal:
-		'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M3,3L3,17L17,17L17,13L15.5,13L15.5,15.5L4.5,15.5L4.5,4.5L7,4.5L7,3L3,3z M10,3L10,4.5L14.4,4.5L9.3,9.7L10.3,10.7L15.5,5.6L15.5,10L17,10L17,3L10,3z"/></svg>',
+	manageRepos:
+		'<svg viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M3 1h9a1 1 0 0 1 1 1v5h-1.4V2.4H3a.6.6 0 0 0-.6.6v7a2.5 2.5 0 0 1 1-.2H7v1.4H3.4a1 1 0 1 0 0 2H4V12h2v3.6l-1-.7-1 .7v-1H3.4A2.4 2.4 0 0 1 1 12.2V3a2 2 0 0 1 2-2zM4 4h1.4v1.4H4zm0 2.4h1.4v1.4H4zM8 8h7v1.4H8zm0 2.8h7v1.4H8zm0 2.8h7V15H8z"/></svg>',
+	viewAllChanges:
+		'<svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M1 3h18v14H1zM2.5 4.5v11h6.75v-11zm8.25 0v11h6.75v-11z"/><path d="M3.5 9.25h4.75v1.5H3.5zm8.25 0h1.625V7.5h1.5v1.75H16.5v1.5h-1.625v1.75h-1.5v-1.75H11.75z"/></svg>',
 	passed: '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 13 13"><path fill-rule="evenodd" d="M 6.5,0 A 6.5,6.5 0 0 0 0,6.5 6.5,6.5 0 0 0 6.5,13 6.5,6.5 0 0 0 13,6.5 6.5,6.5 0 0 0 6.5,0 Z M 9.64,2.95 11.2,4.5 5.02,10.68 C 3.92,9.57 2.81,8.46 1.7,7.35 L 3.26,5.8 5.02,7.57 Z"/></svg>',
 	plus: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path fill-rule="evenodd" d="M6,2V6H2v2h4v4H8V8h4V6H8V2Z"/></svg>',
-	review: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill-rule="evenodd" d="m4,4.7 -4,7.3 4,7.3 2.5,0 -4,-7.3 4,-7.3zM11.5,6C9,5.5 6.6,7.1 6.1,9.6c-0.5,2.6 1.1,5 3.6,5.5 1,0.2 1.8,0.1 2.7,-0.3l2.5,3.3c0.1,0.1 0.3,0.2 0.5,0.3 0.2,0 0.4,0 0.6,-0.1 0.3,-0.2 0.4,-0.4 0.4,-0.6 0,-0.2 0,-0.4 -0.1,-0.6 0,-0.2 -2.4,-3.3 -2.4,-3.3 0.7,-0.6 1,-1.5 1.3,-2.4C15.7,8.9 14,6.5 11.5,6zm8.5,-1.3 -2.5,0 4,7.3 -4.2,7.3 2.5,0L24,12zm-8.8,3c1.6,0.3 2.6,1.8 2.3,3.4 -0.3,1.6 -1.8,2.6 -3.4,2.3C8.5,13 7.4,11.6 7.8,10 8,8.4 9.6,7.3 11.2,7.7z"/></svg>',
+	review: '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M2 2h16v16H2zM3.5 3.5v13h13v-13z"/><path d="M5 10l1.2-1.2 2.5 2.5 5-5 1.2 1.2-6.2 6.2z"/></svg>',
 
 	// The SVG icons below are from  https://github.com/microsoft/vscode-icons
 	collapseAll:
@@ -84,20 +92,20 @@ const SVG_ICONS = {
 };
 
 const GIT_FILE_CHANGE_TYPES = {
-	A: "Added",
-	M: "Modified",
-	D: "Deleted",
-	R: "Renamed",
-	U: "Untracked",
+	A: ui("Added", "新增"),
+	M: ui("Modified", "修改"),
+	D: ui("Deleted", "删除"),
+	R: ui("Renamed", "重命名"),
+	U: ui("Untracked", "未跟踪"),
 };
 const GIT_SIGNATURE_STATUS_DESCRIPTIONS = {
-	G: "Valid Signature",
-	U: "Good Signature with Unknown Validity",
-	X: "Good Signature that has Expired",
-	Y: "Good Signature made by an Expired Key",
-	R: "Good Signature made by a Revoked Key",
-	E: "Signature could not be checked",
-	B: "Bad Signature",
+	G: ui("Valid Signature", "签名有效"),
+	U: ui("Good Signature with Unknown Validity", "签名正确，可信度未知"),
+	X: ui("Good Signature that has Expired", "签名已过期"),
+	Y: ui("Good Signature made by an Expired Key", "签名密钥已过期"),
+	R: ui("Good Signature made by a Revoked Key", "签名密钥已撤销"),
+	E: ui("Signature could not be checked", "无法验证签名"),
+	B: ui("Bad Signature", "签名无效"),
 };
 // The length of abbreviated commit hashes until the effective `core.abbrev` of the repository is loaded
 const DEFAULT_ABBREV_LENGTH = 7;
@@ -137,13 +145,15 @@ const DISPLAY_OPTION_FIRST_PARENT = "firstParent";
 const SCOPE_OPTION_ALL: GG.RepoScopeOption = "all";
 const REPO_SCOPES: ReadonlyArray<GG.RepoScope> = ["local", "remote", "reflog", "dangling"]; // The scopes offered in the Scope dropdown, in display order
 const REPO_SCOPE_NAMES: { readonly [scope in GG.RepoScope]: string } = {
-	local: "Local",
-	remote: "Remote",
-	reflog: "Reflog",
-	dangling: "Dangling",
+	local: ui("Local", "本地"),
+	remote: ui("Remote", "远程"),
+	reflog: ui("Reflog", "引用日志"),
+	dangling: ui("Dangling", "悬空"),
 };
-const DANGLING_COMMIT_TITLE =
-	'Dangling: this commit isn\'t reachable from any branch, tag, stash or HEAD. Create a branch or tag on it to keep it, "git gc" eventually removes it.';
+const DANGLING_COMMIT_TITLE = ui(
+	'Dangling: this commit isn\'t reachable from any branch, tag, stash or HEAD. Create a branch or tag on it to keep it, "git gc" eventually removes it.',
+	"悬空提交：分支、标签、暂存记录和 HEAD 均无法到达此提交。请创建分支或标签保留它，否则 git gc 最终会将其清理。"
+);
 
 const COLUMN_HIDDEN = -100;
 const COLUMN_AUTO = -101;
@@ -156,7 +166,6 @@ const CLASS_BRANCH_LABELS_ALIGNED_TO_GRAPH = "branchLabelsAlignedToGraph";
 const CLASS_COMMIT_DETAILS_OPEN = "commitDetailsOpen";
 const CLASS_COMMIT_SELECTED = "inSelection";
 const CLASS_DISABLED = "disabled";
-const CLASS_ENABLED = "enabled";
 const CLASS_FETCH_SUPPORTED = "fetchSupported";
 const CLASS_FILTERED_OUT = "filteredOut";
 const CLASS_FOCUSSED = "focussed";
@@ -376,6 +385,7 @@ function unescapeHtml(str: string) {
  * @returns A formatted comma separated string (e.g. "A, B & C").
  */
 function formatCommaSeparatedList(items: string[]) {
+	if (useChinese) return items.join("、");
 	let str = "";
 	for (let i = 0; i < items.length; i++) {
 		str += (i > 0 ? (i < items.length - 1 ? ", " : " & ") : "") + items[i];
@@ -391,9 +401,10 @@ function formatCommaSeparatedList(items: string[]) {
 function formatShortDate(unixTimestamp: number) {
 	const date = new Date(unixTimestamp * 1000),
 		format = initialState.config.dateFormat;
-	let dateStr = format.iso
-		? date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate())
-		: date.getDate() + " " + MONTHS[date.getMonth()] + " " + date.getFullYear();
+	let dateStr =
+		format.iso || useChinese
+			? date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate())
+			: date.getDate() + " " + MONTHS[date.getMonth()] + " " + date.getFullYear();
 	let hourMinsStr = pad2(date.getHours()) + ":" + pad2(date.getMinutes());
 	let formatted;
 
@@ -407,28 +418,28 @@ function formatShortDate(unixTimestamp: number) {
 		let diff = Math.round(new Date().getTime() / 1000) - unixTimestamp,
 			unit;
 		if (diff < 60) {
-			unit = "second";
+			unit = ui("second", "秒");
 		} else if (diff < 3600) {
-			unit = "minute";
+			unit = ui("minute", "分钟");
 			diff /= 60;
 		} else if (diff < 86400) {
-			unit = "hour";
+			unit = ui("hour", "小时");
 			diff /= 3600;
 		} else if (diff < 604800) {
-			unit = "day";
+			unit = ui("day", "天");
 			diff /= 86400;
 		} else if (diff < 2629800) {
-			unit = "week";
+			unit = ui("week", "周");
 			diff /= 604800;
 		} else if (diff < 31557600) {
-			unit = "month";
+			unit = ui("month", "个月");
 			diff /= 2629800;
 		} else {
-			unit = "year";
+			unit = ui("year", "年");
 			diff /= 31557600;
 		}
 		diff = Math.round(diff);
-		formatted = diff + " " + unit + (diff !== 1 ? "s" : "") + " ago";
+		formatted = diff + " " + unit + (!useChinese && diff !== 1 ? "s" : "") + ui(" ago", "前");
 	}
 	return {
 		title: dateStr + " " + hourMinsStr + ":" + pad2(date.getSeconds()),
@@ -454,7 +465,7 @@ function formatCustomDate(date: Date, format: string) {
 				case "YY":
 					return String(pad2(date.getFullYear() % 100));
 				case "MMM":
-					return MONTHS[date.getMonth()];
+					return useChinese ? date.getMonth() + 1 + "月" : MONTHS[date.getMonth()];
 				case "MM":
 					return String(pad2(date.getMonth() + 1));
 				case "M":
@@ -464,6 +475,7 @@ function formatCustomDate(date: Date, format: string) {
 				case "D":
 					return date.getDate().toString();
 				case "ddd":
+					if (useChinese) return "周" + "日一二三四五六"[date.getDay()];
 					return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getDay()];
 				case "HH":
 					return String(pad2(date.getHours()));
@@ -478,7 +490,7 @@ function formatCustomDate(date: Date, format: string) {
 				case "ss":
 					return String(pad2(date.getSeconds()));
 				default:
-					return date.getHours() < 12 ? "AM" : "PM";
+					return date.getHours() < 12 ? ui("AM", "上午") : ui("PM", "下午");
 			}
 		}
 	);
@@ -516,7 +528,9 @@ function formatLongDate(unixTimestamp: number) {
 			timezone
 		);
 	} else {
-		return date.toString();
+		return useChinese
+			? date.toLocaleString("zh-CN", { timeZoneName: "short" })
+			: date.toString();
 	}
 }
 

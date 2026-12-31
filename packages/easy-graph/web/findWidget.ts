@@ -36,8 +36,7 @@ class FindWidget {
 		this.view = view;
 		this.widgetElem = document.createElement("div");
 		this.widgetElem.className = "findWidget";
-		this.widgetElem.innerHTML =
-			'<input id="findInput" type="text" placeholder="Find (text or commit hash)" disabled/><span id="findCaseSensitive" class="findModifier" title="Match Case">Aa</span><span id="findWholeWord" class="findModifier" title="Match Whole Word"><u>ab</u></span><span id="findRegex" class="findModifier" title="Use Regular Expression">.*</span><span id="findPosition"></span><span id="findFilterMessages" title="Find only searches the loaded commits. Click to filter the commits by this message text instead, which searches the entire history.">Search all</span><span id="findPrev" title="Previous match (Shift+Enter)"></span><span id="findNext" title="Next match (Enter)"></span><span id="findOpenCdv" title="Open the Commit Details View for the current match"></span><span id="findClose" title="Close (Escape)"></span>';
+		this.widgetElem.innerHTML = `<input id="findInput" type="text" placeholder="${ui("Find (text or commit hash)", "查找文本或提交哈希")}" disabled/><span id="findCaseSensitive" class="findModifier" title="${ui("Match Case", "区分大小写")}">Aa</span><span id="findWholeWord" class="findModifier" title="${ui("Match Whole Word", "全字匹配")}"><u>ab</u></span><span id="findRegex" class="findModifier" title="${ui("Use Regular Expression", "正则表达式")}">.*</span><span id="findPosition"></span><span id="findFilterMessages" title="${ui("Find only searches the loaded commits. Click to filter the commits by this message text instead, which searches the entire history.", "查找仅搜索已加载的提交。点击可在全部历史中筛选包含此文本的提交说明。")}">${ui("Search all", "搜索全部")}</span><span id="findPrev" title="${ui("Previous match (Shift+Enter)", "上一个 (Shift+Enter)")}"></span><span id="findNext" title="${ui("Next match (Enter)", "下一个 (Enter)")}"></span><span id="findOpenCdv" title="${ui("Open the Commit Details View for the current match", "打开当前匹配项的提交详情")}"></span><span id="findClose" title="${ui("Close (Escape)", "关闭 (Esc)")}"></span>`;
 		document.body.appendChild(this.widgetElem);
 
 		this.inputElem = <HTMLInputElement>document.getElementById("findInput")!;
@@ -400,7 +399,10 @@ class FindWidget {
 				if (zeroLengthMatch) {
 					this.widgetElem.setAttribute(
 						ATTR_ERROR,
-						"Cannot use a regular expression which has zero length matches"
+						ui(
+							"Cannot use a regular expression which has zero length matches",
+							"正则表达式不能匹配空字符串"
+						)
 					);
 					this.clearMatches();
 					this.matches = [];
@@ -475,8 +477,8 @@ class FindWidget {
 		}
 		this.positionElem.innerHTML =
 			this.matches.length > 0
-				? this.position + 1 + " of " + this.matches.length
-				: "No Results";
+				? this.position + 1 + ui(" of ", " / ") + this.matches.length
+				: ui("No Results", "无结果");
 		this.filterMessagesElem.style.display =
 			this.matches.length === 0 &&
 			this.text.trim() !== "" &&

@@ -150,8 +150,12 @@ export interface GitTagDetails {
 
 /* Git Repo State */
 
-export interface CodeReview {
-	id: string;
+export interface CodeReviewRef {
+	readonly id: string;
+	readonly sessionId?: string; // 旧版工作区保存的评审没有此字段.
+}
+
+export interface CodeReview extends CodeReviewRef {
 	lastActive: number;
 	lastViewedFile: string | null;
 	remainingFiles: string[];
@@ -1172,15 +1176,22 @@ export interface ResponseOpenExternalUrl extends ResponseWithErrorInfo {
 	readonly command: "openExternalUrl";
 }
 
-export interface RequestOpenFile extends RepoRequest {
+interface FileViewRequest extends RepoRequest {
+	readonly requestId: string;
+	readonly review: CodeReviewRef | null;
+}
+
+interface FileViewResponse extends ResponseWithErrorInfo {
+	readonly requestId: string;
+}
+
+export interface RequestOpenFile extends FileViewRequest {
 	readonly command: "openFile";
-	readonly requestId: number;
 	readonly hash: string;
 	readonly filePath: string;
 }
-export interface ResponseOpenFile extends ResponseWithErrorInfo {
+export interface ResponseOpenFile extends FileViewResponse {
 	readonly command: "openFile";
-	readonly requestId: number;
 }
 
 export interface RequestOpenTerminal extends RepoRequest {
@@ -1611,29 +1622,40 @@ export interface ResponseTagDetails extends ResponseWithErrorInfo {
 	readonly details: GitTagDetails | null;
 }
 
-export interface RequestUpdateCodeReview extends RepoRequest {
-	readonly command: "updateCodeReview";
-	readonly id: string;
+export interface RequestSyncCodeReview extends RepoRequest {
+	readonly command: "syncCodeReview";
+	readonly review: CodeReviewRef;
+}
+
+export interface ResponseCodeReviewProgress extends BaseMessage {
+	readonly command: "codeReviewProgress";
+	readonly repo: string;
+	readonly review: CodeReviewRef;
 	readonly remainingFiles: string[];
 	readonly lastViewedFile: string | null;
+}
+
+export interface RequestUpdateCodeReview extends RepoRequest {
+	readonly command: "updateCodeReview";
+	readonly review: CodeReviewRef;
+	readonly filePath: string;
+	readonly reviewed: boolean;
 }
 
 export interface ResponseUpdateCodeReview extends ResponseWithErrorInfo {
 	readonly command: "updateCodeReview";
 }
 
-export interface RequestViewDiff extends RepoRequest {
+export interface RequestViewDiff extends FileViewRequest {
 	readonly command: "viewDiff";
-	readonly requestId: number;
 	readonly fromHash: string;
 	readonly toHash: string;
 	readonly oldFilePath: string;
 	readonly newFilePath: string;
 	readonly type: GitFileStatus;
 }
-export interface ResponseViewDiff extends ResponseWithErrorInfo {
+export interface ResponseViewDiff extends FileViewResponse {
 	readonly command: "viewDiff";
-	readonly requestId: number;
 }
 
 export interface RequestViewAllChanges extends RepoRequest {
@@ -1648,24 +1670,22 @@ export interface ResponseViewAllChanges extends ResponseWithErrorInfo {
 	readonly command: "viewAllChanges";
 }
 
-export interface RequestViewDiffWithWorkingFile extends RepoRequest {
+export interface RequestViewDiffWithWorkingFile extends FileViewRequest {
 	readonly command: "viewDiffWithWorkingFile";
 	readonly hash: string;
 	readonly filePath: string;
 }
-export interface ResponseViewDiffWithWorkingFile extends ResponseWithErrorInfo {
+export interface ResponseViewDiffWithWorkingFile extends FileViewResponse {
 	readonly command: "viewDiffWithWorkingFile";
 }
 
-export interface RequestViewFileAtRevision extends RepoRequest {
+export interface RequestViewFileAtRevision extends FileViewRequest {
 	readonly command: "viewFileAtRevision";
-	readonly requestId: number;
 	readonly hash: string;
 	readonly filePath: string;
 }
-export interface ResponseViewFileAtRevision extends ResponseWithErrorInfo {
+export interface ResponseViewFileAtRevision extends FileViewResponse {
 	readonly command: "viewFileAtRevision";
-	readonly requestId: number;
 }
 
 export interface RequestViewScm extends BaseMessage {
@@ -1764,6 +1784,7 @@ export type RequestMessage =
 	| RequestShowErrorDialog
 	| RequestStartCodeReview
 	| RequestTagDetails
+	| RequestSyncCodeReview
 	| RequestUpdateCodeReview
 	| RequestViewAllChanges
 	| RequestViewDiff
@@ -1852,6 +1873,7 @@ export type ResponseMessage =
 	| ResponseSquashCommits
 	| ResponseStartCodeReview
 	| ResponseTagDetails
+	| ResponseCodeReviewProgress
 	| ResponseUpdateCodeReview
 	| ResponseViewAllChanges
 	| ResponseViewDiff

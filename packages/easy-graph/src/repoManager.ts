@@ -153,7 +153,9 @@ export class RepoManager extends Disposable {
 					this.repoSearchExclude = null;
 				}
 				if (event.affectsConfiguration("easy-graph.repositories")) {
-					this.addConfiguredRepos();
+					this.addConfiguredRepos().then(changed => {
+						if (changed) this.sendRepos();
+					});
 				}
 			}),
 
@@ -218,10 +220,8 @@ export class RepoManager extends Disposable {
 			this.sendRepos();
 		}
 		this.checkReposForNewConfig();
-		await this.checkReposForNewSubmodules();
 		await this.searchWorkspaceForRepos();
 		this.startWatchingFolders();
-		await this.addConfiguredRepos();
 	}
 
 	/**
@@ -243,7 +243,7 @@ export class RepoManager extends Disposable {
 			if (this.isKnownRepo(root)) continue;
 			if (await this.addRepo(root)) changes = true;
 		}
-		if (changes) this.sendRepos();
+		return changes;
 	}
 
 	/**
@@ -317,10 +317,18 @@ export class RepoManager extends Disposable {
 		} else {
 			const saved = this.disabledRepos[root];
 			if (saved) {
+				const disabled = { ...this.disabledRepos };
+				delete disabled[root];
+				const error = await this.persistMembership(
+					{ ...this.repos, [root]: saved },
+					disabled
+				);
+				if (error) return { root: null, error };
 				delete this.disabledRepos[root];
-				this.extensionState.setIgnoredRepos(Object.keys(this.disabledRepos));
 			}
-			await this.addRepo(root, saved);
+			if (!(await this.addRepo(root, saved))) {
+				return { root: null, error: vscode.l10n.t("Unable to save the repository list.") };
+			}
 			return { root, error: null };
 		}
 	}
@@ -329,29 +337,53 @@ export class RepoManager extends Disposable {
 		return { ...this.disabledRepos };
 	}
 
-	public hideRepos(paths: string[], action: "disable" | "remove") {
+	public async hideRepos(paths: string[], action: "disable" | "remove") {
 		const changed = new Set<string>();
+		const active = { ...this.repos };
+		const disabled = { ...this.disabledRepos };
 		for (const repo of paths) {
 			if (action === "disable") {
-				if (!this.isKnownRepo(repo)) continue;
-				this.disabledRepos[repo] = this.repos[repo];
+				if (!active[repo]) continue;
+				disabled[repo] = active[repo];
 			} else {
-				if (!this.isKnownRepo(repo) && !this.disabledRepos[repo]) continue;
-				delete this.disabledRepos[repo];
+				if (!active[repo] && !disabled[repo]) continue;
+				delete disabled[repo];
 			}
-			delete this.repos[repo];
+			delete active[repo];
 			changed.add(repo);
 		}
-		if (changed.size > 0) {
-			this.extensionState.setIgnoredRepos(Object.keys(this.disabledRepos));
-			this.saveRepos();
-			this.sendRepos();
+		if (changed.size === 0) return changed;
+		const error = await this.persistMembership(active, disabled);
+		if (error) {
+			showErrorMessage(error);
+			return null;
 		}
+		for (const repo of changed) {
+			if (disabled[repo]) this.disabledRepos[repo] = disabled[repo];
+			else delete this.disabledRepos[repo];
+			delete this.repos[repo];
+		}
+		this.sendRepos();
 		return changed;
 	}
 
-	private saveRepos() {
-		this.extensionState.saveRepos({ ...this.disabledRepos, ...this.repos });
+	private async persistMembership(active: GitRepoSet, disabled: GitRepoSet) {
+		const error = await this.extensionState.saveRepos({ ...disabled, ...active });
+		if (error) return error;
+
+		const ignoredError = await this.extensionState.setIgnoredRepos(Object.keys(disabled));
+		if (ignoredError) {
+			// 两个工作区键分开写入, 第二次失败时恢复原列表, 避免重启后丢失被移除的仓库设置.
+			await this.saveRepos();
+			return ignoredError;
+		}
+		return null;
+	}
+
+	private async saveRepos() {
+		const error = await this.extensionState.saveRepos({ ...this.disabledRepos, ...this.repos });
+		if (error) showErrorMessage(error);
+		return error;
 	}
 
 	/**
@@ -449,7 +481,10 @@ export class RepoManager extends Disposable {
 		} else {
 			this.repos[repo] = saved ?? { ...DEFAULT_REPO_STATE };
 			this.updateReposWorkspaceFolderIndex(repo);
-			this.saveRepos();
+			if (!saved && (await this.saveRepos())) {
+				delete this.repos[repo];
+				return false;
+			}
 			this.logger.log("Added new repo: " + repo);
 			await this.checkRepoForNewConfig(repo, !saved);
 			await this.searchRepoForSubmodules(repo);
@@ -601,15 +636,15 @@ export class RepoManager extends Disposable {
 	/* Repo Searching */
 
 	/**
-	 * Search all of the current workspace folders for new repositories (and add them).
+	 * 启动和手动扫描共用子模块、工作区目录和显式配置路径的发现流程。
 	 * @returns TRUE => At least one repository was added, FALSE => No repositories were added.
 	 */
 	public async searchWorkspaceForRepos() {
 		this.logger.log("Searching workspace for new repos ...");
 		const startedAt = new Date().getTime();
 		this.repoSearchExclude = null; // Reload the exclude patterns, as "files.exclude" may have changed
-		let rootFolders = vscode.workspace.workspaceFolders,
-			changes = false;
+		const rootFolders = vscode.workspace.workspaceFolders;
+		let changes = await this.checkReposForNewSubmodules();
 		if (typeof rootFolders !== "undefined") {
 			for (let i = 0; i < rootFolders.length; i++) {
 				if (
@@ -621,6 +656,7 @@ export class RepoManager extends Disposable {
 					changes = true;
 			}
 		}
+		if (await this.addConfiguredRepos()) changes = true;
 		this.logger.log("Completed searching workspace for new repos");
 		this.logger.log(
 			"Searching workspace for new repos took " + (new Date().getTime() - startedAt) + "ms"
@@ -718,7 +754,7 @@ export class RepoManager extends Disposable {
 		for (let i = 0; i < repoPaths.length; i++) {
 			if (await this.searchRepoForSubmodules(repoPaths[i])) changes = true;
 		}
-		if (changes) this.sendRepos();
+		return changes;
 	}
 
 	/**

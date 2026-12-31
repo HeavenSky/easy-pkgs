@@ -347,6 +347,85 @@ describe("GitGraphPanelView", () => {
 			expect(newWebviewView.messages).toStrictEqual([{ command: "refresh" }]);
 		});
 
+		it("打开文件后即使原页面已销毁, 也保存进度供恢复, 不向新页面投递旧回执", async () => {
+			const repo = "/repo";
+			const review = { id: "abc", sessionId: "current" };
+			const data = {
+				sessionId: "current",
+				lastActive: 0,
+				remainingFiles: ["a", "b"],
+				lastViewedFile: null as string | null,
+			};
+			vi.spyOn(extensionState, "getCodeReviews").mockReturnValue({ [repo]: { abc: data } });
+			const save = vi
+				.spyOn(extensionState, "updateCodeReview")
+				.mockImplementationOnce(async (_repo, _id, remaining, last) => {
+					data.remainingFiles = remaining;
+					data.lastViewedFile = last;
+					return null;
+				});
+			const old = new FakeWebviewView();
+			const next = new FakeWebviewView();
+			let finish!: (value: null) => void;
+			const opening = new Promise<null>(resolve => {
+				finish = resolve;
+			});
+			vi.spyOn(utils, "openFile").mockReturnValueOnce(opening);
+			panelView.resolveWebviewView(<any>old);
+			old.receive({
+				command: "openFile",
+				repo,
+				requestId: "old",
+				review,
+				hash: "abc",
+				filePath: "a",
+			});
+			old.dispose();
+			panelView.resolveWebviewView(<any>next);
+			finish(null);
+			await waitForExpect(() => expect(save).toHaveBeenCalledWith(repo, "abc", ["b"], "a"));
+			expect(next.messages.some(msg => msg.command === "openFile")).toBe(false);
+			next.receive({ command: "syncCodeReview", repo, review });
+			expect(next.messages.at(-1)).toEqual({
+				command: "codeReviewProgress",
+				repo,
+				review,
+				remainingFiles: ["b"],
+				lastViewedFile: "a",
+			});
+		});
+
+		it("工作区比较成功只更新位置, 失败和已结束评审的迟到结果不写入", async () => {
+			const repo = "/repo";
+			const review = { id: "abc", sessionId: "current" };
+			const data = {
+				sessionId: "current",
+				lastActive: 0,
+				remainingFiles: ["a"],
+				lastViewedFile: null,
+			};
+			vi.spyOn(extensionState, "getCodeReviews").mockReturnValue({ [repo]: { abc: data } });
+			const save = vi.spyOn(extensionState, "updateCodeReview").mockResolvedValue(null);
+			vi.spyOn(utils, "viewDiffWithWorkingFile")
+				.mockResolvedValueOnce("failed")
+				.mockResolvedValue(null);
+			const page = new FakeWebviewView();
+			panelView.resolveWebviewView(<any>page);
+			const request = {
+				command: "viewDiffWithWorkingFile" as const,
+				repo,
+				review,
+				hash: "abc",
+				filePath: "a",
+			};
+			page.receive({ ...request, requestId: "failed" });
+			page.receive({ ...request, requestId: "old", review: { ...review, sessionId: "old" } });
+			await waitForExpect(() => expect(page.messages).toHaveLength(2));
+			expect(save).not.toHaveBeenCalled();
+			page.receive({ ...request, requestId: "success" });
+			await waitForExpect(() => expect(save).toHaveBeenCalledWith(repo, "abc", ["a"], "a"));
+		});
+
 		it("Should drop the response to a request that was pending when the Webview View was disposed", async () => {
 			// Setup
 			const webviewView = new FakeWebviewView();

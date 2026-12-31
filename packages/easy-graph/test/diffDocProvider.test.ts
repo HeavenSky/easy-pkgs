@@ -16,7 +16,7 @@ import {
 } from "../src/diffDocProvider";
 import { Logger } from "../src/logger";
 import { GitFileStatus } from "../src/types";
-import { GitExecutable, INDEX, UNCOMMITTED } from "../src/utils";
+import { GitExecutable, INDEX, UNCOMMITTED, viewDiff, viewFileAtRevision } from "../src/utils";
 import { EventEmitter } from "../src/utils/event";
 
 let onDidChangeConfiguration: EventEmitter<ConfigurationChangeEvent>;
@@ -226,30 +226,31 @@ describe("DiffDocProvider", () => {
 		diffDocProvider.dispose();
 	});
 
-	it("Should display an error message if an error occurred when fetching the file contents from the DataSource, and return an empty document", async () => {
-		// Setup
-		const uri = encodeDiffDocUri(
-			"/repo",
-			"path/to/file.txt",
-			"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
-			GitFileStatus.Modified,
-			DiffSide.New
+	it("历史内容读取失败必须传到单文件和 Diff 请求，不能打开空白编辑器", async () => {
+		const provider = new DiffDocProvider(dataSource);
+		const uri = encodeDiffDocUri("/repo", "a", "abc", GitFileStatus.Modified, DiffSide.New);
+		const read = vi.spyOn(dataSource, "getCommitFile").mockRejectedValue("error-message");
+		vscode.workspace.openTextDocument.mockImplementation((uri: vscode.Uri) =>
+			provider.provideTextDocumentContent(uri)
 		);
-		vi.spyOn(dataSource, "getCommitFile").mockRejectedValueOnce("error-message");
-		vscode.window.showErrorMessage.mockResolvedValue(null);
-
-		// Run
-		const diffDocProvider = new DiffDocProvider(dataSource);
-		const docContents = await diffDocProvider.provideTextDocumentContent(uri);
-
-		// Assert
-		expect(docContents).toBe("");
-		expect(vscode.window.showErrorMessage).toBeCalledWith(
-			"Unable to retrieve file: error-message"
-		);
-
-		// Teardown
-		diffDocProvider.dispose();
+		try {
+			await expect(provider.provideTextDocumentContent(uri)).rejects.toThrow(
+				"Unable to retrieve file: error-message"
+			);
+			expect(await viewFileAtRevision("/repo", "abc", "a")).not.toBeNull();
+			expect(
+				await viewDiff("/repo", "abc", "abc", "a", "a", GitFileStatus.Added)
+			).not.toBeNull();
+			expect(vscode.commands.executeCommand).not.toHaveBeenCalled();
+			read.mockResolvedValueOnce("");
+			vscode.commands.executeCommand.mockResolvedValueOnce(undefined);
+			expect(await viewDiff("/repo", "abc", "abc", "a", "a", GitFileStatus.Added)).toBeNull();
+			expect(vscode.commands.executeCommand).toHaveBeenCalledOnce();
+		} finally {
+			read.mockReset();
+			vscode.workspace.openTextDocument.mockReset();
+			provider.dispose();
+		}
 	});
 });
 

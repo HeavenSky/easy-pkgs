@@ -442,6 +442,7 @@ describe("CommandManager", () => {
 				root: null,
 				error: 'The folder "/path/to/folder" is not a Git repository.',
 			});
+			vscode.window.showErrorMessage.mockResolvedValueOnce(null);
 
 			// Run
 			vscode.commands.executeCommand("easy-graph.view", {
@@ -970,6 +971,7 @@ describe("CommandManager", () => {
 			spyOnGetRepos
 				.mockReturnValueOnce({})
 				.mockReturnValueOnce(repos)
+				.mockReturnValueOnce({ ...repos, "/c/demo": mockRepoState() })
 				.mockReturnValueOnce(repos);
 			vi.spyOn(repoManager, "getDisabledRepos")
 				.mockReturnValueOnce(repos)
@@ -977,8 +979,15 @@ describe("CommandManager", () => {
 			const register = vi
 				.spyOn(repoManager, "registerRepos")
 				.mockResolvedValueOnce({ added: 2, errors: [] });
-			const hide = vi.spyOn(repoManager, "hideRepos").mockReturnValue(new Set([paths[0]]));
+			const hide = vi.spyOn(repoManager, "hideRepos").mockResolvedValue(new Set([paths[0]]));
+			const dispose = vi.fn();
+			const subscribe = vi.fn((_listener: (event: any) => void) => ({ dispose }));
+			Object.defineProperty(repoManager, "onDidChangeRepos", {
+				get: () => subscribe,
+				configurable: true,
+			});
 			const picker = {
+				dispose: vi.fn(),
 				items: [] as { path: string; buttons: unknown[] }[],
 				selectedItems: [] as unknown[],
 				buttons: [] as unknown[],
@@ -996,9 +1005,16 @@ describe("CommandManager", () => {
 			picker.selectedItems = picker.items;
 			await picker.onDidTriggerButton.mock.calls[0][0](picker.buttons[1]);
 			expect(register).toHaveBeenCalledWith(paths, true);
+			picker.selectedItems = [picker.items[0]];
+			subscribe.mock.calls[0][0]({});
+			expect(picker.items.map(row => row.path)).toEqual([...paths, "/c/demo"]);
+			expect(picker.selectedItems).toEqual([picker.items[0]]);
 			const item = picker.items[0];
 			await picker.onDidTriggerItemButton.mock.calls[0][0]({ item, button: item.buttons[0] });
 			expect(hide).toHaveBeenCalledWith([paths[0]], "disable");
+			picker.onDidHide.mock.calls[0][0]();
+			expect(dispose).toHaveBeenCalledOnce();
+			expect(picker.dispose).toHaveBeenCalledOnce();
 			expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
 		});
 

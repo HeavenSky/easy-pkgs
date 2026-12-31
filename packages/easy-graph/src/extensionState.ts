@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import * as fs from "fs";
 import * as vscode from "vscode";
 import { Avatar, AvatarCache } from "./avatarManager";
@@ -71,6 +72,7 @@ const DEFAULT_GIT_GRAPH_VIEW_WORKSPACE_STATE: GitGraphViewWorkspaceState = {
 };
 
 export interface CodeReviewData {
+	readonly sessionId?: string;
 	lastActive: number;
 	lastViewedFile: string | null;
 	remainingFiles: string[];
@@ -160,7 +162,7 @@ export class ExtensionState extends Disposable {
 	 * @param gitRepoSet The set of repositories.
 	 */
 	public saveRepos(gitRepoSet: GitRepoSet) {
-		this.updateWorkspaceState(REPO_STATES, gitRepoSet);
+		return this.updateWorkspaceState(REPO_STATES, gitRepoSet);
 	}
 
 	/**
@@ -368,6 +370,7 @@ export class ExtensionState extends Disposable {
 		let reviews = this.getCodeReviews();
 		if (typeof reviews[repo] === "undefined") reviews[repo] = {};
 		reviews[repo][id] = {
+			sessionId: randomUUID(),
 			lastActive: new Date().getTime(),
 			lastViewedFile: lastViewedFile,
 			remainingFiles: files,

@@ -80,6 +80,7 @@
 	"Disable: keep settings and skip future scans": "禁用：保留设置，后续扫描跳过",
 	"Remove: forget settings, allow rediscovery. No files are deleted.": "移除：清除视图设置，允许重新扫描。不删除磁盘文件。",
 	"Filter by name or path. Select rows and use the toolbar. Enter closes.": "按名称或路径筛选，勾选后用右上角按钮批量操作。回车关闭。",
+	"Unable to save the repository list.": "无法保存仓库列表，请稍后重试。",
 	"Select at least one repository.": "请至少勾选一个仓库。",
 	"Unable to update repositories. Check the folders and try again.": "无法更新仓库，请检查目录后重试。",
 	"There are no Code Reviews in progress within the current workspace.": "当前工作区没有进行中的代码评审。",

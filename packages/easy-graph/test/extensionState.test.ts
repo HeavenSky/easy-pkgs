@@ -1174,6 +1174,7 @@ describe("ExtensionState", () => {
 			expect(extensionContext.workspaceState.update).toHaveBeenCalledWith("codeReviews", {
 				"/path/to/repo": {
 					a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2: {
+						sessionId: expect.any(String),
 						lastActive: 1587559258000,
 						lastViewedFile: "file1.txt",
 						remainingFiles: ["file2.txt", "file3.txt"],
@@ -1183,6 +1184,7 @@ describe("ExtensionState", () => {
 			expect(result).toStrictEqual({
 				codeReview: {
 					id: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+					sessionId: expect.any(String),
 					lastActive: 1587559258000,
 					lastViewedFile: "file1.txt",
 					remainingFiles: ["file2.txt", "file3.txt"],
@@ -1222,6 +1224,7 @@ describe("ExtensionState", () => {
 						remainingFiles: ["file2.txt", "file3.txt"],
 					},
 					"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b": {
+						sessionId: expect.any(String),
 						lastActive: 1587559258000,
 						lastViewedFile: "file4.txt",
 						remainingFiles: ["file5.txt", "file6.txt"],
@@ -1231,6 +1234,7 @@ describe("ExtensionState", () => {
 			expect(result).toStrictEqual({
 				codeReview: {
 					id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+					sessionId: expect.any(String),
 					lastActive: 1587559258000,
 					lastViewedFile: "file4.txt",
 					remainingFiles: ["file5.txt", "file6.txt"],

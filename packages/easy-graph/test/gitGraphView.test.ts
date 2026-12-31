@@ -4187,7 +4187,8 @@ describe("GitGraphView", () => {
 				// Run
 				onDidReceiveMessage({
 					command: "openFile",
-					requestId: 7,
+					requestId: "file-7",
+					review: null,
 					repo: "/path/to/repo",
 					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					filePath: "file.txt",
@@ -4202,7 +4203,7 @@ describe("GitGraphView", () => {
 						dataSource
 					);
 					expect(messages).toStrictEqual([
-						{ command: "openFile", requestId: 7, error: openFileResolvedValue },
+						{ command: "openFile", requestId: "file-7", error: openFileResolvedValue },
 					]);
 				});
 			});
@@ -4863,31 +4864,41 @@ describe("GitGraphView", () => {
 		});
 
 		describe("updateCodeReview", () => {
-			it("Should update a code review", async () => {
-				// Setup
-				const updateCodeReviewResolvedValue = null;
-				const spyOnUpdateCodeReview = vi.spyOn(extensionState, "updateCodeReview");
-				spyOnUpdateCodeReview.mockResolvedValueOnce(updateCodeReviewResolvedValue);
-
-				// Run
+			it("手动标记只更新目标文件, 以宿主的剩余清单为准", async () => {
+				const review = { id: "abc", sessionId: "current" };
+				const data = {
+					lastActive: 0,
+					sessionId: "current",
+					remainingFiles: ["a", "b"],
+					lastViewedFile: "a",
+				};
+				vi.spyOn(extensionState, "getCodeReviews").mockReturnValue({
+					"/repo": { abc: data },
+				});
+				const update = vi
+					.spyOn(extensionState, "updateCodeReview")
+					.mockImplementationOnce(async (_repo, _id, files) => {
+						data.remainingFiles = files;
+						return null;
+					});
 				onDidReceiveMessage({
 					command: "updateCodeReview",
-					repo: "/path/to/repo",
-					id: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
-					remainingFiles: ["file2.txt", "file3.txt"],
-					lastViewedFile: "file1.txt",
+					repo: "/repo",
+					review,
+					filePath: "a",
+					reviewed: true,
 				});
-
-				// Assert
 				await waitForExpect(() => {
-					expect(spyOnUpdateCodeReview).toHaveBeenCalledWith(
-						"/path/to/repo",
-						"1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
-						["file2.txt", "file3.txt"],
-						"file1.txt"
-					);
+					expect(update).toHaveBeenCalledWith("/repo", "abc", ["b"], "a");
 					expect(messages).toStrictEqual([
-						{ command: "updateCodeReview", error: updateCodeReviewResolvedValue },
+						{
+							command: "codeReviewProgress",
+							repo: "/repo",
+							review,
+							remainingFiles: ["b"],
+							lastViewedFile: "a",
+						},
+						{ command: "updateCodeReview", error: null },
 					]);
 				});
 			});
@@ -4903,7 +4914,8 @@ describe("GitGraphView", () => {
 				// Run
 				onDidReceiveMessage({
 					command: "viewDiff",
-					requestId: 7,
+					requestId: "file-7",
+					review: null,
 					repo: "/path/to/repo",
 					fromHash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					toHash: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
@@ -4924,7 +4936,7 @@ describe("GitGraphView", () => {
 						dataSource
 					);
 					expect(messages).toStrictEqual([
-						{ command: "viewDiff", requestId: 7, error: viewDiffResolvedValue },
+						{ command: "viewDiff", requestId: "file-7", error: viewDiffResolvedValue },
 					]);
 				});
 			});
@@ -4942,6 +4954,8 @@ describe("GitGraphView", () => {
 				// Run
 				onDidReceiveMessage({
 					command: "viewDiffWithWorkingFile",
+					requestId: "file-7",
+					review: null,
 					repo: "/path/to/repo",
 					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					filePath: "file.txt",
@@ -4958,6 +4972,7 @@ describe("GitGraphView", () => {
 					expect(messages).toStrictEqual([
 						{
 							command: "viewDiffWithWorkingFile",
+							requestId: "file-7",
 							error: viewDiffWithWorkingFileResolvedValue,
 						},
 					]);
@@ -4975,7 +4990,8 @@ describe("GitGraphView", () => {
 				// Run
 				onDidReceiveMessage({
 					command: "viewFileAtRevision",
-					requestId: 7,
+					requestId: "file-7",
+					review: null,
 					repo: "/path/to/repo",
 					hash: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
 					filePath: "file.txt",
@@ -4991,7 +5007,7 @@ describe("GitGraphView", () => {
 					expect(messages).toStrictEqual([
 						{
 							command: "viewFileAtRevision",
-							requestId: 7,
+							requestId: "file-7",
 							error: viewFileAtRevisionResolvedValue,
 						},
 					]);

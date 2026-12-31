@@ -309,28 +309,53 @@ describe("提交详情", () => {
 		).toMatchObject({ command: "viewAllChanges", hasParents: false });
 	});
 
-	it("只有当前评审中成功打开的文件计入进度, 忽略失败和上一轮的回执", () => {
+	it("跨页面的文件请求 ID 不复用, 失败和过期回执不改变查看位置", () => {
+		const file = change("a");
+		const viewed: string[] = [];
+		const page = () =>
+			Object.assign(Object.create(web.GitGraphView.prototype), {
+				expandedCommit: { codeReview: null },
+				pendingFileViews: new Map(),
+				showLastViewedFile: (path: string) => viewed.push(path),
+				saveState: () => {},
+			});
+		const first = page().trackFileView(file);
+		const next = page();
+		const second = next.trackFileView(file);
+		expect(first.requestId).not.toBe(second.requestId);
+		expect(next.finishFileView(first.requestId, null)).toBe(false);
+		next.finishFileView(second.requestId, "read error");
+		expect(viewed).toEqual([]);
+		next.finishFileView(next.trackFileView(file).requestId, null);
+		expect(viewed).toEqual(["a"]);
+		expect(next.pendingFileViews.size).toBe(0);
+	});
+
+	it("重建后只恢复当前评审的文件进度和上次查看位置", () => {
 		const { GitGraphView, document } = loadWebviewFunctions(["GitGraphView", "document"]);
-		const rows = ["a", "b"].map(changePath => change(changePath));
-		const review = { remainingFiles: ["a", "b"] };
-		const expandedCommit = { fileChanges: rows, codeReview: review };
-		const marked: string[] = [];
-		Object.assign(document, { querySelector: () => ({}) });
+		Object.assign(document, { getElementById: () => null });
+		const files = [change("a"), change("b")];
+		const review = { id: "abc", sessionId: "now", remainingFiles: ["a", "b"] };
+		const tree = web.buildFileTree(files, review, noNestedRepos);
+		const viewed: string[] = [];
 		const view = Object.assign(Object.create(GitGraphView.prototype), {
-			expandedCommit,
-			pendingFileViews: new Map(),
-			fileViewRequestId: 0,
-			cdvUpdateFileState: (file: GitFileChange) => marked.push(file.newFilePath),
+			currentRepo: "/repo",
+			expandedCommit: { fileTree: tree, fileChanges: files, codeReview: review },
+			saveState: () => {},
+			showLastViewedFile: (path: string) => viewed.push(path),
 		});
-		const first = view.trackFileView(rows[0], review);
-		const second = view.trackFileView(rows[1], review);
-		const stale = view.trackFileView(rows[0], review);
-		view.finishFileView(second, null);
-		view.finishFileView(first, "Unable to open");
-		expandedCommit.codeReview = { ...review };
-		view.finishFileView(stale, null);
-		expect(marked).toEqual(["b"]);
-		expect(view.pendingFileViews.size).toBe(0);
+		const msg = {
+			repo: "/repo",
+			review: { id: "abc", sessionId: "now" },
+			remainingFiles: ["b"],
+			lastViewedFile: "a",
+		};
+		view.applyReviewProgress({ ...msg, review: { id: "abc", sessionId: "old" } });
+		expect(review.remainingFiles).toEqual(["a", "b"]);
+		view.applyReviewProgress(msg);
+		expect(review.remainingFiles).toEqual(["b"]);
+		expect(web.getFileTreeLeaf(tree, "a").reviewed).toBe(true);
+		expect(viewed).toEqual(["a"]);
 	});
 });
 

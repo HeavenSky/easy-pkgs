@@ -232,10 +232,14 @@ export class CommandManager extends Disposable {
 			// Run from the Visual Studio Code Source Control View: load its repository, adding it if it isn't known yet
 			const repoPath = getPathFromUri(arg.rootUri);
 			let repo = await this.repoManager.getKnownRepo(repoPath);
-			if (repo === null)
-				repo = (
-					await this.repoManager.registerRepo(await resolveToSymbolicPath(repoPath), true)
-				).root;
+			if (repo === null) {
+				const result = await this.repoManager.registerRepo(
+					await resolveToSymbolicPath(repoPath),
+					true
+				);
+				if (result.error) showErrorMessage(result.error);
+				repo = result.root;
+			}
 			return repo !== null ? { repo: repo } : null;
 		}
 
@@ -285,6 +289,7 @@ export class CommandManager extends Disposable {
 		picker.buttons = [add, enable, disable, remove, scan];
 
 		const refresh = () => {
+			const selected = new Set(picker.selectedItems.map(row => row.path));
 			const active = this.repoManager.getRepos();
 			const disabled = this.repoManager.getDisabledRepos();
 			const repos = { ...active, ...disabled };
@@ -303,7 +308,7 @@ export class CommandManager extends Disposable {
 					buttons: [disabled[path] ? enable : disable, remove],
 				})
 			);
-			picker.selectedItems = [];
+			picker.selectedItems = picker.items.filter(row => selected.has(row.path));
 		};
 
 		let closed = false;
@@ -325,7 +330,7 @@ export class CommandManager extends Disposable {
 					const paths = rows.filter(row => row.disabled).map(row => row.path);
 					if (paths.length) await this.registerRepositories(paths, true);
 				} else if (button === disable || button === remove) {
-					this.repoManager.hideRepos(
+					await this.repoManager.hideRepos(
 						rows.map(row => row.path),
 						button === disable ? "disable" : "remove"
 					);
@@ -345,8 +350,12 @@ export class CommandManager extends Disposable {
 		picker.onDidTriggerButton(button => run(button, picker.selectedItems));
 		picker.onDidTriggerItemButton(({ button, item }) => run(button, [item]));
 		picker.onDidAccept(() => picker.hide());
+		const subscription = this.repoManager.onDidChangeRepos(() => {
+			if (!closed && !picker.busy) refresh();
+		});
 		picker.onDidHide(() => {
 			closed = true;
+			subscription.dispose();
 			picker.dispose();
 		});
 		refresh();
@@ -419,7 +428,8 @@ export class CommandManager extends Disposable {
 			);
 		if (!selected?.length) return;
 		const paths = selected.map(item => item.description);
-		const changed = this.repoManager.hideRepos(paths, "remove");
+		const changed = await this.repoManager.hideRepos(paths, "remove");
+		if (changed === null) return;
 		for (const item of selected) {
 			if (!changed.has(item.description)) {
 				showErrorMessage(

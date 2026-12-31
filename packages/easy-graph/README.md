@@ -21,8 +21,8 @@ Open a Git repository with at least one commit in VS Code 1.101 or later.
 
 ## Work from the graph
 
-- [Manage repositories](./docs/setup.md#manage-repositories) from the top-right toolbar. Disable temporary repositories in bulk to keep them out of future scans without losing their settings.
-- Review a large commit one file at a time. Choose **Start Code Review** in the commit details to track which files you've opened. Right-click a file to change its review status.
+- [Manage repositories](./docs/setup.md#manage-repositories) from the top-right toolbar. **Re-scan Workspace** finds initialized submodules and repositories listed in `easy-graph.repositories`. Disable temporary repositories to skip them on future scans without losing their settings.
+- Review a large commit in stages. Choose **Start Code Review** in the commit details, then open individual file diffs to track your progress. Right-click a file to change its status. To pick up where you left off, run **Easy Graph: Resume a specific Code Review in Workspace...** from the Command Palette.
 - Find the commit that changed a file. Choose **Filter in Easy Graph** from the Explorer context menu, then narrow the results by author or message.
 - Apply a series of fixes together. Select several single-parent commits and cherry-pick or revert them in one operation.
 - Reorder a linear history by dragging commits in the interactive rebase editor. For ranges with merges, the graph offers Git's terminal editor to preserve the merge structure.

@@ -668,18 +668,25 @@ export async function viewDiff(
 			type,
 			dataSource
 		);
-		return vscode.commands
-			.executeCommand("vscode.diff", oldUri, newUri, title, {
+		try {
+			// 只等编辑器命令返回, 会把历史内容加载失败的空白 Diff 记为已读.
+			await Promise.all(
+				[oldUri, newUri]
+					.filter(uri => uri.scheme !== "file")
+					.map(uri => vscode.workspace.openTextDocument(uri))
+			);
+			await vscode.commands.executeCommand("vscode.diff", oldUri, newUri, title, {
 				preview: true,
 				viewColumn: getConfig().openNewTabEditorGroup,
-			})
-			.then(
-				() => null,
-				() =>
-					vscode.l10n.t("Visual Studio Code was unable to load the diff editor for ") +
-					newFilePath +
-					"."
+			});
+			return null;
+		} catch {
+			return (
+				vscode.l10n.t("Visual Studio Code was unable to load the diff editor for ") +
+				newFilePath +
+				"."
 			);
+		}
 	} else {
 		return openFile(repo, newFilePath);
 	}
@@ -977,27 +984,29 @@ export async function viewDiffWithWorkingFile(
  * @param filePath The relative path of the file within the repository.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export function viewFileAtRevision(repo: string, hash: string, filePath: string) {
+export async function viewFileAtRevision(repo: string, hash: string, filePath: string) {
 	const pathComponents = filePath.split("/");
 	const title = abbrevCommit(hash) + ": " + pathComponents[pathComponents.length - 1];
 
-	return vscode.commands
-		.executeCommand(
-			"vscode.open",
-			encodeDiffDocUri(repo, filePath, hash, GitFileStatus.Modified, DiffSide.New).with({
-				path: title,
-			}),
-			{ preview: true, viewColumn: getConfig().openNewTabEditorGroup }
-		)
-		.then(
-			() => null,
-			() =>
-				vscode.l10n.t("Visual Studio Code was unable to open ") +
-				filePath +
-				vscode.l10n.t(" at commit ") +
-				abbrevCommit(hash) +
-				"."
+	const uri = encodeDiffDocUri(repo, filePath, hash, GitFileStatus.Modified, DiffSide.New).with({
+		path: title,
+	});
+	try {
+		await vscode.workspace.openTextDocument(uri);
+		await vscode.commands.executeCommand("vscode.open", uri, {
+			preview: true,
+			viewColumn: getConfig().openNewTabEditorGroup,
+		});
+		return null;
+	} catch {
+		return (
+			vscode.l10n.t("Visual Studio Code was unable to open ") +
+			filePath +
+			vscode.l10n.t(" at commit ") +
+			abbrevCommit(hash) +
+			"."
 		);
+	}
 }
 
 /**

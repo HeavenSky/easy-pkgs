@@ -50,9 +50,8 @@ class GitGraphView {
 	};
 	private loadViewTo: GG.LoadGitGraphViewTo = null;
 	private commitDetailsRequestId = 0;
-	private fileViewRequestId = 0;
 	private readonly pendingFileViews = new Map<
-		number,
+		string,
 		{ file: GG.GitFileChange; review: GG.CodeReview | null }
 	>();
 	private commitParentsRequestId = 0;
@@ -7827,88 +7826,92 @@ class GitGraphView {
 		});
 	}
 
-	private trackFileView(file: GG.GitFileChange, review: GG.CodeReview | null) {
-		const id = ++this.fileViewRequestId;
-		this.pendingFileViews.set(id, { file, review });
-		return id;
+	private getReviewRef(): GG.CodeReviewRef | null {
+		const review = this.expandedCommit?.codeReview;
+		return review ? { id: review.id, sessionId: review.sessionId } : null;
 	}
 
-	public finishFileView(requestId: number, error: GG.ErrorInfo) {
+	private trackFileView(file: GG.GitFileChange) {
+		const requestId = crypto.randomUUID();
+		this.pendingFileViews.set(requestId, { file, review: this.expandedCommit!.codeReview });
+		return { requestId, review: this.getReviewRef() };
+	}
+
+	public finishFileView(requestId: string, error: GG.ErrorInfo) {
 		const pending = this.pendingFileViews.get(requestId);
 		this.pendingFileViews.delete(requestId);
-		const expanded = this.expandedCommit;
-		if (!pending || error !== null || !expanded || pending.review !== expanded.codeReview)
-			return;
+		if (!pending || !this.expandedCommit || pending.review !== this.expandedCommit.codeReview)
+			return false;
+		if (error === null && !pending.review) {
+			this.showLastViewedFile(pending.file.newFilePath);
+			this.saveState();
+		}
+		return true;
+	}
 
-		const index = expanded.fileChanges?.indexOf(pending.file) ?? -1;
+	private showLastViewedFile(path: string) {
+		const expanded = this.expandedCommit;
+		if (!expanded?.fileChanges) return;
+		const index = expanded.fileChanges.findIndex(file => file.newFilePath === path);
 		if (index < 0) return;
+		expanded.lastViewedFile = path;
 		const row = document.querySelector<HTMLElement>(
 			'#cdvFilesView .fileTreeFileRecord[data-index="' + index + '"]'
 		);
-		if (row) this.cdvUpdateFileState(pending.file, row, true, true);
+		if (!row) return;
+		document.getElementById("cdvLastFileViewed")?.remove();
+		const marker = document.createElement("span");
+		marker.id = "cdvLastFileViewed";
+		marker.title = ui("Last File Viewed", "上次查看的文件");
+		marker.innerHTML = SVG_ICONS.eyeOpen;
+		insertBeforeFirstChildWithClass(marker, row, "fileTreeFileAction");
 	}
 
-	/**
-	 * Updates the state of a file in the Commit Details View.
-	 * @param file The file that was affected.
-	 * @param fileElem The HTML Element of the file.
-	 * @param isReviewed TRUE/FALSE => Set the files reviewed state accordingly, NULL => Don't update the files reviewed state.
-	 * @param fileWasViewed Was the file viewed - if so, set it to be the last viewed file.
-	 */
-	private cdvUpdateFileState(
-		file: GG.GitFileChange,
-		fileElem: HTMLElement,
-		isReviewed: boolean | null,
-		fileWasViewed: boolean
-	) {
-		const expandedCommit = this.expandedCommit,
-			filesElem = document.getElementById("cdvFilesView"),
-			filePath = file.newFilePath;
-		if (expandedCommit === null || expandedCommit.fileTree === null || filesElem === null)
+	private markReviewed(file: GG.GitFileChange, reviewed: boolean) {
+		const review = this.getReviewRef();
+		if (!review) return;
+		sendMessage({
+			command: "updateCodeReview",
+			repo: this.currentRepo,
+			review,
+			filePath: file.newFilePath,
+			reviewed,
+		});
+	}
+
+	public syncCodeReview() {
+		const review = this.getReviewRef();
+		if (review) sendMessage({ command: "syncCodeReview", repo: this.currentRepo, review });
+	}
+
+	public applyReviewProgress(msg: GG.ResponseCodeReviewProgress) {
+		const expanded = this.expandedCommit;
+		const current = expanded?.codeReview;
+		if (
+			!expanded?.fileTree ||
+			!current ||
+			msg.repo !== this.currentRepo ||
+			msg.review.id !== current.id ||
+			msg.review.sessionId !== current.sessionId
+		)
 			return;
 
-		if (fileWasViewed) {
-			expandedCommit.lastViewedFile = filePath;
-			let lastViewedElem = document.getElementById("cdvLastFileViewed");
-			if (lastViewedElem !== null) lastViewedElem.remove();
-			lastViewedElem = document.createElement("span");
-			lastViewedElem.id = "cdvLastFileViewed";
-			lastViewedElem.title = ui("Last File Viewed", "上次查看的文件");
-			lastViewedElem.innerHTML = SVG_ICONS.eyeOpen;
-			insertBeforeFirstChildWithClass(lastViewedElem, fileElem, "fileTreeFileAction");
+		const files = document.getElementById("cdvFilesView");
+		const before = new Set(current.remainingFiles);
+		const after = new Set(msg.remainingFiles);
+		for (const path of new Set([...before, ...after])) {
+			if (before.has(path) === after.has(path)) continue;
+			alterFileTreeFileReviewed(expanded.fileTree, path, !after.has(path));
+			if (files) updateFileTreeHtmlFileReviewed(files, expanded.fileTree, path);
 		}
-
-		if (expandedCommit.codeReview !== null) {
-			if (isReviewed !== null) {
-				if (isReviewed) {
-					expandedCommit.codeReview.remainingFiles =
-						expandedCommit.codeReview.remainingFiles.filter(
-							(path: string) => path !== filePath
-						);
-				} else {
-					expandedCommit.codeReview.remainingFiles.push(filePath);
-				}
-
-				alterFileTreeFileReviewed(expandedCommit.fileTree, filePath, isReviewed);
-				updateFileTreeHtmlFileReviewed(filesElem, expandedCommit.fileTree, filePath);
-			}
-
-			sendMessage({
-				command: "updateCodeReview",
-				repo: this.currentRepo,
-				id: expandedCommit.codeReview.id,
-				remainingFiles: expandedCommit.codeReview.remainingFiles,
-				lastViewedFile: expandedCommit.lastViewedFile,
-			});
-
-			const completed = expandedCommit.codeReview.remainingFiles.length === 0;
-			if (completed) {
-				this.setCodeReviewMarker(expandedCommit.codeReview.id, false);
-				expandedCommit.codeReview = null;
-			}
-			this.renderCodeReviewBtn(completed);
+		current.remainingFiles = msg.remainingFiles;
+		current.lastViewedFile = msg.lastViewedFile;
+		if (msg.lastViewedFile !== null) this.showLastViewedFile(msg.lastViewedFile);
+		if (after.size === 0) {
+			this.setCodeReviewMarker(current.id, false);
+			expanded.codeReview = null;
 		}
-
+		this.renderCodeReviewBtn(after.size === 0);
 		this.saveState();
 	}
 
@@ -8181,7 +8184,7 @@ class GitGraphView {
 
 			sendMessage({
 				command: "viewDiff",
-				requestId: this.trackFileView(file, expandedCommit.codeReview),
+				...this.trackFileView(file),
 				repo: this.currentRepo,
 				fromHash: fromHash,
 				toHash: toHash,
@@ -8233,23 +8236,20 @@ class GitGraphView {
 
 			sendMessage({
 				command: "viewFileAtRevision",
-				requestId: this.trackFileView(file, expandedCommit.codeReview),
+				...this.trackFileView(file),
 				repo: this.currentRepo,
 				hash: getCommitHashForFile(file, expandedCommit),
 				filePath: file.newFilePath,
 			});
 		};
 
-		const triggerViewFileDiffWithWorkingFile = (
-			file: GG.GitFileChange,
-			fileElem: HTMLElement
-		) => {
+		const triggerViewFileDiffWithWorkingFile = (file: GG.GitFileChange) => {
 			const expandedCommit = this.expandedCommit;
 			if (expandedCommit === null) return;
 
-			this.cdvUpdateFileState(file, fileElem, null, true);
 			sendMessage({
 				command: "viewDiffWithWorkingFile",
+				...this.trackFileView(file),
 				repo: this.currentRepo,
 				hash: getCommitHashForFile(file, expandedCommit),
 				filePath: file.newFilePath,
@@ -8262,7 +8262,7 @@ class GitGraphView {
 
 			sendMessage({
 				command: "openFile",
-				requestId: this.trackFileView(file, expandedCommit.codeReview),
+				...this.trackFileView(file),
 				repo: this.currentRepo,
 				hash: getCommitHashForFile(file, expandedCommit),
 				filePath: file.newFilePath,
@@ -8402,7 +8402,7 @@ class GitGraphView {
 							visible:
 								visibility.viewDiffWithWorkingFile &&
 								fileExistsAtThisRevisionAndDiffPossible,
-							onClick: () => triggerViewFileDiffWithWorkingFile(file, fileElem),
+							onClick: () => triggerViewFileDiffWithWorkingFile(file),
 						},
 						{
 							title: ui("Open File", "打开文件"),
@@ -8463,7 +8463,7 @@ class GitGraphView {
 							title: ui("Mark as Reviewed", "标为已评审"),
 							visible:
 								visibility.markAsReviewed && codeReviewInProgressAndNotReviewed,
-							onClick: () => this.cdvUpdateFileState(file, fileElem, true, false),
+							onClick: () => this.markReviewed(file, true),
 						},
 						{
 							title: ui("Mark as Not Reviewed", "标为未评审"),
@@ -8471,7 +8471,7 @@ class GitGraphView {
 								visibility.markAsNotReviewed &&
 								expandedCommit.codeReview !== null &&
 								!codeReviewInProgressAndNotReviewed,
-							onClick: () => this.cdvUpdateFileState(file, fileElem, false, false),
+							onClick: () => this.markReviewed(file, false),
 						},
 					],
 					[
@@ -9051,7 +9051,7 @@ window.addEventListener("load", () => {
 				);
 				break;
 			case "openFile":
-				gitGraph.finishFileView(msg.requestId, msg.error);
+				if (!gitGraph.finishFileView(msg.requestId, msg.error)) break;
 				finishOrDisplayError(msg.error, ui("Unable to Open File", "无法打开文件"));
 				break;
 			case "openTerminal":
@@ -9210,6 +9210,9 @@ window.addEventListener("load", () => {
 					);
 				}
 				break;
+			case "codeReviewProgress":
+				gitGraph.applyReviewProgress(msg);
+				break;
 			case "updateCodeReview":
 				if (msg.error !== null) {
 					dialog.showError(
@@ -9228,17 +9231,18 @@ window.addEventListener("load", () => {
 				);
 				break;
 			case "viewDiff":
-				gitGraph.finishFileView(msg.requestId, msg.error);
+				if (!gitGraph.finishFileView(msg.requestId, msg.error)) break;
 				finishOrDisplayError(msg.error, ui("Unable to View Diff", "无法查看差异"));
 				break;
 			case "viewDiffWithWorkingFile":
+				if (!gitGraph.finishFileView(msg.requestId, msg.error)) break;
 				finishOrDisplayError(
 					msg.error,
 					ui("Unable to View Diff with Working File", "无法与工作区文件比较")
 				);
 				break;
 			case "viewFileAtRevision":
-				gitGraph.finishFileView(msg.requestId, msg.error);
+				if (!gitGraph.finishFileView(msg.requestId, msg.error)) break;
 				finishOrDisplayError(
 					msg.error,
 					ui("Unable to View File at Revision", "无法查看此版本的文件")
@@ -9252,6 +9256,11 @@ window.addEventListener("load", () => {
 				break;
 		}
 	});
+
+	document.addEventListener("visibilitychange", () => {
+		if (!document.hidden) gitGraph.syncCodeReview();
+	});
+	gitGraph.syncCodeReview();
 
 	/**
 	 * If a checkout failed because the uncommitted changes would be overwritten, offer to stash them and checkout again.

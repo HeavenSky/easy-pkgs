@@ -48,6 +48,7 @@ export function loadWebviewFunctions<T extends string>(
 		acquireVsCodeApi: () => ({ getState: () => null, setState: noop, postMessage: noop }),
 		document: { documentElement: { lang }, addEventListener: noop },
 		window: { addEventListener: noop },
+		crypto: globalThis.crypto,
 		setTimeout: setTimeout,
 		clearTimeout: clearTimeout,
 	};

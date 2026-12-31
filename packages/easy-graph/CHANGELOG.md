@@ -24,7 +24,11 @@ Upgrading from Git Graph? Start with [Before you switch](#before-you-switch).
 
 ### Fixed
 
-- A failed attempt to open a file or diff no longer counts the file as reviewed. Late responses from a previous review no longer advance the current one.
+- Files stay pending if Easy Graph can't read a historical version or open the file or diff. A failed comparison with the working file no longer changes the last viewed file.
+- Review progress survives switching tabs even when `easy-graph.retainContextWhenHidden` is off. A file opened during a previous review no longer counts toward a new review of the same commit.
+- **Re-scan Workspace** now checks initialized submodules and paths in `easy-graph.repositories`, just like the startup scan. Disabled repositories stay hidden.
+- The repository list updates as the startup scan finds repositories, keeping your selections intact.
+- Easy Graph now reports when it can't save changes to the repository list instead of showing them as successful.
 
 ## v0.0.4 2026-11-30 Safer Git operations
 

@@ -2,7 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { DataSource } from "./dataSource";
 import { GitFileStatus } from "./types";
-import { INDEX, UNCOMMITTED, abbrevCommit, getPathFromStr, showErrorMessage } from "./utils";
+import { INDEX, UNCOMMITTED, abbrevCommit, getPathFromStr } from "./utils";
 import { Disposable, toDisposable } from "./utils/disposable";
 
 export const enum DiffSide {
@@ -88,9 +88,9 @@ export class DiffDocProvider extends Disposable implements vscode.TextDocumentCo
 				if (!isIndex) this.docs.set(uri.toString(), document);
 				return document.value;
 			},
-			errorMessage => {
-				showErrorMessage(vscode.l10n.t("Unable to retrieve file: {0}", errorMessage));
-				return "";
+			cause => {
+				const message = vscode.l10n.t("Unable to retrieve file: {0}", String(cause));
+				throw new Error(message, { cause });
 			}
 		);
 	}

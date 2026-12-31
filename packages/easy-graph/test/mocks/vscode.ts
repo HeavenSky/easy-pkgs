@@ -237,6 +237,7 @@ export const window = {
 };
 
 export const workspace = {
+	openTextDocument: vi.fn(),
 	createFileSystemWatcher: vi.fn(() => ({
 		onDidCreate: vi.fn(),
 		onDidChange: vi.fn(),

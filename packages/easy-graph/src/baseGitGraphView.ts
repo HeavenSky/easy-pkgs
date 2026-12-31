@@ -9,6 +9,7 @@ import { Logger } from "./logger";
 import { RepoFileWatcher } from "./repoFileWatcher";
 import { RepoManager } from "./repoManager";
 import {
+	CodeReviewRef,
 	ErrorInfo,
 	GitConfigLocation,
 	GitGraphViewInitialState,
@@ -381,6 +382,52 @@ export abstract class BaseGitGraphView extends Disposable {
 		}
 	}
 
+	private sendReviewProgress(
+		repo: string,
+		review: CodeReviewRef,
+		lastViewedFile: string | null = null
+	) {
+		const current = this.extensionState.getCodeReviews()[repo]?.[review.id];
+		if (current && current.sessionId !== review.sessionId) return;
+		this.sendMessage({
+			command: "codeReviewProgress",
+			repo,
+			review,
+			remainingFiles: current?.remainingFiles ?? [],
+			lastViewedFile: current?.lastViewedFile ?? lastViewedFile,
+		});
+	}
+
+	private async recordReviewFile(
+		repo: string,
+		review: CodeReviewRef,
+		filePath: string,
+		reviewed: boolean | null,
+		viewed: boolean
+	) {
+		const current = this.extensionState.getCodeReviews()[repo]?.[review.id];
+		if (!current || current.sessionId !== review.sessionId) return null;
+		const remaining = new Set(current.remainingFiles);
+		if (reviewed === true) remaining.delete(filePath);
+		if (reviewed === false) remaining.add(filePath);
+		const last = viewed ? filePath : current.lastViewedFile;
+		const error = await this.extensionState.updateCodeReview(
+			repo,
+			review.id,
+			[...remaining],
+			last
+		);
+		if (error === null) {
+			// 打开编辑器可能销毁原页面, 只按评审实例分发已落盘的最新进度.
+			for (const view of BaseGitGraphView.openViews) {
+				if (view === this || view.currentRepo === repo) {
+					view.sendReviewProgress(repo, review, last);
+				}
+			}
+		}
+		return error;
+	}
+
 	private async handleMessage(msg: RequestMessage, generation: number) {
 		let errorInfos: ErrorInfo[];
 
@@ -557,16 +604,18 @@ export abstract class BaseGitGraphView extends Disposable {
 					refresh: msg.refresh,
 				});
 				break;
-			case "compareCommits":
+			case "compareCommits": {
+				const comparison = await this.dataSource.getCommitComparison(
+					msg.repo,
+					msg.fromHash,
+					msg.toHash
+				);
+				if (generation !== this.viewGeneration) break;
 				this.sendMessage({
 					command: "compareCommits",
 					commitHash: msg.commitHash,
 					compareWithHash: msg.compareWithHash,
-					...(await this.dataSource.getCommitComparison(
-						msg.repo,
-						msg.fromHash,
-						msg.toHash
-					)),
+					...comparison,
 					codeReview:
 						msg.toHash !== UNCOMMITTED
 							? this.extensionState.getCodeReview(
@@ -577,6 +626,7 @@ export abstract class BaseGitGraphView extends Disposable {
 					refresh: msg.refresh,
 				});
 				break;
+			}
 			case "copyFilePath":
 				this.sendMessage({
 					command: "copyFilePath",
@@ -1226,13 +1276,6 @@ export abstract class BaseGitGraphView extends Disposable {
 					error: await openExternalUrl(msg.url),
 				});
 				break;
-			case "openFile":
-				this.sendMessage({
-					command: "openFile",
-					requestId: msg.requestId,
-					error: await openFile(msg.repo, msg.filePath, msg.hash, this.dataSource),
-				});
-				break;
 			case "openTerminal":
 				this.sendMessage({
 					command: "openTerminal",
@@ -1484,19 +1527,22 @@ export abstract class BaseGitGraphView extends Disposable {
 			case "showErrorMessage":
 				showErrorMessage(msg.message);
 				break;
-			case "startCodeReview":
+			case "startCodeReview": {
+				const result = await this.extensionState.startCodeReview(
+					msg.repo,
+					msg.id,
+					msg.files,
+					msg.lastViewedFile
+				);
+				if (generation !== this.viewGeneration) break;
 				this.sendMessage({
 					command: "startCodeReview",
 					commitHash: msg.commitHash,
 					compareWithHash: msg.compareWithHash,
-					...(await this.extensionState.startCodeReview(
-						msg.repo,
-						msg.id,
-						msg.files,
-						msg.lastViewedFile
-					)),
+					...result,
 				});
 				break;
+			}
 			case "tagDetails":
 				this.sendMessage({
 					command: "tagDetails",
@@ -1505,17 +1551,22 @@ export abstract class BaseGitGraphView extends Disposable {
 					...(await this.dataSource.getTagDetails(msg.repo, msg.tagName)),
 				});
 				break;
-			case "updateCodeReview":
-				this.sendMessage({
-					command: "updateCodeReview",
-					error: await this.extensionState.updateCodeReview(
-						msg.repo,
-						msg.id,
-						msg.remainingFiles,
-						msg.lastViewedFile
-					),
-				});
+			case "syncCodeReview":
+				this.sendReviewProgress(msg.repo, msg.review);
 				break;
+			case "updateCodeReview": {
+				const error = await this.recordReviewFile(
+					msg.repo,
+					msg.review,
+					msg.filePath,
+					msg.reviewed,
+					false
+				);
+				if (generation === this.viewGeneration) {
+					this.sendMessage({ command: "updateCodeReview", error });
+				}
+				break;
+			}
 			case "viewAllChanges":
 				this.sendMessage({
 					command: "viewAllChanges",
@@ -1530,39 +1581,52 @@ export abstract class BaseGitGraphView extends Disposable {
 					),
 				});
 				break;
+			case "openFile":
 			case "viewDiff":
-				this.sendMessage({
-					command: "viewDiff",
-					requestId: msg.requestId,
-					error: await viewDiff(
-						msg.repo,
-						msg.fromHash,
-						msg.toHash,
-						msg.oldFilePath,
-						msg.newFilePath,
-						msg.type,
-						this.dataSource
-					),
-				});
-				break;
-			case "viewDiffWithWorkingFile":
-				this.sendMessage({
-					command: "viewDiffWithWorkingFile",
-					error: await viewDiffWithWorkingFile(
-						msg.repo,
-						msg.hash,
-						msg.filePath,
-						this.dataSource
-					),
-				});
-				break;
 			case "viewFileAtRevision":
-				this.sendMessage({
-					command: "viewFileAtRevision",
-					requestId: msg.requestId,
-					error: await viewFileAtRevision(msg.repo, msg.hash, msg.filePath),
-				});
+			case "viewDiffWithWorkingFile": {
+				let error: ErrorInfo;
+				switch (msg.command) {
+					case "openFile":
+						error = await openFile(msg.repo, msg.filePath, msg.hash, this.dataSource);
+						break;
+					case "viewDiff":
+						error = await viewDiff(
+							msg.repo,
+							msg.fromHash,
+							msg.toHash,
+							msg.oldFilePath,
+							msg.newFilePath,
+							msg.type,
+							this.dataSource
+						);
+						break;
+					case "viewFileAtRevision":
+						error = await viewFileAtRevision(msg.repo, msg.hash, msg.filePath);
+						break;
+					case "viewDiffWithWorkingFile":
+						error = await viewDiffWithWorkingFile(
+							msg.repo,
+							msg.hash,
+							msg.filePath,
+							this.dataSource
+						);
+				}
+				if (error === null && msg.review) {
+					const saveError = await this.recordReviewFile(
+						msg.repo,
+						msg.review,
+						msg.command === "viewDiff" ? msg.newFilePath : msg.filePath,
+						msg.command === "viewDiffWithWorkingFile" ? null : true,
+						true
+					);
+					if (saveError) showErrorMessage(saveError);
+				}
+				if (generation === this.viewGeneration) {
+					this.sendMessage({ command: msg.command, requestId: msg.requestId, error });
+				}
 				break;
+			}
 			case "viewScm":
 				this.sendMessage({ command: "viewScm", error: await viewScm() });
 				break;

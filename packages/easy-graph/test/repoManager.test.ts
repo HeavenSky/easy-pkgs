@@ -982,7 +982,9 @@ describe("RepoManager", () => {
 			const manager = await constructRepoManagerAndWaitUntilStarted(paths, repos);
 			const events: RepoChangeEvent[] = [];
 			manager.onDidChangeRepos(event => events.push(event));
-			expect(manager.hideRepos([...paths, paths[0]], "disable")).toEqual(new Set(paths));
+			expect(await manager.hideRepos([...paths, paths[0]], "disable")).toEqual(
+				new Set(paths)
+			);
 			expect(spyOnSetIgnoredRepos).toHaveBeenLastCalledWith(paths);
 			expect(manager.getRepos()).toStrictEqual({});
 			expect(events).toStrictEqual([{ repos: {}, numRepos: 0, loadRepo: null }]);
@@ -1002,12 +1004,69 @@ describe("RepoManager", () => {
 			restored.dispose();
 		});
 
+		it("重新扫描找回子模块和配置目录, 跳过禁用项且只通知一次", async () => {
+			const parent = "/project",
+				sub = "/project/sub",
+				external = "/other",
+				hidden = "/hidden";
+			vscode.mockExtensionSettingReturnValue("repositories", [external, hidden]);
+			mockRepositoryWithSubmodules([sub]);
+			spyOnGetSubmodules.mockResolvedValueOnce([]);
+			mockRepositoryWithNoSubmodules();
+			mockRepository();
+			const manager = await constructRepoManagerAndWaitUntilStarted(
+				[parent],
+				[parent],
+				[hidden]
+			);
+			expect(manager.isKnownRepo(sub)).toBe(true);
+			expect(manager.isKnownRepo(external)).toBe(true);
+			await manager.hideRepos([sub, external], "remove");
+			const changed = vi.fn();
+			manager.onDidChangeRepos(changed);
+			spyOnGetSubmodules.mockResolvedValueOnce([sub]).mockResolvedValueOnce([]);
+			mockRepositoryWithNoSubmodules();
+			mockRepository();
+			expect(await manager.searchWorkspaceForRepos()).toBe(true);
+			expect(Object.keys(manager.getRepos()).sort()).toEqual([external, parent, sub]);
+			expect(changed).toHaveBeenCalledOnce();
+			manager.dispose();
+		});
+
+		it("仓库状态保存失败时保留之前的列表并报告错误", async () => {
+			const path = "/demo";
+			mockRepositoryWithNoSubmodules();
+			const manager = await constructRepoManagerAndWaitUntilStarted([path], [path]);
+			const changed = vi.fn();
+			manager.onDidChangeRepos(changed);
+			vscode.window.showErrorMessage.mockResolvedValue(null);
+			spyOnSaveRepos.mockResolvedValueOnce("write error");
+			expect(await manager.hideRepos([path], "remove")).toBeNull();
+			expect(manager.isKnownRepo(path)).toBe(true);
+			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("write error");
+			spyOnSetIgnoredRepos.mockResolvedValueOnce("disabled error");
+			expect(await manager.hideRepos([path], "disable")).toBeNull();
+			expect(manager.isKnownRepo(path)).toBe(true);
+			expect(changed).not.toHaveBeenCalled();
+			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("disabled error");
+			await manager.hideRepos([path], "disable");
+			mockRepository();
+			spyOnSetIgnoredRepos.mockResolvedValueOnce("enable error");
+			expect(await manager.registerRepos([path], true)).toEqual({
+				added: 0,
+				errors: ["enable error"],
+			});
+			expect(manager.isKnownRepo(path)).toBe(false);
+			expect(manager.getDisabledRepos()[path]).toBeDefined();
+			manager.dispose();
+		});
+
 		it("移除不阻止下次扫描, 未知仓库不产生变更", async () => {
 			const path = "/demo";
 			mockRepositoryWithNoSubmodules();
 			const manager = await constructRepoManagerAndWaitUntilStarted([path], [path]);
-			expect(manager.hideRepos(["/unknown"], "disable").size).toBe(0);
-			expect(manager.hideRepos([path], "remove")).toEqual(new Set([path]));
+			expect((await manager.hideRepos(["/unknown"], "disable"))?.size).toBe(0);
+			expect(await manager.hideRepos([path], "remove")).toEqual(new Set([path]));
 			expect(manager.getRepos()).toStrictEqual({});
 			expect(manager.getDisabledRepos()).toStrictEqual({});
 			mockRepositoryWithNoSubmodules();
@@ -1023,7 +1082,7 @@ describe("RepoManager", () => {
 			const result = await manager.registerRepos([path], true);
 			expect(result.errors).toHaveLength(1);
 			expect(manager.getNumRepos()).toBe(0);
-			expect(manager.hideRepos([path], "remove")).toEqual(new Set([path]));
+			expect(await manager.hideRepos([path], "remove")).toEqual(new Set([path]));
 			expect(spyOnSetIgnoredRepos).toHaveBeenLastCalledWith([]);
 			manager.dispose();
 		});
